@@ -1,5 +1,27 @@
 //! What a position is worth, apart from the points so far. This decides what the search looks into.
 
+/// What a search is after.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Goal {
+    /// As many points as possible until the end of the round.
+    #[default]
+    Points,
+    /// The longest combo from here, no matter what comes after it.
+    Combo,
+}
+
+/// What some pops are worth. The second part only counts if the first one is the same.
+pub type Worth = (usize, u32);
+
+impl Goal {
+    pub fn worth(self, pops: usize, points: u32) -> Worth {
+        match self {
+            Goal::Points => (0, points),
+            Goal::Combo => (pops, points),
+        }
+    }
+}
+
 /// Only eggs that can still be popped bring something, so this counts how many pops they are good
 /// for. Those that come later are in a longer chain, and all of them go on with the chain there is.
 #[derive(Clone)]

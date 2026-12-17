@@ -6,7 +6,7 @@ use squaregg_rules::{Game, COLS, ROWS};
 use crate::{
     board::{left_on, Eggs, Left, Rect},
     clock::now,
-    evaluation::Weights,
+    evaluation::{Goal, Weights, Worth},
 };
 
 /// It looks at the clock after this many positions.
@@ -67,9 +67,11 @@ struct Step {
 }
 
 pub struct Beam {
+    goal: Goal,
     weights: Weights,
     width: usize,
-    /// How many pops there is time for from here on.
+    /// How many pops it's at, and how many more there is time for.
+    pops: usize,
     pops_left: usize,
     nodes: Vec<Node>,
     /// The next one to look at.
@@ -77,17 +79,27 @@ pub struct Beam {
     candidates: Candidates,
     /// All of them, beginning with one that stands for where the beam began.
     steps: Vec<Step>,
-    /// The most points, and the last step to get them.
+    /// The points of the best way so far, its last step, and what it's worth.
     best: (u32, u32),
+    best_worth: Worth,
     complete: bool,
 }
 
 impl Beam {
-    pub fn new(eggs: &Eggs, game: &Game, pops_left: usize, width: usize, weights: Weights) -> Self {
+    pub fn new(
+        eggs: &Eggs,
+        game: &Game,
+        goal: Goal,
+        pops_left: usize,
+        width: usize,
+        weights: Weights,
+    ) -> Self {
         Self {
+            goal,
             nodes: vec![Node::new(eggs, game, &weights)],
             weights,
             width,
+            pops: 0,
             pops_left,
             at: 0,
             candidates: Candidates::new((width as f32 * CLOSER) as usize),
@@ -96,6 +108,7 @@ impl Beam {
                 rect: Rect::NOWHERE,
             }],
             best: (0, 0),
+            best_worth: (0, 0),
             complete: true,
         }
     }
@@ -123,10 +136,14 @@ impl Beam {
     /// Adds everything that can be popped in this position to the candidates.
     fn look_at(&mut self, eggs: &Eggs, at: usize) {
         let (node, candidates) = (&self.nodes[at], &mut self.candidates);
-        let (weights, most_pops) = (&self.weights, self.pops_left as f32 - 1.);
+        let (goal, weights, most_pops) = (self.goal, &self.weights, self.pops_left as f32 - 1.);
         let value = |combo: u16, rect: Rect, eggs: u32, pops: f32| {
             let points = node.points + rect.squares() + eggs + points_for(combo);
-            points as f32 + weights.points(pops.min(most_pops), combo.into())
+            match goal {
+                Goal::Points => points as f32 + weights.points(pops.min(most_pops), combo.into()),
+                // all of them are in a combo that is as long, so this is about what can still come
+                Goal::Combo => weights.points(pops, 0),
+            }
         };
         let add = |candidates: &mut Candidates, combo: u16, rect: Rect| {
             // more than it can be, as this is for all eggs
@@ -153,7 +170,8 @@ impl Beam {
             add(candidates, node.combo + 1, rect);
         });
         // a new chain only begins when this one can't go on
-        if is_stuck && candidates.takes(value(0, Rect::EVERYWHERE, 10, node.pops)) {
+        let can_begin = is_stuck && (goal == Goal::Points || self.pops == 0);
+        if can_begin && candidates.takes(value(0, Rect::EVERYWHERE, 10, node.pops)) {
             eggs.pops(&node.left, Rect::EVERYWHERE, |rect| {
                 add(candidates, 0, rect);
             });
@@ -162,6 +180,7 @@ impl Beam {
 
     /// The best candidates are the next positions.
     fn next_pop(&mut self, eggs: &Eggs) {
+        self.pops += 1;
         self.pops_left -= 1;
         self.complete &= !self.candidates.dropped;
 
@@ -169,13 +188,18 @@ impl Beam {
         let mut next = Vec::with_capacity(self.candidates.kept);
         for candidate in self.candidates.best() {
             let node = self.pop(eggs, candidate);
-            // a chain that can't go on isn't worth as much
-            let combo = match eggs.can_pop(&node.left, node.last) {
-                true => node.combo,
-                false => 0,
+            let can_go_on = eggs.can_pop(&node.left, node.last);
+            let value = match self.goal {
+                Goal::Points => {
+                    // a chain that can't go on isn't worth as much
+                    let combo = if can_go_on { node.combo } else { 0 };
+                    let to_come = self.weights.points(node.pops.min(most_pops), combo.into());
+                    node.points as f32 + to_come
+                }
+                Goal::Combo if can_go_on => self.weights.points(node.pops, 0),
+                Goal::Combo => -1.,
             };
-            let to_come = self.weights.points(node.pops.min(most_pops), combo.into());
-            next.push((node.points as f32 + to_come, node));
+            next.push((value, node));
         }
         if next.len() > self.width {
             next.select_nth_unstable_by(self.width, |(a, _), (b, _)| b.total_cmp(a));
@@ -190,7 +214,10 @@ impl Beam {
                 rect: node.last,
             });
             node.step = self.steps.len() as u32 - 1;
-            self.best = self.best.max((node.points, node.step));
+            let worth = self.goal.worth(self.pops, node.points);
+            if worth > self.best_worth {
+                (self.best, self.best_worth) = ((node.points, node.step), worth);
+            }
         }
         self.at = 0;
         self.candidates.clear();
@@ -221,7 +248,7 @@ impl Beam {
         self.best.0
     }
 
-    /// The pops of the best round.
+    /// The best pops.
     pub fn best_line(&self) -> Vec<Rect> {
         let mut line = Vec::new();
         let mut step = self.best.1;

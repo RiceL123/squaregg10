@@ -3,6 +3,8 @@
 //! One beam misses a lot, and which one finds the best round is mostly luck. So it makes many of
 //! them that judge positions a bit differently. Half of them begin in the middle of the best round
 //! so far, to look for a better end.
+//!
+//! What's best depends on the goal: the most points, or only the longest combo from here.
 
 use std::cmp::Reverse;
 
@@ -12,7 +14,7 @@ use crate::{
     beam::Beam,
     board::{left_on, Eggs, Rect},
     clock::now,
-    evaluation::{Random, Weights},
+    evaluation::{Goal, Random, Weights, Worth},
     protocol::Points,
 };
 
@@ -23,7 +25,7 @@ const LAST_WIDTH: usize = 1000;
 /// More combos than any board has eggs for.
 const MAX_COMBO: i32 = 10_000;
 /// How many moves it suggests, as a teammate can be faster with the first one.
-const SUGGESTED: usize = 10;
+pub const SUGGESTED: usize = 10;
 
 /// Where a search begins.
 pub struct Situation {
@@ -34,7 +36,30 @@ pub struct Situation {
     pub pops: usize,
 }
 
+impl Situation {
+    pub fn into_game(self) -> Game {
+        let last = self.last_area;
+        let last = last.filter(|area| Rect::on_board(area).is_some());
+        Game {
+            combo: self.combo.clamp(0, MAX_COMBO),
+            prev_area: last.unwrap_or_default(),
+            ..Game::new(self.board)
+        }
+    }
+}
+
+/// Somebody popped this. The game knows best, even if it isn't what the rules say.
+pub fn happened(game: &mut Game, area: &Area, combo: i32) {
+    for tile in game.tiles_in(area) {
+        game.board[tile.row][tile.col] = None;
+    }
+    game.combo = combo.clamp(0, MAX_COMBO);
+    let is_on_board = Rect::on_board(area).is_some();
+    game.prev_area = is_on_board.then(|| area.clone()).unwrap_or_default();
+}
+
 pub struct Search {
+    goal: Goal,
     eggs: Eggs,
     /// The game as it is now.
     game: Game,
@@ -43,30 +68,32 @@ pub struct Search {
     line: Vec<Rect>,
     expected: Points,
     line_is_finished: bool,
-    /// The moves to make now, and the most points it found with each.
-    moves: Vec<(Rect, i32)>,
+    /// The moves to make now, and the most that it found with each.
+    moves: Vec<(Rect, Worth)>,
     beam: Beam,
     width: usize,
     /// How many pops of the best line come before the beam, and their points.
-    before_beam: (usize, i32),
+    before_beam: (usize, u32),
     random: Random,
     done: bool,
 }
 
 impl Search {
     /// `None` if it isn't a board that can be played.
-    pub fn new(situation: Situation) -> Option<Self> {
+    pub fn new(situation: Situation, goal: Goal) -> Option<Self> {
         let eggs = Eggs::new(&situation.board)?;
-        let last = situation.last_area;
-        let last = last.filter(|area| Rect::on_board(area).is_some());
-        let game = Game {
-            combo: situation.combo.clamp(0, MAX_COMBO),
-            prev_area: last.unwrap_or_default(),
-            ..Game::new(situation.board)
-        };
         let pops_left = situation.pops;
+        let game = situation.into_game();
         Some(Self {
-            beam: Beam::new(&eggs, &game, pops_left, FIRST_WIDTH, Weights::default()),
+            beam: Beam::new(
+                &eggs,
+                &game,
+                goal,
+                pops_left,
+                FIRST_WIDTH,
+                Weights::default(),
+            ),
+            goal,
             eggs,
             game,
             pops_left,
@@ -107,17 +134,19 @@ impl Search {
 
     fn learn_from_beam(&mut self) {
         let (before, points) = self.before_beam;
-        let points = points + self.beam.best_points() as i32;
+        let points = points + self.beam.best_points();
         let mut line = self.line[..before].to_vec();
         line.extend(self.beam.best_line());
 
+        let worth = self.goal.worth(line.len(), points);
         if let Some(first) = line.first() {
             match self.moves.iter_mut().find(|(known, _)| known == first) {
-                Some((_, most)) => *most = points.max(*most),
-                None => self.moves.push((*first, points)),
+                Some((_, most)) => *most = worth.max(*most),
+                None => self.moves.push((*first, worth)),
             }
         }
-        if points > self.expected.sum() {
+        let so_far = self.expected.sum() as u32;
+        if worth > self.goal.worth(self.line.len(), so_far) {
             self.line = line;
             self.expected = self.after(self.line.len()).1;
         }
@@ -144,30 +173,33 @@ impl Search {
         let (game, points) = self.after(before);
         let weights = Weights::varied(&mut self.random);
         let pops_left = self.pops_left - before;
-        self.before_beam = (before, points.sum());
-        self.beam = Beam::new(&self.eggs, &game, pops_left, width, weights);
+        self.before_beam = (before, points.sum() as u32);
+        self.beam = Beam::new(&self.eggs, &game, self.goal, pops_left, width, weights);
     }
 
-    /// Finds out if the best line goes on for as long as something can be popped.
+    /// Finds out if the best line goes on for as long as something can be popped, or touched when it's
+    /// about a combo.
     fn check_line(&mut self) {
         let (game, _) = self.after(self.line.len());
-        let can_go_on = self.eggs.can_pop(&left_on(&game.board), Rect::EVERYWHERE);
+        let touching = match self.goal {
+            Goal::Combo if !self.line.is_empty() => {
+                Rect::on_board(&game.prev_area).unwrap_or(Rect::NOWHERE)
+            }
+            _ => Rect::EVERYWHERE,
+        };
+        let can_go_on = self.eggs.can_pop(&left_on(&game.board), touching);
         self.line_is_finished = !can_go_on || self.line.len() >= self.pops_left;
     }
 
     /// Somebody popped this. What's left of the best line is still good, and the search goes on
     /// from that.
     pub fn popped(&mut self, area: &Area, combo: i32, pops_left: usize) {
-        // the game knows best, even if it isn't what the rules say
-        for tile in self.game.tiles_in(area) {
-            self.game.board[tile.row][tile.col] = None;
-        }
-        self.game.combo = combo.clamp(0, MAX_COMBO);
-        let is_on_board = Rect::on_board(area).is_some();
-        self.game.prev_area = is_on_board.then(|| area.clone()).unwrap_or_default();
-
+        happened(&mut self.game, area, combo);
         let mut game = self.game.clone();
-        self.line.retain(|rect| pop(&mut game, *rect).is_some());
+        self.line.retain(|rect| {
+            let touches = Area::from(*rect).intersect(&game.prev_area);
+            (touches || self.goal == Goal::Points) && pop(&mut game, *rect).is_some()
+        });
         self.line.truncate(pops_left);
         self.pops_left = pops_left;
         self.expected = self.after(self.line.len()).1;
@@ -205,7 +237,7 @@ impl Search {
     pub fn moves(&self) -> Vec<Rect> {
         let best = self.line.first().copied();
         let mut others = self.moves.clone();
-        others.sort_by_key(|(_, points)| Reverse(*points));
+        others.sort_by_key(|(_, worth)| Reverse(*worth));
         let others = others.into_iter().map(|(rect, _)| rect);
         let others = others.filter(|rect| Some(*rect) != best);
         best.into_iter().chain(others).take(SUGGESTED).collect()

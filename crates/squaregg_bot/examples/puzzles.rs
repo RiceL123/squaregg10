@@ -12,6 +12,7 @@ use std::sync::{
 
 use squaregg_bot::{
     clock::now,
+    evaluation::Goal,
     search::{Search, Situation},
 };
 use squaregg_rules::{
@@ -76,12 +77,15 @@ fn main() {
 }
 
 fn most_points(board: &Board) -> i32 {
-    let mut search = Search::new(Situation {
-        board: board.clone(),
-        last_area: None,
-        combo: 0,
-        pops: usize::MAX,
-    })
+    let mut search = Search::new(
+        Situation {
+            board: board.clone(),
+            last_area: None,
+            combo: 0,
+            pops: usize::MAX,
+        },
+        Goal::Points,
+    )
     .expect("a board of the right size");
     search.think(now() + THINK_MS);
     search.expected().sum()

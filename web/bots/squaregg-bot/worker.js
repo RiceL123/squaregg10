@@ -1,4 +1,5 @@
-// Runs the bot from crates/squaregg_bot: passes it the messages of the game, and lets it think.
+// Runs a bot from crates/squaregg_bot: passes it the messages of the game, and lets it think.
+// worker.js is the strongest, and worker.js?style=area and worker.js?style=combo are the others.
 import init, { BotWorker } from "./squaregg_bot.js";
 
 // It looks for new messages this often while it thinks.
@@ -30,6 +31,6 @@ function answer(messages) {
 }
 
 await init();
-bot = new BotWorker();
+bot = new BotWorker(new URLSearchParams(location.search).get("style") ?? undefined);
 answer([bot.info()]);
 early.forEach(receive);

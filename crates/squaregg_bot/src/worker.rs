@@ -1,8 +1,8 @@
-//! The bot for browsers. `web/bots/squaregg-bot/worker.js` runs it.
+//! The bots for browsers. `web/bots/squaregg-bot/worker.js` runs them.
 
 use wasm_bindgen::prelude::*;
 
-use crate::bot::Bot;
+use crate::{bot::Bot, style::Style};
 
 #[wasm_bindgen]
 extern "C" {
@@ -20,14 +20,20 @@ pub struct BotWorker(Bot);
 
 #[wasm_bindgen]
 impl BotWorker {
+    /// Without a style it's the strongest.
     #[wasm_bindgen(constructor)]
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
-        Self(Bot::default())
+    pub fn new(style: Option<String>) -> Result<BotWorker, JsError> {
+        let style = match style {
+            None => Style::default(),
+            Some(name) => {
+                Style::from_name(&name).ok_or_else(|| JsError::new("there is no such bot"))?
+            }
+        };
+        Ok(Self(Bot::new(style)))
     }
 
     pub fn info(&self) -> String {
-        Bot::info()
+        self.0.info()
     }
 
     /// Takes a message as JSON, and returns the answers.

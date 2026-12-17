@@ -1,5 +1,6 @@
-//! The bot for the desktop: reads messages from standard input, one per line, and writes its own to
-//! standard output.
+//! The bots for the desktop: reads messages from standard input, one per line, and writes its own to
+//! standard output. `squaregg-bot` alone is the strongest, and `squaregg-bot area` and
+//! `squaregg-bot combo` are the others.
 
 use std::{
     io::{self, BufRead, Write},
@@ -7,12 +8,16 @@ use std::{
     thread,
 };
 
-use squaregg_bot::bot::Bot;
+use squaregg_bot::{bot::Bot, style::Style};
 
 /// It looks for new messages this often while it thinks.
 const THINK_MS: f64 = 15.;
 
 fn main() {
+    let style = match std::env::args().nth(1) {
+        None => Style::default(),
+        Some(name) => Style::from_name(&name).expect("the bots are: area, combo"),
+    };
     let (sender, messages) = mpsc::channel();
     thread::spawn(move || {
         for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -22,8 +27,8 @@ fn main() {
         }
     });
 
-    let mut bot = Bot::default();
-    say(&[Bot::info()]);
+    let mut bot = Bot::new(style);
+    say(&[bot.info()]);
     loop {
         let message = match bot.wants_to_think() {
             true => messages.try_recv(),

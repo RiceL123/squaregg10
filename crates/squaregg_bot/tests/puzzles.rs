@@ -2,6 +2,7 @@
 
 use squaregg_bot::{
     clock::now,
+    evaluation::Goal,
     search::{Search, Situation},
 };
 use squaregg_rules::{puzzles::PuzzleId, Game};
@@ -15,12 +16,15 @@ fn every_puzzle_can_be_solved() {
     let random = (0..12).map(PuzzleId::Random);
     for id in PuzzleId::all_picked().chain(daily).chain(random) {
         let puzzle = id.puzzle();
-        let mut search = Search::new(Situation {
-            board: puzzle.board.clone(),
-            last_area: None,
-            combo: 0,
-            pops: usize::MAX,
-        })
+        let mut search = Search::new(
+            Situation {
+                board: puzzle.board.clone(),
+                last_area: None,
+                combo: 0,
+                pops: usize::MAX,
+            },
+            Goal::Points,
+        )
         .expect("a board that can be played");
         let start = now();
         while search.expected().sum() < puzzle.goal && now() < start + PATIENCE_MS {

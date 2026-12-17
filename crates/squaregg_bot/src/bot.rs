@@ -1,13 +1,13 @@
 //! What the bot does with the messages of the game, no matter how they get here.
 
 use serde_json::Value;
-use squaregg_rules::{Area, COLS, ROWS, SUM_TARGET};
+use squaregg_rules::{COLS, ROWS, SUM_TARGET};
 
 use crate::{
-    board::Rect,
     clock::now,
     protocol::{FromBot, FromGame, Points, VERSION},
-    search::{Search, Situation},
+    search::Situation,
+    style::{Player, Style},
 };
 
 /// An answer needs some time to get to the game.
@@ -23,21 +23,29 @@ struct Asked {
 
 #[derive(Default)]
 pub struct Bot {
+    style: Style,
     /// `None` until the game starts one.
     position: Option<u64>,
     pace_ms: u64,
     /// `None` if it isn't a position that can be played.
-    search: Option<Search>,
+    player: Option<Player>,
     asked: Option<Asked>,
     /// When it stops thinking if it doesn't hear anything.
     awake_until: f64,
 }
 
 impl Bot {
+    pub fn new(style: Style) -> Self {
+        Self {
+            style,
+            ..Self::default()
+        }
+    }
+
     /// The first message.
-    pub fn info() -> String {
+    pub fn info(&self) -> String {
         to_json(&FromBot::Info {
-            name: "Squaregg Bot",
+            name: self.style.bot_name(),
             version: env!("CARGO_PKG_VERSION"),
             author: "Squaregg",
             protocol: VERSION,
@@ -83,7 +91,7 @@ impl Bot {
             } => {
                 self.position = Some(position);
                 self.pace_ms = pace_ms;
-                self.search = Search::new(Situation {
+                self.player = self.style.player(Situation {
                     board,
                     last_area,
                     combo,
@@ -100,8 +108,8 @@ impl Bot {
             } if self.position.is_some() => {
                 self.position = Some(position);
                 let pops = self.pops_in(left_ms);
-                if let Some(search) = &mut self.search {
-                    search.popped(&area, combo, pops);
+                if let Some(player) = &mut self.player {
+                    player.popped(&area, combo, pops);
                 }
                 self.forget_old_question();
             }
@@ -112,7 +120,7 @@ impl Bot {
                     self.asked = Some(Asked { position, until });
                 }
             }
-            FromGame::Stop => (self.position, self.search, self.asked) = (None, None, None),
+            FromGame::Stop => (self.position, self.player, self.asked) = (None, None, None),
             _ => {}
         }
     }
@@ -131,7 +139,7 @@ impl Bot {
     }
 
     pub fn wants_to_think(&self) -> bool {
-        let can = self.search.as_ref().is_some_and(|search| !search.is_done());
+        let can = self.player.as_ref().is_some_and(|player| !player.is_done());
         can && (self.asked.is_some() || now() < self.awake_until)
     }
 
@@ -142,28 +150,27 @@ impl Bot {
         if let Some(asked) = self.asked.as_ref().filter(is_current) {
             until = until.min(asked.until);
         }
-        if let Some(search) = &mut self.search {
-            search.think(until);
+        if let Some(player) = &mut self.player {
+            player.think(until);
         }
         self.answer()
     }
 
     /// The answer, if there is a question and it's time for it.
     fn answer(&mut self) -> Vec<String> {
-        let search = self.search.as_ref();
+        let player = self.player.as_ref();
         let is_due = |asked: &mut Asked| {
-            let is_ready = |s: &Search| s.is_done() || (s.has_answer() && now() >= asked.until);
-            Some(asked.position) == self.position && search.is_none_or(is_ready)
+            let is_ready = |p: &Player| p.is_done() || (p.has_answer() && now() >= asked.until);
+            Some(asked.position) == self.position && player.is_none_or(is_ready)
         };
         let Some(asked) = self.asked.take_if(is_due) else {
             return Vec::new();
         };
-        let areas = |rects: &[Rect]| rects.iter().copied().map(Area::from).collect();
         vec![to_json(&FromBot::Suggestion {
             position: asked.position,
-            moves: search.map_or_else(Vec::new, |search| areas(&search.moves())),
-            line: search.map_or_else(Vec::new, |search| areas(search.line())),
-            expected: search.map_or_else(Points::default, Search::expected),
+            moves: player.map_or_else(Vec::new, Player::moves),
+            line: player.map_or_else(Vec::new, Player::line),
+            expected: player.map_or_else(Points::default, Player::expected),
         })]
     }
 
@@ -186,10 +193,10 @@ fn to_json(message: &FromBot) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use squaregg_rules::{generate_board, Board, Game};
+    use squaregg_rules::{areas_to_pop, generate_board, Area, Board, Game};
 
     use super::*;
-    use crate::board::{left_on, Eggs};
+    use crate::board::{left_on, Eggs, Rect};
 
     /// The game's side of a round, which checks everything that the bot says.
     struct Round {
@@ -202,8 +209,12 @@ mod tests {
 
     impl Round {
         fn new(board: Board, left_ms: u64, pace_ms: u64) -> Self {
+            Self::with(Style::Strongest, board, left_ms, pace_ms)
+        }
+
+        fn with(style: Style, board: Board, left_ms: u64, pace_ms: u64) -> Self {
             let mut round = Self {
-                bot: Bot::default(),
+                bot: Bot::new(style),
                 game: Game::new(board),
                 position: 1,
                 pace_ms,
@@ -262,8 +273,13 @@ mod tests {
             }
             let pops = areas(&answer["line"]).len() as u64;
             let is_over = pops * self.pace_ms + self.pace_ms > self.left_ms;
+            // one combo at a time is enough for the bot that only looks for those
+            let is_stuck = match self.bot.style {
+                Style::Combo if pops > 0 => !can_go_on(&game),
+                _ => !can_pop(&game),
+            };
             assert!(
-                (self.pace_ms > 0 && is_over) || !can_pop(&game),
+                (self.pace_ms > 0 && is_over) || is_stuck,
                 "it ends too soon"
             );
             let [eggs, area, combos] = points;
@@ -302,6 +318,37 @@ mod tests {
         eggs.can_pop(&left_on(&game.board), Rect::EVERYWHERE)
     }
 
+    /// Whether something touches what popped last.
+    fn can_go_on(game: &Game) -> bool {
+        let pops = areas_to_pop(&game.board).into_iter();
+        let mut pops = pops.filter_map(|(area, _)| game.try_pop(&area));
+        pops.any(|pop| pop.combo > 0)
+    }
+
+    /// The most pops in a row that touch each other, found by trying out everything.
+    fn longest_combo(game: &Game, is_first: bool) -> usize {
+        let pops = areas_to_pop(&game.board).into_iter();
+        let pops = pops.filter_map(|(area, _)| game.try_pop(&area));
+        let pops = pops.filter(|pop| is_first || pop.combo > 0);
+        let lengths = pops.map(|pop| {
+            let mut game = game.clone();
+            game.apply(&pop);
+            1 + longest_combo(&game, false)
+        });
+        lengths.max().unwrap_or(0)
+    }
+
+    /// Only this part of a map has eggs.
+    fn part_of(map: u32, cols: usize, rows: usize) -> Board {
+        let mut board = generate_board(map);
+        for (row, eggs) in board.iter_mut().enumerate() {
+            for (col, egg) in eggs.iter_mut().enumerate() {
+                egg.take_if(|_| row >= rows || col >= cols);
+            }
+        }
+        board
+    }
+
     fn areas(list: &Value) -> Vec<Area> {
         serde_json::from_value(list.clone()).unwrap()
     }
@@ -322,6 +369,98 @@ mod tests {
         assert_eq!(bot.receive(&RULES.replace("11", "12")), [no]);
         assert_eq!(bot.receive(&RULES.replace("standard", "double")), [no]);
         assert_eq!(bot.receive(r#"{"type": "rules"}"#), [no]);
+    }
+
+    #[test]
+    fn every_bot_has_a_name_of_its_own() {
+        let names = Style::ALL.map(|style| {
+            let info: Value = serde_json::from_str(&Bot::new(style).info()).unwrap();
+            info["name"].as_str().unwrap().to_string()
+        });
+        assert_eq!(names, ["Squaregg Bot", "Area Bot", "Combo Bot"]);
+        assert_eq!(Style::from_name("area"), Some(Style::Area));
+        assert_eq!(Style::from_name("combo"), Some(Style::Combo));
+        assert_eq!(Style::from_name("best"), None);
+    }
+
+    #[test]
+    fn the_area_bot_always_pops_the_biggest_area() {
+        let mut round = Round::with(Style::Area, generate_board(42), 200_000, 1000);
+        loop {
+            let ask = json!({"type": "suggest", "position": round.position, "think_ms": 5000});
+            assert_eq!(round.say(ask).len(), 1, "there is nothing to think about");
+            let suggestion = round.suggestion(5000);
+            let sizes = areas_to_pop(&round.game.board).into_iter();
+            let biggest = sizes
+                .map(|(area, _)| round.game.try_pop(&area).unwrap().area_points)
+                .max();
+            let next = areas(&suggestion["moves"]).first().cloned();
+            let size = next.as_ref().map(|area| {
+                let pop = round.game.try_pop(area).unwrap();
+                pop.area_points
+            });
+            assert_eq!(size, biggest);
+            let Some(next) = next else {
+                break;
+            };
+            round.pop(&next, true);
+        }
+        assert!(round.game.score > 200, "{}", round.game.score);
+    }
+
+    #[test]
+    fn the_combo_bot_finds_the_longest_combo_there_is() {
+        for map in 0..12 {
+            for (cols, rows) in [(5, 4), (6, 3), (4, 6)] {
+                let board = part_of(map, cols, rows);
+                let mut round = Round::with(Style::Combo, board, 200_000, 0);
+                // and when one is over, it's the longest one from there again
+                loop {
+                    let longest = longest_combo(&round.game, !can_go_on(&round.game));
+                    let line = areas(&round.suggestion(50)["line"]);
+                    assert_eq!(line.len(), longest, "map {map}, {cols}x{rows}");
+                    let Some(next) = line.first() else {
+                        break;
+                    };
+                    round.pop(next, true);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_combo_bot_only_ends_a_combo_when_nothing_touches_it() {
+        let mut round = Round::with(Style::Combo, generate_board(777), 200_000, 0);
+        for turn in 1.. {
+            let could_go_on = can_go_on(&round.game);
+            let suggestion = round.suggestion(2);
+            let Some(area) = areas(&suggestion["moves"]).first().cloned() else {
+                break;
+            };
+            let pop = round.game.try_pop(&area).unwrap();
+            assert_eq!(pop.combo > 0, could_go_on);
+            // a teammate can take it somewhere else
+            let other = round.other_area(&suggestion["moves"][0]);
+            match other.filter(|_| turn % 6 == 0) {
+                Some(other) => round.pop(&other, false),
+                None => round.pop(&area, true),
+            };
+        }
+        assert!(round.position > 20);
+    }
+
+    #[test]
+    fn planning_the_whole_round_brings_the_most() {
+        for map in [1, 2, 3] {
+            let [strongest, area, combo] = Style::ALL.map(|style| {
+                let mut round = Round::with(style, generate_board(map), 200_000, 0);
+                while let Some(next) = areas(&round.suggestion(30)["moves"]).first() {
+                    round.pop(next, true);
+                }
+                round.game.score
+            });
+            assert!(strongest > area.max(combo), "{strongest} {area} {combo}");
+        }
     }
 
     #[test]
@@ -379,10 +518,12 @@ mod tests {
 
     #[test]
     fn it_plans_for_the_time_that_is_left() {
-        for (left_ms, pops) in [(10_000, 4), (2499, 0)] {
-            let mut round = Round::new(generate_board(0), left_ms, 2500);
-            let suggestion = round.suggestion(20);
-            assert_eq!(areas(&suggestion["line"]).len(), pops);
+        for style in Style::ALL {
+            for (left_ms, pops) in [(10_000, 4), (2499, 0)] {
+                let mut round = Round::with(style, generate_board(0), left_ms, 2500);
+                let suggestion = round.suggestion(20);
+                assert_eq!(areas(&suggestion["line"]).len(), pops);
+            }
         }
     }
 
@@ -418,8 +559,13 @@ mod tests {
     }
 
     #[test]
-    fn it_survives_whatever_comes() {
-        let mut bot = Bot::default();
+    fn every_bot_survives_whatever_comes() {
+        for style in Style::ALL {
+            survives_whatever_comes(Bot::new(style));
+        }
+    }
+
+    fn survives_whatever_comes(mut bot: Bot) {
         let board = |number: Value| json!(vec![vec![number; COLS]; ROWS]);
         let start = |board: Value, last_area: Value, combo: Value| {
             json!({"type": "start", "position": 3, "board": board, "last_area": last_area,
