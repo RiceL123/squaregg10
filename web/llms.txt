@@ -1,0 +1,46 @@
+# Squaregg
+
+> Squaregg is a free puzzle game in the browser. The board is full of eggs with numbers from 1 to 9. Select a rectangle of them that adds up to 10, and they pop.
+
+Base URL: https://ricel123.github.io/squaregg10/
+
+It runs on computers and phones that have WebGL 2, without an account and without installing anything. It is played with the mouse, by touch, with the keyboard or with a gamepad. It is written in Rust with the Bevy engine, and its source code is public.
+
+### Rules
+
+- The board has 18 columns and 11 rows of eggs, and a round lasts 200 seconds.
+- A selection is a rectangle. It pops if the eggs in it add up to exactly 10. Squares without an egg count as nothing.
+- A pop is worth 1 point for every egg, plus 1 point for every square of the smallest rectangle around those eggs, also the empty ones. So eggs that are far apart are worth more.
+- A pop that overlaps the area of the one before it is a combo. The first five combos in a row add 1, 2, 5, 8 and 11 points, and from the sixth on each adds twice its number. A pop that doesn't overlap ends the chain.
+- Eggs don't move or come back after a pop. There is no luck in a round, and nothing is hidden.
+
+### Ways to play
+
+- Alone: every board is a map with a number from 000000 to 999999. The same number is the same board for everyone, so friends can compare their scores.
+- Puzzles: sparse and dense boards without a clock, which are solved by reaching a number of points.
+- Co-op: several players clear the same board together, each in their own browser. Everyone on the same network is in the same room, and friends elsewhere join with a link or the number of the room.
+- The last five rounds can be watched as replays, and a bot shows what it would have done.
+
+### Addresses
+
+The game is a single page, and what comes after the `#` opens a screen of it. Those screens are drawn in a canvas, so reading such an address gives the same text as the page itself.
+
+- `#/how-to-play` explains the rules with moving examples.
+- `#/maps/123456` is the map with that number, and `#/maps/123456/bot` has the bot play it.
+- `#/puzzles/sparse/3` is the third of the sparse puzzles, and `#/puzzles/dense/3` the third of the dense ones.
+- `#/co-op/123456` is the co-op room with that number.
+
+## Play
+
+- [Squaregg](https://ricel123.github.io/squaregg10/): the game
+
+## Source code
+
+- [Repository](https://github.com/RiceL123/squaregg10): everything, under the Apache License 2.0
+- [README of the game](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_core/README.md): controls, scoring, skins, co-op, replays and the bot in detail
+- [Rules in Rust](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_rules/src/lib.rs): how the boards are made, what can be popped and what that scores
+
+## Optional
+
+- [Bot protocol](https://raw.githubusercontent.com/RiceL123/squaregg10/master/docs/bot-protocol.md): how to write a bot that plays the game
+- [README of the bot](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_bot/README.md): how the one that comes with the game finds its moves

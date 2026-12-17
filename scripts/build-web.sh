@@ -19,6 +19,8 @@ wasm-bindgen --target web --no-typescript --out-dir "$bot" target/wasm32-unknown
 wasm-opt -O3 -o "$bot/squaregg_bot_bg.wasm" "$bot/squaregg_bot_bg.wasm"
 
 cp web/icon.png web/manifest.webmanifest web/resolution.js web/p2p.js web/trystero-*.js "$out/"
+# for search engines, language models and the previews of links
+cp web/preview.png web/robots.txt web/sitemap.xml web/llms.txt "$out/"
 # last, as host.sh takes it to mean that the build is complete
 cp web/index.html "$out/"
 echo "Built $out (serve it: python3 -m http.server 8080 -d $out)"

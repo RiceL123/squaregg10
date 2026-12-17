@@ -4,14 +4,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2b2c2f">
-<meta name="description" content="Squaregg: clear tiles in a rectangle that add up to 10.">
-<title>Squaregg</title>
+<meta name="description" content="Select rectangles of eggs that add up to 10, and chain them into combos. A free puzzle game in the browser, alone or in co-op, on computers and phones.">
+<title>Squaregg: a free puzzle game about eggs that add up to 10</title>
 <link rel="icon" type="image/png" href="assets/egg.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="Squaregg">
 <link rel="modulepreload" href="pkg/squaregg.js">
 <link rel="preload" href="pkg/squaregg_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="canonical" href="https://ricel123.github.io/squaregg10/">
+<!-- What a shared link shows. Everything after the # stays in the browser, so every link to the game shows this. X takes
+the title, the description and the picture from the og tags too. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Squaregg">
+<meta property="og:locale" content="en">
+<meta property="og:url" content="https://ricel123.github.io/squaregg10/">
+<meta property="og:title" content="Squaregg: pop eggs that add up to 10">
+<meta property="og:description" content="A free puzzle game in the browser, alone or in co-op. No account and nothing to install.">
+<meta property="og:image" content="https://ricel123.github.io/squaregg10/preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A cook with an orange headscarf and a whisk, beside the name Squaregg and a row of eggs with numbers. The 3, the 2 and the 5 are selected.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="A cook with an orange headscarf and a whisk, beside the name Squaregg and a row of eggs with numbers. The 3, the 2 and the 5 are selected.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": ["VideoGame", "WebApplication"],
+  "name": "Squaregg",
+  "url": "https://ricel123.github.io/squaregg10/",
+  "description": "Select rectangles of eggs that add up to 10, and chain them into combos.",
+  "image": "https://ricel123.github.io/squaregg10/preview.png",
+  "inLanguage": "en",
+  "genre": "Puzzle",
+  "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/CoOp"],
+  "gamePlatform": "Web browser",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Any",
+  "browserRequirements": "Requires JavaScript, WebAssembly and WebGL 2",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "RiceL123", "url": "https://github.com/RiceL123" },
+  "sameAs": "https://github.com/RiceL123/squaregg10"
+}
+</script>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #2b2c2f; color: #ececec; font: 16px/1.5 system-ui, sans-serif; }
   /* not under a phone's notch or its home bar */
@@ -27,9 +64,35 @@
   @keyframes wobble { 50% { transform: translateX(12px) rotate(8deg); } }
   @media (prefers-reduced-motion: reduce) { #status img { animation: none; } }
 </style>
+<!-- without scripts there is no game, and the browser shows the text in the canvas instead -->
+<noscript><style>
+  html, body { overflow: auto; }
+  #game { position: static; max-width: 40em; margin: auto; padding: 24px; }
+  #status { display: none; }
+</style></noscript>
 </head>
 <body>
-<div id="game"><canvas id="squaregg"></canvas></div>
+<div id="game"><canvas id="squaregg">
+<!-- What the canvas stands for, in words: for screen readers, search engines and browsers that can't show it. -->
+<h1>Squaregg</h1>
+<p>Squaregg is a free puzzle game about eggs with numbers. Select a rectangle of them that adds up to 10, and they pop. It
+runs in the browser, on computers and phones, without an account. It needs JavaScript and WebGL 2.</p>
+<h2>How to play</h2>
+<ul>
+<li>Drag over the eggs, or pick two opposite corners of a rectangle. The keyboard and a gamepad work too.</li>
+<li>Every egg that pops is worth 1 point, and so is every square that the selected eggs span. So eggs that are far apart are
+worth more.</li>
+<li>Overlap the last area with the next one for a combo. The longer it goes on, the more each pop is worth.</li>
+<li>A round lasts 200 seconds, on a board of 18 by 11 eggs.</li>
+</ul>
+<h2>What else there is</h2>
+<ul>
+<li>Puzzles: sparse and dense boards without a clock, which are solved by getting enough points.</li>
+<li>Co-op: several players clear the same board together, each on their own device.</li>
+<li>Maps: every board has a number and is the same for everyone, so friends can try to beat each other's scores.</li>
+<li>Replays of the last rounds, a bot that shows what it would do, and skins for the eggs.</li>
+</ul>
+</canvas></div>
 <div id="status" role="status"><img src="assets/egg.png" alt=""><span>Loading Squaregg…</span></div>
 <script>
 // Browsers only offer the clipboard to secure pages, which a co-op host's plain http address isn't.

@@ -72,3 +72,17 @@ mix phx.server   # http://localhost:4000
 
 Pushes to `master` build the game and deploy it to GitHub Pages (`.github/workflows/pages.yml`). Pages only serves
 static files, so the Phoenix site isn't part of that and needs a server of its own.
+
+## Being found
+
+These files in [`web`](web) are for search engines and for the apps in which a link to the game is shared:
+
+| | |
+|---|---|
+| `index.html` | The title, the description, the tags for link previews, and what the game is in words. Those are inside of the canvas, where screen readers find them too |
+| `preview.png` | The picture of a shared link. It's made from [`art/preview.html`](art/preview.html) |
+| `sitemap.xml` | The address of the game. There is only one, as the screens only differ after the `#` |
+| `llms.txt` | What the game is, for [language models](https://llmstxt.org) |
+| `robots.txt` | Everything may be read. Search engines only look for it at the root of a domain, so on GitHub Pages it only counts with a domain of its own |
+
+The address of the game is in all of them except the picture, so change it everywhere if the game moves.
