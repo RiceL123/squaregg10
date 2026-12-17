@@ -60,6 +60,9 @@ fn spawn(commands: &mut Commands, text: String, color: Color, size: f32, positio
 }
 
 fn show_pop(popped: On<TilesPoppedEvent>, mut commands: Commands, config: Res<GameConfig>) {
+    if popped.late {
+        return;
+    }
     let center = area_rect(&popped.area, &config).center();
 
     // bigger areas and longer combos get bigger words

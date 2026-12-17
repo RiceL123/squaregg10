@@ -142,9 +142,11 @@ fn pop_tiles(
 ) {
     internal_game_state.0.apply(&popped);
 
-    sfx.write(Sfx::Pop);
-    if popped.combo > 0 {
-        sfx.write(Sfx::Combo(popped.combo));
+    if !popped.late {
+        sfx.write(Sfx::Pop);
+        if popped.combo > 0 {
+            sfx.write(Sfx::Combo(popped.combo));
+        }
     }
 
     let is_popped = |tile: &Tile| {

@@ -35,7 +35,8 @@ pub fn begin_tile_animation(
 ) {
     for event in ev_reader.read() {
         event.0.iter().for_each(|(e, t)| {
-            commands.entity(*e).insert(TileAnimating {
+            // a tile that popped just as the round ended is already gone
+            commands.entity(*e).try_insert(TileAnimating {
                 stopwatch: Stopwatch::new(),
                 x_velocity: (random::<f32>() - 0.5) * 1200.,
                 y_velocity: random::<f32>() * 1200.,
