@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button_list, spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_back_button, spawn_button, GoesBack, BUTTON_SIZE},
     layout::Touchscreen,
     menu::{MenuButtonAction, MenuState},
     route::Route,
@@ -510,7 +510,7 @@ fn lobby_setup(mut commands: Commands) {
             if !has_rooms() {
                 spawn_button(parent, (LobbyButton, AutoFocus), BUTTON_SIZE, "");
                 let back = MenuButtonAction::MainMenu;
-                spawn_button(parent, back, BUTTON_SIZE, "Back");
+                spawn_back_button(parent, back);
                 return;
             }
             parent.spawn(button_list(6, 8.)).with_children(|buttons| {
@@ -520,7 +520,12 @@ fn lobby_setup(mut commands: Commands) {
                 spawn_button(buttons, BotButton::Speed, size, "");
                 spawn_button(buttons, CopyLinkButton, size, "Copy link");
                 spawn_button(buttons, OtherRoomButton, size, "Another room");
-                spawn_button(buttons, MenuButtonAction::MainMenu, size, "Back");
+                spawn_button(
+                    buttons,
+                    (MenuButtonAction::MainMenu, GoesBack),
+                    size,
+                    "Back",
+                );
             });
         });
 }

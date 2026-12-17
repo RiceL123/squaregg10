@@ -11,14 +11,15 @@ gamepad:
 
 | | Keyboard | Gamepad |
 |---|---|---|
-| Move | Arrow keys | D-pad |
+| Move | Arrow keys | D-pad or left stick |
 | Start a selection, and again to finish it | Space | South (A / Cross) |
 | Cancel the selection | Backspace | East (B / Circle) |
 | Hint in a puzzle | H | North (Y / Triangle) |
 
 Moving off one side of the board comes back on at the other.
 
-All of these can be changed under Controls in the settings, and are saved. In the browser, keys that the game has no use
+All of these can be changed under Controls in the settings, and are saved. Only the left stick always moves. In the menus
+A presses the selected button, and B goes back from every screen. In the browser, keys that the game has no use
 for do what they do on every page, such as F5 and everything with Ctrl, Alt or Cmd.
 
 Escape, Start on a gamepad, or ☰ beside the score opens a menu to restart, get a new map, see how to play, and change the
@@ -140,7 +141,8 @@ a click or a tap on the board), 5 seconds forward (the right key), and how fast 
 fills up from left to right there, and has a handle: drag it to any moment of the round.
 
 The arrow beside the house leads back to where the replay was opened: the list of replays, the bots, or the results of
-the round. The menu has the same, for the keyboard and gamepads, and so do the results of a replay.
+the round. The menu has the same, for the keyboard and gamepads, and so do the results of a replay. The cancel key goes there
+straight away.
 
 ## The bots
 

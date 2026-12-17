@@ -15,7 +15,7 @@ use crate::{
 use super::{
     bar::{bar, bar_keys, bar_text, spawn_key, BarKey, KEY_HEIGHT},
     bot::advice::{Advice, AskBot},
-    replay::{GoBack, Playback, WatchBot},
+    replay::{GoBack, LeaveReplay, Playback, WatchBot},
     scrubber::{is_scrubbing, ScrubberSystems, Skip},
     session::is_replay,
     view::{Pressing, View},
@@ -128,6 +128,8 @@ fn press_keys(
     view: Res<View>,
     mut presses: MessageReader<PointerPress>,
     keys: Query<&ReplayKey>,
+    playback: Res<Playback>,
+    advice: Option<Res<Advice>>,
     mut time: ResMut<Time<Virtual>>,
     mut paused: ResMut<Paused>,
     mut sfx: MessageWriter<Sfx>,
@@ -142,6 +144,12 @@ fn press_keys(
         pause.filter(|_| is_on_board)
     };
     let Some(key) = clicked.or_else(with_key).or_else(on_board) else {
+        // out of the bot's part of it first, and then out of the replay
+        let with_bot = advice.is_some() || playback.can_go_back();
+        if !with_bot && input.just_pressed(Action::Cancel) {
+            commands.trigger(LeaveReplay);
+            sfx.write(Sfx::Select);
+        }
         return;
     };
     match key {

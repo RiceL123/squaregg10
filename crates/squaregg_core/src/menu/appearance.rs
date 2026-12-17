@@ -4,7 +4,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_wi
 
 use crate::{
     appearance::{Appearance, WrongSums},
-    button::{button_columns, button_size, spawn_button, spawn_row, RowValue, BUTTON_SIZE},
+    button::{button_columns, button_size, spawn_back_button, spawn_row, RowValue},
     layout::{Arranged, Layout},
 };
 
@@ -136,7 +136,7 @@ fn setup(mut commands: Commands) {
                         }
                     }
                 });
-            spawn_button(parent, MenuButtonAction::Settings, BUTTON_SIZE, "Back");
+            spawn_back_button(parent, MenuButtonAction::Settings);
         });
 }
 

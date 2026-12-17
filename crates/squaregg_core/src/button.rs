@@ -1,5 +1,5 @@
 //! The buttons used on every screen. Bevy's input focus is the selection: hovering, the arrow keys
-//! and the d-pad move it, the button widget itself handles clicks, Enter and Space, and the
+//! and a gamepad move it, the button widget itself handles clicks, Enter and Space, and the
 //! selected button gets an egg on each side.
 
 use bevy::{
@@ -14,6 +14,7 @@ use bevy::{
 use crate::{
     controls::Rebinding,
     eggs::EggImages,
+    gamepad::{HeldDirection, Stick},
     layout::{Arranged, Layout},
     menu::slide_in::SlideIn,
     sfx::Sfx,
@@ -24,7 +25,7 @@ pub fn button_plugin(app: &mut App) {
         Update,
         (
             // while a control is being changed, every key and button belongs to that
-            (select_hovered, select_with_keys)
+            (select_hovered, select_with_keys, go_back)
                 .chain()
                 .run_if(not(resource_exists::<Rebinding>)),
             mark_selected,
@@ -119,6 +120,11 @@ pub fn spawn_button(
         .with_child((Text::new(text), TextLayout::justify(Justify::Center)));
 }
 
+/// What a screen ends with. B on a gamepad presses it too.
+pub fn spawn_back_button(parent: &mut ChildSpawnerCommands<'_>, action: impl Bundle) {
+    spawn_button(parent, (action, GoesBack), BUTTON_SIZE, "Back");
+}
+
 /// What is on the right of a row.
 #[derive(Component)]
 pub struct RowValue;
@@ -172,6 +178,10 @@ pub struct UsesLeftRight;
 #[derive(Component)]
 pub struct InGrid;
 
+/// For the button that leads back from a screen. B on a gamepad presses it, whichever one is selected.
+#[derive(Component)]
+pub struct GoesBack;
+
 /// The mouse is a hand on everything that can be pressed, like on other pages.
 fn point_at_buttons(
     mut commands: Commands,
@@ -195,6 +205,8 @@ fn point_at_buttons(
 pub struct MenuKeys<'w, 's> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     gamepads: Query<'w, 's, &'static Gamepad>,
+    stick: Res<'w, Stick>,
+    held: Res<'w, HeldDirection>,
 }
 
 impl MenuKeys<'_, '_> {
@@ -203,7 +215,10 @@ impl MenuKeys<'_, '_> {
     }
 
     fn moved(&self, arrow: KeyCode, letter: KeyCode, button: GamepadButton) -> bool {
-        self.keys.any_just_pressed([arrow, letter]) || self.pressed(button)
+        self.keys.any_just_pressed([arrow, letter])
+            || self.pressed(button)
+            || self.stick.just_pressed(button)
+            || self.held.again() == Some(button)
     }
 
     pub fn left(&self) -> bool {
@@ -282,14 +297,18 @@ fn select_with_keys(
             .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
             .map(|(button, _)| button)
     };
+    // from the last one to the first and the other way around, but not while a direction is held
+    let end = if down { all.first() } else { all.last() };
+    let end = end.copied().filter(|_| keys.held.again().is_none());
     let next = if up != down && in_grid.contains(selected) {
-        // and from the last line to the first button
-        let end = if down { all.first() } else { all.last() };
-        closest_in_line().or(end.copied())
+        closest_in_line().or(end)
     } else if up != down {
-        let step = if down { 1 } else { all.len() - 1 };
         let index = all.iter().position(|button| *button == selected);
-        index.map(|index| all[(index + step) % all.len()])
+        let next = index.and_then(|index| match down {
+            true => all.get(index + 1),
+            false => all.get(index.checked_sub(1)?),
+        });
+        next.copied().or(end)
     } else if left != right && !uses_left_right.contains(selected) {
         // to the next column, if there is one
         let distance = |button: &Entity| {
@@ -308,6 +327,16 @@ fn select_with_keys(
     if let Some(next) = next.filter(|next| *next != selected) {
         focus.set(next, FocusCause::Navigated);
         sfx.write(Sfx::Move);
+    }
+}
+
+fn go_back(
+    mut commands: Commands,
+    keys: MenuKeys,
+    buttons: Query<Entity, (With<Button>, With<GoesBack>)>,
+) {
+    if let (true, Some(back)) = (keys.pressed(GamepadButton::East), buttons.iter().next()) {
+        commands.trigger(Activate { entity: back });
     }
 }
 

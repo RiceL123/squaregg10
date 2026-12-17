@@ -4,7 +4,7 @@ use bevy::{input_focus::AutoFocus, prelude::*};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE, NORMAL_BUTTON},
+    button::{spawn_back_button, NORMAL_BUTTON},
     layout::{Arranged, Layout},
 };
 
@@ -145,7 +145,7 @@ fn about_setup(mut commands: Commands, layout: Res<Layout>) {
                         });
                 });
             let back = (MenuButtonAction::MainMenu, AutoFocus);
-            spawn_button(parent, back, BUTTON_SIZE, "Back");
+            spawn_back_button(parent, back);
         });
 }
 

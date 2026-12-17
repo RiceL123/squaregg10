@@ -8,6 +8,7 @@ mod button;
 mod controls;
 mod eggs;
 mod game;
+mod gamepad;
 mod icons;
 mod layout;
 mod letters;
@@ -63,6 +64,7 @@ fn main() {
             browser_keys::browser_keys_plugin,
             layout::layout_plugin,
             letters::letters_plugin,
+            gamepad::gamepad_plugin,
             button::button_plugin,
             icons::icons_plugin,
             eggs::eggs_plugin,

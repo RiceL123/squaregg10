@@ -8,7 +8,7 @@ use bevy::{
 };
 
 use crate::{
-    button::{spawn_button, BUTTON_SIZE as SIZE},
+    button::{spawn_button, GoesBack, BUTTON_SIZE as SIZE},
     layout::{Arranged, Layout, Touchscreen},
     menu::{puzzles::puzzle_list, MenuState},
     route::{OpenRoute, Route},
@@ -158,8 +158,13 @@ fn game_finished_setup(
             });
             parent.spawn(column()).with_children(|list| {
                 for (index, (action, text)) in buttons.into_iter().enumerate() {
-                    match index {
-                        0 => spawn_button(list, (action, AutoFocus), SIZE, text),
+                    match action {
+                        _ if index == 0 => spawn_button(list, (action, AutoFocus), SIZE, text),
+                        ReultsButtonAction::LeaveReplay
+                        | ReultsButtonAction::AllPuzzles(_)
+                        | ReultsButtonAction::Menu => {
+                            spawn_button(list, (action, GoesBack), SIZE, text)
+                        }
                         _ => spawn_button(list, action, SIZE, text),
                     }
                 }

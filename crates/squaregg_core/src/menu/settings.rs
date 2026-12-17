@@ -1,6 +1,6 @@
 use bevy::{input_focus::AutoFocus, prelude::*};
 
-use crate::button::{button_columns, spawn_button, BUTTON_SIZE};
+use crate::button::{button_columns, spawn_back_button, spawn_button, BUTTON_SIZE};
 
 use super::{title::title, MenuButtonAction, MenuState};
 
@@ -47,7 +47,7 @@ fn setup(mut commands: Commands) {
                     spawn_button(list, appearance, BUTTON_SIZE, "Appearance");
                     let controls = MenuButtonAction::Controls;
                     spawn_button(list, controls, BUTTON_SIZE, "Controls");
-                    spawn_button(list, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
+                    spawn_back_button(list, MenuButtonAction::MainMenu);
                 });
         });
 }

@@ -3,7 +3,7 @@
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{button_list, spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_back_button, spawn_button, BUTTON_SIZE},
     game::coop::{CurrentRoom, NextRoom, RoomChoice},
     layout::Touchscreen,
 };
@@ -40,7 +40,7 @@ fn rooms_setup(mut commands: Commands, room: Res<CurrentRoom>, touchscreen: Res<
             let network = RoomButton::Network;
             spawn_button(list, network, BUTTON_SIZE, "My network's room");
         });
-        spawn_button(parent, RoomButton::Back, BUTTON_SIZE, "Back");
+        spawn_back_button(parent, RoomButton::Back);
     };
     spawn_number_screen(
         &mut commands,

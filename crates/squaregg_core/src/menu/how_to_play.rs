@@ -2,7 +2,7 @@ use bevy::{input_focus::AutoFocus, prelude::*};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::spawn_back_button,
     controls::{Action, Controls},
     eggs::EggImages,
     game::{
@@ -104,7 +104,7 @@ fn how_to_play_setup(
                     }
                 });
             let back = (MenuButtonAction::MainMenu, AutoFocus);
-            spawn_button(parent, back, BUTTON_SIZE, "Back");
+            spawn_back_button(parent, back);
         });
 }
 

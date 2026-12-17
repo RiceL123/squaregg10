@@ -10,7 +10,7 @@ use bevy::{
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, spawn_button, BUTTON_SIZE},
+    button::{button, spawn_back_button},
     eggs::{sample_image, Egg, EggImages, EggSource, NUMBERS, PAINT_TIME, SAMPLE, SAMPLE_ASPECT},
     layout::{Arranged, Layout},
     skin_choice::{Look, SkinChoice},
@@ -124,7 +124,7 @@ fn show_page(
                     let action = (SkinCard(own), MenuButtonAction::OwnSkin);
                     spawn_card(grid, action, own, OWN_LABEL, &choice, !turned);
                 });
-                spawn_button(below, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
+                spawn_back_button(below, MenuButtonAction::MainMenu);
             });
         });
 }

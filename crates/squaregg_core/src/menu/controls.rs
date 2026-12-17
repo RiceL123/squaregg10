@@ -4,7 +4,9 @@ use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_wi
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button_list, button_size, spawn_button, spawn_row, RowValue, BUTTON_SIZE},
+    button::{
+        button_list, button_size, spawn_back_button, spawn_button, spawn_row, RowValue, BUTTON_SIZE,
+    },
     controls::{Action, Controls, Rebinding},
     layout::{Arranged, Layout},
 };
@@ -76,7 +78,7 @@ fn setup(mut commands: Commands) {
                 });
             screen.spawn(Arranged::new(below)).with_children(|below| {
                 spawn_button(below, ResetButton, BUTTON_SIZE, "Reset controls");
-                spawn_button(below, MenuButtonAction::Settings, BUTTON_SIZE, "Back");
+                spawn_back_button(below, MenuButtonAction::Settings);
             });
         });
 }

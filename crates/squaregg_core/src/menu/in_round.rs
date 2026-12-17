@@ -5,7 +5,7 @@ use bevy::{input_focus::AutoFocus, prelude::*};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button_list, spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_button, GoesBack, BUTTON_SIZE},
     game::{
         clock_text,
         puzzle::puzzle_name,
@@ -114,7 +114,7 @@ fn setup(
             screen
                 .spawn(button_list(1 + buttons.len(), GAP))
                 .with_children(|list| {
-                    let resume = (MenuButtonAction::Resume, AutoFocus);
+                    let resume = (MenuButtonAction::Resume, AutoFocus, GoesBack);
                     let text = if is_over { "Back to results" } else { "Resume" };
                     spawn_button(list, resume, BUTTON_SIZE, text);
                     for (action, text) in buttons {

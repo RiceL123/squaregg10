@@ -3,7 +3,7 @@
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{button_list, spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_back_button, spawn_button, BUTTON_SIZE},
     game::{bot::list::strongest, session::Session},
     layout::Touchscreen,
     SystemState,
@@ -52,7 +52,7 @@ fn maps_setup(
             let watch = MapButton::WatchBot;
             spawn_button(list, watch, BUTTON_SIZE, "Watch a bot");
         });
-        spawn_button(parent, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
+        spawn_back_button(parent, MenuButtonAction::MainMenu);
     };
     spawn_number_screen(
         &mut commands,

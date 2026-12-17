@@ -12,7 +12,10 @@ use rand::RngExt;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE, NORMAL_BUTTON},
+    button::{
+        button, spawn_back_button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE,
+        NORMAL_BUTTON,
+    },
     eggs::{EggImages, NUMBERS},
     layout::{Arranged, Layout},
     sfx::Sfx,
@@ -179,7 +182,7 @@ fn setup(mut commands: Commands, eggs: Res<EggImages>, choice: Res<SkinChoice>) 
                         spawn_strip(panel, Strip::Pattern);
                         spawn_button(panel, SurpriseButton, BUTTON_SIZE, "Surprise me");
                     });
-                spawn_button(below, MenuButtonAction::Skins, BUTTON_SIZE, "Back");
+                spawn_back_button(below, MenuButtonAction::Skins);
             });
         });
 }

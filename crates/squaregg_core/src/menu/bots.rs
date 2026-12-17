@@ -4,7 +4,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, button_columns, button_node, button_size, spawn_button, BUTTON_SIZE},
+    button::{button, button_columns, button_node, button_size, spawn_back_button},
     game::{
         bot::list::{bots, ListedBot},
         session::map_name,
@@ -68,7 +68,7 @@ fn setup(mut commands: Commands, round: Res<BotRound>, mut map_to_show: ResMut<M
                     }
                 });
             let back = MenuButtonAction::Maps;
-            spawn_button(screen, back, BUTTON_SIZE, "Back");
+            spawn_back_button(screen, back);
         });
 }
 

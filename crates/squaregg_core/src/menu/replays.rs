@@ -2,7 +2,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, spawn_row, BUTTON_SIZE},
+    button::{spawn_back_button, spawn_row},
     game::{
         puzzle::{puzzle_name, time_text},
         replay::{OpenedFrom, Playback, Recording, SavedReplays},
@@ -98,8 +98,8 @@ fn replays_setup(mut commands: Commands, saved: Res<SavedReplays>) {
                 });
             let back = MenuButtonAction::MainMenu;
             match is_empty {
-                true => spawn_button(parent, (back, AutoFocus), BUTTON_SIZE, "Back"),
-                false => spawn_button(parent, back, BUTTON_SIZE, "Back"),
+                true => spawn_back_button(parent, (back, AutoFocus)),
+                false => spawn_back_button(parent, back),
             }
         });
 }

@@ -7,6 +7,8 @@ use bevy::{
     settings::{ReflectSettingsGroup, SettingsGroup},
 };
 
+use crate::gamepad::Stick;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Up,
@@ -38,6 +40,17 @@ impl Action {
             Action::Select => "Select eggs",
             Action::Cancel => "Cancel selection",
             Action::Hint => "Hint in a puzzle",
+        }
+    }
+
+    /// Where the stick has to be tilted for it, whatever its button is.
+    fn direction(self) -> Option<GamepadButton> {
+        match self {
+            Action::Up => Some(GamepadButton::DPadUp),
+            Action::Down => Some(GamepadButton::DPadDown),
+            Action::Left => Some(GamepadButton::DPadLeft),
+            Action::Right => Some(GamepadButton::DPadRight),
+            _ => None,
         }
     }
 }
@@ -192,12 +205,15 @@ pub struct ActionInput<'w, 's> {
     controls: Res<'w, Controls>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     gamepads: Query<'w, 's, &'static Gamepad>,
+    stick: Res<'w, Stick>,
 }
 
 impl ActionInput<'_, '_> {
     pub fn pressed(&self, action: Action) -> bool {
         let Binding { key, button } = self.controls.get(action);
-        self.keys.pressed(key) || self.gamepads.iter().any(|pad| pad.pressed(button))
+        self.keys.pressed(key)
+            || self.gamepads.iter().any(|pad| pad.pressed(button))
+            || action.direction().is_some_and(|d| self.stick.pressed(d))
     }
 
     pub fn key_name(&self, action: Action) -> String {
@@ -206,7 +222,11 @@ impl ActionInput<'_, '_> {
 
     pub fn just_pressed(&self, action: Action) -> bool {
         let Binding { key, button } = self.controls.get(action);
-        self.keys.just_pressed(key) || self.gamepads.iter().any(|pad| pad.just_pressed(button))
+        self.keys.just_pressed(key)
+            || self.gamepads.iter().any(|pad| pad.just_pressed(button))
+            || action
+                .direction()
+                .is_some_and(|d| self.stick.just_pressed(d))
     }
 }
 

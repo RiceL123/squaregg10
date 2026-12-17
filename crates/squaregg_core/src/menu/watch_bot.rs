@@ -6,7 +6,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::{spawn_back_button, spawn_button, BUTTON_SIZE},
     game::{
         bot::{list::ListedBot, plan::Plan, Bot},
         replay::{OpenedFrom, Playback, Recording},
@@ -127,7 +127,7 @@ fn setup(
                 ))
                 .with_children(|buttons| {
                     let back = (MenuButtonAction::Bots, AutoFocus);
-                    spawn_button(buttons, back, BUTTON_SIZE, "Back");
+                    spawn_back_button(buttons, back);
                 });
         });
 }
@@ -173,7 +173,7 @@ fn show_progress(
                     let again = (TryAgainButton, AutoFocus);
                     spawn_button(buttons, again, BUTTON_SIZE, "Try again");
                     let back = MenuButtonAction::Bots;
-                    spawn_button(buttons, back, BUTTON_SIZE, "Back");
+                    spawn_back_button(buttons, back);
                 });
         }
         return;

@@ -5,7 +5,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, spawn_button, InGrid, BUTTON_SIZE},
+    button::{button, spawn_back_button, InGrid},
     game::{
         puzzle::{kind_name, random_puzzle, short_name, today, SolvedPuzzles},
         session::Session,
@@ -137,7 +137,7 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                     });
                 }
             });
-            spawn_button(screen, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
+            spawn_back_button(screen, MenuButtonAction::MainMenu);
         });
 }
 
