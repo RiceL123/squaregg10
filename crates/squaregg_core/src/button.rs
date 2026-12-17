@@ -13,6 +13,7 @@ use crate::{
     controls::Rebinding,
     eggs::EggImages,
     layout::{Arranged, Layout, Touchscreen},
+    menu::slide_in::SlideIn,
     sfx::Sfx,
 };
 
@@ -254,11 +255,23 @@ fn egg_node(side: f32, size: f32, gap: f32) -> Node {
     node
 }
 
+type Places<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        Option<&'static SlideIn>,
+    ),
+    With<Button>,
+>;
+
 fn place_eggs(
     time: Res<Time>,
     layout: Res<Layout>,
     touchscreen: Res<Touchscreen>,
-    buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Button>>,
+    buttons: Places,
     mut eggs: Query<(&ChildOf, &SideEgg, &mut Node, &mut UiTransform)>,
 ) {
     const ROOM: f32 = EGG_SIZE + EGG_GAP + EGG_BOB;
@@ -279,24 +292,22 @@ fn place_eggs(
 }
 
 /// From a button to the edge of the screen or the next column, on the side where that is closer.
-fn room_beside(
-    button: Entity,
-    layout: &Layout,
-    buttons: &Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Button>>,
-) -> f32 {
-    let place = |node: &ComputedNode, transform: &UiGlobalTransform| {
+fn room_beside(button: Entity, layout: &Layout, buttons: &Places) -> f32 {
+    let place = |node: &ComputedNode, transform: &UiGlobalTransform, slide: Option<&SlideIn>| {
         let scale = node.inverse_scale_factor();
-        Rect::from_center_size(transform.translation * scale, node.size() * scale)
+        // a button that's still sliding in has the room that it's going to have
+        let offset = Vec2::new(slide.map_or(0., SlideIn::offset), 0.);
+        Rect::from_center_size(transform.translation * scale - offset, node.size() * scale)
     };
-    let Ok((_, node, transform)) = buttons.get(button) else {
+    let Ok((_, node, transform, slide)) = buttons.get(button) else {
         return 0.;
     };
-    let own = place(node, transform);
+    let own = place(node, transform, slide);
 
     buttons
         .iter()
         .filter(|(entity, ..)| *entity != button)
-        .map(|(_, node, transform)| place(node, transform))
+        .map(|(_, node, transform, slide)| place(node, transform, slide))
         .flat_map(|other| [own.min.x - other.max.x, other.min.x - own.max.x])
         .filter(|gap| *gap > 0.)
         .chain([own.min.x, layout.ui_size.x - own.max.x])

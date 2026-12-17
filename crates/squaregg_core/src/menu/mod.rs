@@ -11,12 +11,14 @@ use crate::{
     layout::{Arranged, Layout},
     SystemState,
 };
+use slide_in::SlideIn;
 
 mod about;
 mod how_to_play;
 mod maps;
 mod replays;
 pub(crate) mod settings;
+pub mod slide_in;
 
 pub fn menu_plugin(app: &mut App) {
     app.init_state::<MenuState>()
@@ -36,7 +38,7 @@ pub fn menu_plugin(app: &mut App) {
             OnExit(SystemState::Menu),
             despawn_screen::<OnMainMenuScreen>,
         )
-        .add_systems(OnEnter(MenuState::Loading), main_menu_setup)
+        .add_systems(OnEnter(MenuState::Main), main_menu_setup)
         .add_systems(OnExit(MenuState::Main), despawn_screen::<OnMainMenuScreen>)
         .add_plugins((
             settings::settings_plugin,
@@ -44,19 +46,8 @@ pub fn menu_plugin(app: &mut App) {
             how_to_play::how_to_play_plugin,
             maps::maps_plugin,
             replays::replays_plugin,
+            slide_in::slide_in_plugin,
         ))
-        .add_systems(
-            Update,
-            menu_intro_animation
-                .run_if(in_state(MenuState::IntroSequence))
-                .run_if(nothing_chosen),
-        )
-        .add_systems(
-            Update,
-            check_squarea_loaded
-                .run_if(in_state(MenuState::Loading))
-                .run_if(nothing_chosen),
-        )
         .add_observer(menu_action);
 }
 
@@ -67,8 +58,6 @@ pub struct MenuImages {
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
 pub enum MenuState {
-    Loading,
-    IntroSequence,
     Main,
     HowToPlay,
     Maps,
@@ -80,36 +69,10 @@ pub enum MenuState {
     Disabled,
 }
 
-#[derive(Resource)]
-pub struct MenuIntroSequenceTimer(Timer);
-
 fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(MenuImages {
         squarea_chan: asset_server.load("squaregg-chan.png"),
     });
-}
-
-/// A button that was pressed in this very frame mustn't be overruled by the intro.
-fn nothing_chosen(next: Res<NextState<MenuState>>) -> bool {
-    matches!(*next, NextState::Unchanged)
-}
-
-fn check_squarea_loaded(
-    menu_image: Res<MenuImages>,
-    asset_server: Res<AssetServer>,
-    mut menu_state: ResMut<NextState<MenuState>>,
-    mut commands: Commands,
-) {
-    match asset_server.load_state(menu_image.squarea_chan.id()) {
-        bevy::asset::LoadState::Loaded => {
-            commands.insert_resource(MenuIntroSequenceTimer(Timer::from_seconds(
-                3.,
-                TimerMode::Once,
-            )));
-            menu_state.set(MenuState::IntroSequence)
-        }
-        _ => {}
-    }
 }
 
 fn menu_setup(
@@ -121,7 +84,7 @@ fn menu_setup(
         // a round that ended like this should say so
         coop::Status::Failed(_) => MenuState::Coop,
         _ if link.0.is_some() => MenuState::Maps,
-        _ => MenuState::Loading,
+        _ => MenuState::Main,
     });
 }
 
@@ -145,50 +108,59 @@ pub enum MenuButtonAction {
 // Quitting in the browser would only leave a frozen canvas behind.
 const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 
-#[derive(Component)]
-struct BackgroundImage;
-
-#[derive(Component)]
-struct ButtonContainer;
-
 const BUTTON_COUNT: usize = 7 + CAN_QUIT as usize;
 const BUTTON_GAP: f32 = 16.;
 
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 2045. / 1909.;
 
-fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>) {
+fn main_menu_setup(
+    mut commands: Commands,
+    menu_res: Res<MenuImages>,
+    layout: Res<Layout>,
+    mut seen: Local<bool>,
+) {
+    let back_again = std::mem::replace(&mut *seen, true);
+    let button_slide = |index| button_slide(index, back_again, &layout);
+
     commands
         .spawn((OnMainMenuScreen, Arranged::new(background)))
         .with_children(|background| {
             background
                 .spawn(Arranged::new(menu_art_container))
                 .with_children(|art_container| {
-                    art_container.spawn((
-                        BackgroundImage,
+                    let mut art = art_container.spawn((
                         ImageNode::new(menu_res.squarea_chan.clone()),
                         Arranged::new(cover_image),
                     ));
+                    if !back_again {
+                        // from the side, as its flat lower edge would show if it came from above
+                        art.insert(SlideIn::new(-off_screen(&layout), 0., 6.));
+                    }
                 });
             background
-                .spawn((ButtonContainer, button_list(BUTTON_COUNT, BUTTON_GAP)))
+                .spawn(button_list(BUTTON_COUNT, BUTTON_GAP))
                 .with_children(|button_container| {
-                    let play = (MenuButtonAction::Play, AutoFocus);
+                    let play = (MenuButtonAction::Play, AutoFocus, button_slide(0));
                     spawn_button(button_container, play, COMPACT_BUTTON_SIZE, "Play");
-                    for (action, text) in [
+                    for (index, (action, text)) in [
                         (MenuButtonAction::HowToPlay, "How to play"),
                         (MenuButtonAction::Maps, "Maps"),
                         (MenuButtonAction::Coop, "Co-op"),
                         (MenuButtonAction::Replays, "Replays"),
                         (MenuButtonAction::Settings, "Settings"),
                         (MenuButtonAction::About, "About"),
-                    ] {
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let action = (action, button_slide(index + 1));
                         spawn_button(button_container, action, COMPACT_BUTTON_SIZE, text);
                     }
                     if CAN_QUIT {
                         spawn_button(
                             button_container,
-                            MenuButtonAction::Quit,
+                            (MenuButtonAction::Quit, button_slide(BUTTON_COUNT - 1)),
                             COMPACT_BUTTON_SIZE,
                             "Quit",
                         );
@@ -197,16 +169,32 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>) {
         });
 }
 
+/// Far enough to the side for the art, or a button with its eggs, to be about out of sight.
+fn off_screen(layout: &Layout) -> f32 {
+    layout.ui_size.x * if layout.portrait { 1. } else { 0.65 }
+}
+
+/// The buttons come in one after another, from the right. Coming back from another screen they only
+/// give a little.
+fn button_slide(index: usize, back_again: bool, layout: &Layout) -> SlideIn {
+    let columns = if layout.is_low() { 2 } else { 1 };
+    let rows = BUTTON_COUNT.div_ceil(columns);
+    // a second column is so close behind the first that they don't run into each other
+    let turn = (index % rows) as f32 + 0.4 * (index / rows) as f32;
+
+    match back_again {
+        true => SlideIn::new(80., 0.025 * turn, 14.),
+        false => SlideIn::new(off_screen(layout), 0.3 + 0.07 * turn, 9.),
+    }
+}
+
 fn menu_action(
     activate: On<Activate>,
     actions: Query<&MenuButtonAction>,
-    curr_menu_state: Res<State<MenuState>>,
-    commands: Commands,
     mut app_exit_events: MessageWriter<AppExit>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut game_state: ResMut<NextState<SystemState>>,
     mut session: ResMut<Session>,
-    menu: Query<Entity, With<OnMainMenuScreen>>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
         return;
@@ -221,22 +209,13 @@ fn menu_action(
             game_state.set(SystemState::Game);
             menu_state.set(MenuState::Disabled);
         }
-        MenuButtonAction::MainMenu => menu_state.set(MenuState::Loading),
-        _ => {
-            // leaving the main menu cleans it up, but it's already there while the art loads and
-            // during the intro
-            if *curr_menu_state.get() != MenuState::Main {
-                despawn_screen(menu, commands);
-            }
-            menu_state.set(match action {
-                MenuButtonAction::HowToPlay => MenuState::HowToPlay,
-                MenuButtonAction::Maps => MenuState::Maps,
-                MenuButtonAction::Coop => MenuState::Coop,
-                MenuButtonAction::Replays => MenuState::Replays,
-                MenuButtonAction::Settings => MenuState::Settings,
-                _ => MenuState::About,
-            });
-        }
+        MenuButtonAction::MainMenu => menu_state.set(MenuState::Main),
+        MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),
+        MenuButtonAction::Maps => menu_state.set(MenuState::Maps),
+        MenuButtonAction::Coop => menu_state.set(MenuState::Coop),
+        MenuButtonAction::Replays => menu_state.set(MenuState::Replays),
+        MenuButtonAction::Settings => menu_state.set(MenuState::Settings),
+        MenuButtonAction::About => menu_state.set(MenuState::About),
     }
 }
 
@@ -301,32 +280,5 @@ fn cover_image(layout: &Layout) -> Node {
         width: Val::Px(width),
         height: Val::Px(width / ART_ASPECT),
         ..default()
-    }
-}
-
-fn menu_intro_animation(
-    time: Res<Time>,
-    mut timer: ResMut<MenuIntroSequenceTimer>,
-    mut bg_query: Query<&mut UiTransform, (Without<ButtonContainer>, With<BackgroundImage>)>,
-    mut buttons_query: Query<&mut UiTransform, (With<ButtonContainer>, Without<BackgroundImage>)>,
-    mut menu_state: ResMut<NextState<MenuState>>,
-    mut commands: Commands,
-) {
-    timer.0.tick(time.delta());
-
-    if timer.0.just_finished() {
-        commands.remove_resource::<MenuIntroSequenceTimer>();
-        menu_state.set(MenuState::Main);
-        return;
-    }
-
-    let offset = timer.0.remaining_secs() * 100.;
-
-    for mut transform in &mut bg_query {
-        transform.translation = Val2::px(-offset, 0.);
-    }
-
-    for mut transform in &mut buttons_query {
-        transform.translation = Val2::px(offset, 0.);
     }
 }
