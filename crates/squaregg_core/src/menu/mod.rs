@@ -151,10 +151,8 @@ fn main_menu_setup(
     mut commands: Commands,
     menu_res: Res<MenuImages>,
     layout: Res<Layout>,
-    mut seen: Local<bool>,
 ) {
-    let back_again = std::mem::replace(&mut *seen, true);
-    let button_slide = |index| button_slide(index, back_again, &layout);
+    let button_slide = |index| button_slide(index, &layout);
 
     commands
         .spawn((OnMainMenuScreen, Arranged::new(background)))
@@ -162,14 +160,12 @@ fn main_menu_setup(
             background
                 .spawn(Arranged::new(menu_art_container))
                 .with_children(|art_container| {
-                    let mut art = art_container.spawn((
+                    art_container.spawn((
                         ImageNode::new(menu_res.squarea_chan.clone()),
                         Arranged::new(cover_image),
-                    ));
-                    if !back_again {
                         // from the side, as its flat lower edge would show if it came from above
-                        art.insert(SlideIn::new(-off_screen(&layout), 0., 6.));
-                    }
+                        SlideIn::new(-off_screen(&layout), 0., 6.),
+                    ));
                 });
             background
                 .spawn(button_list(BUTTON_COUNT, BUTTON_GAP))
@@ -207,18 +203,13 @@ fn off_screen(layout: &Layout) -> f32 {
     layout.ui_size.x * if layout.portrait { 1. } else { 0.65 }
 }
 
-/// The buttons come in one after another, from the right. Coming back from another screen they only
-/// give a little.
-fn button_slide(index: usize, back_again: bool, layout: &Layout) -> SlideIn {
+/// The buttons come in one after another, from the right.
+fn button_slide(index: usize, layout: &Layout) -> SlideIn {
     let columns = if layout.is_low() { 2 } else { 1 };
     let rows = BUTTON_COUNT.div_ceil(columns);
     // a second column is so close behind the first that they don't run into each other
     let turn = (index % rows) as f32 + 0.4 * (index / rows) as f32;
-
-    match back_again {
-        true => SlideIn::new(80., 0.025 * turn, 14.),
-        false => SlideIn::new(off_screen(layout), 0.3 + 0.07 * turn, 9.),
-    }
+    SlideIn::new(off_screen(layout), 0.3 + 0.07 * turn, 9.)
 }
 
 fn menu_action(
