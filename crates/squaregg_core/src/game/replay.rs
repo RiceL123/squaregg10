@@ -1,6 +1,6 @@
 //! Every finished round is recorded, and can be watched again from the results and the menu.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use bevy::{
     prelude::*,
@@ -12,6 +12,7 @@ use crate::{
     controls::{Action, ActionInput},
     despawn_screen,
     layout::Touchscreen,
+    menu::no_menu,
     sfx::Sfx,
 };
 
@@ -19,7 +20,9 @@ use super::{
     game_ui::timer::run_timer,
     playing::TilesPoppedEvent,
     pointers::{OtherPointers, OwnPointer, Pointer},
+    scrubber::{is_scrubbing, ScrubberSystems},
     session::{is_replay, Mode, Round, Session},
+    squaregg::{Squaregg, DURATION},
     view::Pressing,
     GameState, InternalGameState,
 };
@@ -31,6 +34,7 @@ pub fn replay_plugin(app: &mut App) {
             next: 0,
         })
         .add_observer(record_pop)
+        .add_observer(go_to)
         .add_systems(
             OnEnter(GameState::Playing),
             (
@@ -43,7 +47,12 @@ pub fn replay_plugin(app: &mut App) {
             (
                 record_pointers.run_if(not(is_replay)),
                 // after the clock, or the last pops would be missing
-                (play.after(run_timer), change_speed).run_if(is_replay),
+                play.after(run_timer).run_if(is_replay),
+                change_speed
+                    .after(ScrubberSystems)
+                    .run_if(is_replay)
+                    .run_if(no_menu)
+                    .run_if(not(is_scrubbing)),
             )
                 .run_if(in_state(GameState::Playing)),
         )
@@ -145,6 +154,53 @@ impl Playback {
             round: self.recording.start.clone(),
         };
     }
+
+    /// What the round and everyone's pointers were like after this time. It goes on from there.
+    fn go_to(&mut self, elapsed: Duration) -> (Squaregg, BTreeMap<i32, Pointer>) {
+        let mut round = Squaregg::from_round(&self.recording.start);
+        // the time still has to run out by itself for the round to end
+        let last = DURATION - Duration::from_millis(1);
+        let elapsed = elapsed.min(last).max(round.timer.elapsed());
+        round.timer.set_elapsed(elapsed);
+
+        let events = &self.recording.events;
+        let now = elapsed.as_millis() as u32;
+        self.next = events.partition_point(|(at, _)| *at <= now);
+
+        let mut pointers = BTreeMap::new();
+        for (_, event) in &events[..self.next] {
+            match event {
+                Event::Pointer(player, x, y, selection) => {
+                    let (x, y, selection) = (*x, *y, *selection);
+                    pointers.insert(*player, Pointer { x, y, selection });
+                }
+                Event::Left(player) => {
+                    pointers.remove(player);
+                }
+                Event::Popped(popped) => round.apply(popped),
+            }
+        }
+        (round, pointers)
+    }
+}
+
+/// Makes the replay go on from another moment, this long after a full round would have begun.
+#[derive(bevy::prelude::Event)]
+pub struct GoTo(pub Duration);
+
+/// The board isn't the one from before any more, so whatever shows it has to look again.
+#[derive(bevy::prelude::Event)]
+pub struct BoardReplaced;
+
+fn go_to(
+    to: On<GoTo>,
+    mut commands: Commands,
+    mut playback: ResMut<Playback>,
+    mut state: ResMut<InternalGameState>,
+    mut pointers: ResMut<OtherPointers>,
+) {
+    (state.0, pointers.0) = playback.go_to(to.0);
+    commands.trigger(BoardReplaced);
 }
 
 #[derive(Component)]
@@ -310,8 +366,10 @@ fn change_speed(
     text.set_if_neq(Text(match touchscreen.0 {
         true => format!("REPLAY {speed}x   Tap: speed"),
         false => format!(
-            "REPLAY {speed}x   {} or click: speed   Escape: menu",
-            input.key_name(Action::Select)
+            "REPLAY {speed}x   {} or click: speed   {} / {}: time   Escape: menu",
+            input.key_name(Action::Select),
+            input.key_name(Action::Left).trim_start_matches("Arrow"),
+            input.key_name(Action::Right).trim_start_matches("Arrow"),
         ),
     }));
 }
@@ -322,7 +380,7 @@ fn stop_playback(mut time: ResMut<Time<Virtual>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::squaregg::Area, *};
 
     #[test]
     fn replays_are_saved_and_broken_ones_are_left_out() {
@@ -339,6 +397,50 @@ mod tests {
         let loaded = saved.load();
         assert_eq!(loaded.len(), 1);
         assert_eq!((loaded[0].score, loaded[0].events.len()), (42, 2));
+    }
+
+    #[test]
+    fn a_replay_can_go_to_any_moment() {
+        let start = Round::new(7);
+        let mut game = Squaregg::from_round(&start);
+        let mut recording = Recording::new(start, 1);
+        for at in [1000, 2000, 3000] {
+            let pair = |col, row, to: IVec2| Area::between(IVec2::new(col, row), to);
+            let pop = (0..11)
+                .flat_map(|row| (0..18).map(move |col| (col, row)))
+                .flat_map(|(col, row)| {
+                    let (right, up) = (IVec2::new(col + 1, row), IVec2::new(col, row + 1));
+                    [pair(col, row, right), pair(col, row, up)]
+                })
+                .find_map(|area| game.try_pop(&area))
+                .unwrap();
+            game.apply(&pop);
+            recording
+                .events
+                .push((at, Event::Pointer(1, at as f32, 0., None)));
+            recording.events.push((at, Event::Popped(pop)));
+        }
+        recording.events.push((4000, Event::Left(1)));
+
+        let mut playback = Playback { recording, next: 0 };
+        let mut go_to = |ms| {
+            let (round, pointers) = playback.go_to(Duration::from_millis(ms));
+            let eggs = round.board.iter().flatten().flatten().count();
+            let pointer = pointers.get(&1).map(|pointer| pointer.x);
+            (eggs, pointer, playback.next, round)
+        };
+
+        for (ms, pops) in [(2500, 2), (0, 0), (3000, 3), (1999, 1)] {
+            let (eggs, pointer, next, round) = go_to(ms);
+            assert!(eggs <= 11 * 18 - 2 * pops && (pops > 0 || eggs == 11 * 18));
+            assert_eq!(pointer, (pops > 0).then_some(pops as f32 * 1000.));
+            assert_eq!(next, 2 * pops);
+            assert_eq!(round.timer.elapsed().as_millis() as u64, ms);
+        }
+        let (_, pointer, _, round) = go_to(500_000);
+        assert_eq!((pointer, round.score), (None, game.score));
+        assert_eq!(round.board, game.board);
+        assert!(!round.timer.is_finished());
     }
 
     #[test]

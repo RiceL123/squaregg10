@@ -15,6 +15,7 @@ mod finished;
 mod playing;
 mod pointers;
 pub mod replay;
+mod scrubber;
 pub mod session;
 mod starting;
 pub mod view;
@@ -28,6 +29,7 @@ pub fn game_plugin(app: &mut App) {
             game_ui::game_ui_plugin,
             pointers::pointers_plugin,
             replay::replay_plugin,
+            scrubber::scrubber_plugin,
             coop::coop_plugin,
             view::view_plugin,
         ))

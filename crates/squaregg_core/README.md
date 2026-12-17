@@ -43,7 +43,8 @@ In co-op everyone shares the board, the score and the combos, and sees what the 
 The [main README](../../README.md#co-op) explains how to host it.
 
 The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
-a click makes a replay go faster.
+a click makes a replay go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
+to the left (later) or right (earlier) with the keys for those.
 
 ## Scoring
 

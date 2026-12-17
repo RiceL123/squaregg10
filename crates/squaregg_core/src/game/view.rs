@@ -119,7 +119,7 @@ pub struct HudPosition {
     pub stretch: bool,
 }
 
-fn place_hud(view: Res<View>, mut hud: Query<(&HudPosition, &mut Transform)>) {
+pub fn place_hud(view: Res<View>, mut hud: Query<(&HudPosition, &mut Transform)>) {
     for (position, mut transform) in &mut hud {
         let end = Vec2::new(position.side, 1.) * view.board / 2.;
         let z = transform.translation.z;

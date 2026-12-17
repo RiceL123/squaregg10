@@ -6,6 +6,7 @@ use crate::{
     despawn_screen,
     game::{
         playing::{SelectionRejected, TilesPoppedEvent},
+        replay::BoardReplaced,
         squaregg::SUM_TARGET,
         view::View,
         GameState,
@@ -20,6 +21,7 @@ use super::board::conversions::area_rect;
 pub fn action_text_plugin(app: &mut App) {
     app.add_observer(show_pop)
         .add_observer(show_rejected)
+        .add_observer(clear)
         .add_systems(OnEnter(GameState::Playing), show_go)
         .add_systems(Update, animate)
         .add_systems(OnExit(SystemState::Game), despawn_screen::<ActionText>);
@@ -137,6 +139,13 @@ fn show_rejected(
             Sprite::from_color(BACKING_COLOR, Vec2::new(width + 20., size * 1.15)),
             Transform::from_xyz(0., 0., -2.),
         ));
+}
+
+/// What they were about isn't there any more.
+fn clear(_: On<BoardReplaced>, mut commands: Commands, texts: Query<Entity, With<ActionText>>) {
+    for entity in &texts {
+        commands.entity(entity).despawn();
+    }
 }
 
 fn show_go(mut commands: Commands, mut sfx: MessageWriter<Sfx>) {

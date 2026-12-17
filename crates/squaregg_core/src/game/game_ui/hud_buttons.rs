@@ -10,10 +10,11 @@ use crate::{
     despawn_screen,
     game::{
         go_home,
+        scrubber::{is_scrubbing, ScrubberSystems},
         view::{HudPosition, Pressing},
         GameState,
     },
-    menu::MenuState,
+    menu::{no_menu, MenuState},
     sfx::Sfx,
     SystemState,
 };
@@ -27,8 +28,10 @@ pub fn hud_buttons_plugin(app: &mut App) {
             Update,
             // the results have their own buttons
             press
+                .after(ScrubberSystems)
+                .run_if(not(is_scrubbing))
                 .run_if(in_state(GameState::Starting).or_else(in_state(GameState::Playing)))
-                .run_if(in_state(MenuState::Disabled)),
+                .run_if(no_menu),
         );
 }
 

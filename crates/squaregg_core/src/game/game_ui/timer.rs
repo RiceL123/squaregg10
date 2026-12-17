@@ -5,8 +5,9 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     despawn_screen,
     game::{
+        scrubber::is_scrubbing,
         session::{Mode, Session},
-        view::HudPosition,
+        view::{place_hud, HudPosition},
         GameState, InternalGameState,
     },
     sfx::Sfx,
@@ -22,6 +23,7 @@ pub fn timer_plugin(app: &mut App) {
             Update,
             run_timer
                 .run_if(in_state(GameState::Playing))
+                .run_if(not(is_scrubbing))
                 // or it could still end a round that the player just left
                 .run_if(in_state(SystemState::Game)),
         )
@@ -29,6 +31,7 @@ pub fn timer_plugin(app: &mut App) {
             Update,
             show_timer
                 .after(run_timer)
+                .before(place_hud)
                 .run_if(in_state(SystemState::Game)),
         );
 }
@@ -43,6 +46,7 @@ struct Clock;
 struct TimeBar;
 
 const BAR_HEIGHT: f32 = 8.;
+pub const BAR_ABOVE_BOARD: f32 = 18.;
 /// The last seconds turn red and are counted down out loud.
 const HURRY_SECONDS: f32 = 10.;
 
@@ -74,7 +78,7 @@ fn timer_setup(mut commands: Commands) {
             Transform::from_xyz(0., 0., z),
             HudPosition {
                 side: -1.,
-                offset: Vec2::new(0., 18.),
+                offset: Vec2::Y * BAR_ABOVE_BOARD,
                 stretch: true,
             },
         )

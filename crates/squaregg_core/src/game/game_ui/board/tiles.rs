@@ -21,6 +21,7 @@ use crate::{
     game::{
         playing::TilesPoppedEvent,
         pointers::{OtherPointers, Pointer},
+        replay::BoardReplaced,
         squaregg::{COLS, ROWS},
         view::View,
         GameState, InternalGameState,
@@ -40,7 +41,8 @@ pub fn tiles_plugin(app: &mut App) {
                 .after(super::input::SelectionSystems)
                 .run_if(in_state(GameState::Playing)),
         )
-        .add_observer(let_tiles_fly);
+        .add_observer(let_tiles_fly)
+        .add_observer(replace_tiles);
 }
 
 const ATTRIBUTE_MIDDLE: MeshVertexAttribute =
@@ -123,14 +125,7 @@ fn first_corner(row: usize, col: usize) -> usize {
     (row * COLS as usize + col) * 4
 }
 
-fn spawn_tiles(
-    mut commands: Commands,
-    internal_game_state: Res<InternalGameState>,
-    config: Res<GameConfig>,
-    eggs: Res<EggImages>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<TileMaterial>>,
-) {
+fn tiles_mesh(board: &[Vec<Option<i32>>], config: &GameConfig, eggs: &EggImages) -> Mesh {
     let mut corners = Vec::new();
     let mut uvs = Vec::new();
     let mut middles = Vec::new();
@@ -139,8 +134,8 @@ fn spawn_tiles(
     for row in 0..ROWS as usize {
         for col in 0..COLS as usize {
             let first = first_corner(row, col) as u32;
-            let middle = cell_center(col as i32, row as i32, &config);
-            let number = internal_game_state.0.board[row][col];
+            let middle = cell_center(col as i32, row as i32, config);
+            let number = board[row][col];
             if number.is_some() {
                 indices.extend([0, 1, 2, 2, 1, 3].map(|corner| first + corner));
             }
@@ -160,13 +155,23 @@ fn spawn_tiles(
     }
 
     let flights = vec![[0., 0., -1.]; corners.len()];
-    let mesh = Mesh::new(PrimitiveTopology::TriangleList, default())
+    Mesh::new(PrimitiveTopology::TriangleList, default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, corners)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_attribute(ATTRIBUTE_MIDDLE, middles)
         .with_inserted_attribute(ATTRIBUTE_FLIGHT, flights)
-        .with_inserted_indices(Indices::U32(indices));
-    let mesh = meshes.add(mesh);
+        .with_inserted_indices(Indices::U32(indices))
+}
+
+fn spawn_tiles(
+    mut commands: Commands,
+    internal_game_state: Res<InternalGameState>,
+    config: Res<GameConfig>,
+    eggs: Res<EggImages>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<TileMaterial>>,
+) {
+    let mesh = meshes.add(tiles_mesh(&internal_game_state.0.board, &config, &eggs));
 
     for (raised, z) in [(false, RESTING_Z), (true, RAISED_Z)] {
         commands.spawn((
@@ -222,6 +227,20 @@ fn update_tiles(
                 material.uniform = uniform;
             }
         }
+    }
+}
+
+fn replace_tiles(
+    _: On<BoardReplaced>,
+    internal_game_state: Res<InternalGameState>,
+    config: Res<GameConfig>,
+    eggs: Res<EggImages>,
+    tiles: Query<&Mesh2d, With<Tiles>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    // both of them have the same mesh
+    if let Some(mut mesh) = tiles.iter().next().and_then(|mesh| meshes.get_mut(&mesh.0)) {
+        *mesh = tiles_mesh(&internal_game_state.0.board, &config, &eggs);
     }
 }
 

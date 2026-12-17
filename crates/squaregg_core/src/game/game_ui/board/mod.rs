@@ -6,7 +6,9 @@ use crate::despawn_screen;
 use crate::game::coop::CoopPlayers;
 use crate::game::playing::TilesPoppedEvent;
 use crate::game::pointers::player_color;
+use crate::game::replay::BoardReplaced;
 use crate::game::session::{Mode, Session};
+use crate::game::squaregg::Area;
 use crate::game::GameState;
 use crate::game::InternalGameState;
 use crate::menu::settings::GameConfig;
@@ -22,7 +24,8 @@ pub fn board_plugin(app: &mut App) {
         .add_systems(OnExit(GameState::Playing), despawn_screen::<OnBoard>)
         .add_plugins((input::input_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
-        .add_observer(show_popped_area);
+        .add_observer(show_popped_area)
+        .add_observer(show_last_area);
 }
 
 /// Everything that is cleared away when the round ends.
@@ -101,5 +104,21 @@ fn show_popped_area(
 ) {
     let (mut transform, mut visibility) = prev_area.into_inner();
     *transform = cover(area_rect(&popped.area, &config), PREV_RECTANGLE_Z);
+    *visibility = Visibility::Visible;
+}
+
+fn show_last_area(
+    _: On<BoardReplaced>,
+    internal_game_state: Res<InternalGameState>,
+    config: Res<GameConfig>,
+    prev_area: Single<(&mut Transform, &mut Visibility), With<PrevRectangle>>,
+) {
+    let (mut transform, mut visibility) = prev_area.into_inner();
+    let area = &internal_game_state.0.prev_area;
+    if *area == Area::default() {
+        *visibility = Visibility::Hidden;
+        return;
+    }
+    *transform = cover(area_rect(area, &config), PREV_RECTANGLE_Z);
     *visibility = Visibility::Visible;
 }
