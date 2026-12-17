@@ -75,7 +75,17 @@ pub fn menu_plugin(app: &mut App) {
         .add_observer(menu_action);
 
     #[cfg(target_arch = "wasm32")]
-    app.add_plugins(links::links_plugin);
+    app.add_plugins(links::links_plugin)
+        .add_systems(OnExit(MenuState::Disabled), hide_loading_screen);
+}
+
+/// The page shows a wobbling egg until the first menu is there.
+#[cfg(target_arch = "wasm32")]
+fn hide_loading_screen() {
+    let page = web_sys::window().and_then(|window| window.document());
+    if let Some(status) = page.and_then(|page| page.get_element_by_id("status")) {
+        let _ = status.set_attribute("hidden", "");
+    }
 }
 
 #[derive(Resource)]
