@@ -19,10 +19,10 @@ use bevy::{
 use crate::{
     eggs::{relative_size, EggImages},
     game::{
-        playing::TilesPoppedEvent,
+        playing::{BoardCorrectedEvent, TilesPoppedEvent},
         pointers::{OtherPointers, Pointer},
         replay::BoardReplaced,
-        squaregg::{COLS, ROWS},
+        squaregg::{Position, COLS, ROWS},
         view::View,
         GameState, InternalGameState,
     },
@@ -42,6 +42,7 @@ pub fn tiles_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Playing)),
         )
         .add_observer(let_tiles_fly)
+        .add_observer(correct_tiles)
         .add_observer(replace_tiles);
 }
 
@@ -53,6 +54,8 @@ const ATTRIBUTE_FLIGHT: MeshVertexAttribute =
 /// The egg art is square with the egg filling its height, so this is the egg's height.
 const EGG_SIZE: f32 = 44.;
 const FASTEST: f32 = 1200.;
+/// The flight of an egg that is still on the board.
+const RESTING: [f32; 3] = [0., 0., -1.];
 
 const RESTING_Z: f32 = 0.;
 /// In front of everything else that is on the board.
@@ -125,6 +128,23 @@ fn first_corner(row: usize, col: usize) -> usize {
     (row * COLS as usize + col) * 4
 }
 
+/// Of the two triangles that a tile consists of.
+fn corner_indices(first: usize) -> [u32; 6] {
+    [0, 1, 2, 2, 1, 3].map(|corner| (first + corner) as u32)
+}
+
+/// The place of each corner, from the middle of the egg, and where that is in the egg art.
+fn corners_of(number: i32, eggs: &EggImages) -> [([f32; 3], [f32; 2]); 4] {
+    let uv = eggs.uv(number);
+    let half = EGG_SIZE * relative_size(number) / 2.;
+    [(-1., 1.), (-1., -1.), (1., 1.), (1., -1.)].map(|(x, y)| {
+        let corner = [x * half, y * half, 0.];
+        let u = if x < 0. { uv.min.x } else { uv.max.x };
+        let v = if y > 0. { uv.min.y } else { uv.max.y };
+        (corner, [u, v])
+    })
+}
+
 fn tiles_mesh(board: &[Vec<Option<i32>>], config: &GameConfig, eggs: &EggImages) -> Mesh {
     let mut corners = Vec::new();
     let mut uvs = Vec::new();
@@ -133,28 +153,21 @@ fn tiles_mesh(board: &[Vec<Option<i32>>], config: &GameConfig, eggs: &EggImages)
 
     for row in 0..ROWS as usize {
         for col in 0..COLS as usize {
-            let first = first_corner(row, col) as u32;
             let middle = cell_center(col as i32, row as i32, config);
             let number = board[row][col];
             if number.is_some() {
-                indices.extend([0, 1, 2, 2, 1, 3].map(|corner| first + corner));
+                indices.extend(corner_indices(first_corner(row, col)));
             }
 
-            let number = number.unwrap_or(1);
-            let uv = eggs.uv(number);
-            let half = EGG_SIZE * relative_size(number) / 2.;
-            for (x, y) in [(-1., 1.), (-1., -1.), (1., 1.), (1., -1.)] {
-                corners.push([x * half, y * half, 0.]);
-                uvs.push([
-                    if x < 0. { uv.min.x } else { uv.max.x },
-                    if y > 0. { uv.min.y } else { uv.max.y },
-                ]);
+            for (corner, uv) in corners_of(number.unwrap_or(1), eggs) {
+                corners.push(corner);
+                uvs.push(uv);
                 middles.push(middle.to_array());
             }
         }
     }
 
-    let flights = vec![[0., 0., -1.]; corners.len()];
+    let flights = vec![RESTING; corners.len()];
     Mesh::new(PrimitiveTopology::TriangleList, default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, corners)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
@@ -260,11 +273,57 @@ fn let_tiles_fly(
     };
 
     let now = time.elapsed_secs_wrapped();
-    for tile in &popped.tiles {
+    fly(flights, &popped.tiles, now);
+}
+
+fn fly(flights: &mut [[f32; 3]], tiles: &[Position], now: f32) {
+    for tile in tiles {
         let velocity = Vec2::new(rand::random::<f32>() - 0.5, rand::random()) * FASTEST;
         let first = first_corner(tile.row, tile.col);
         if let Some(corners) = flights.get_mut(first..first + 4) {
             corners.fill([velocity.x, velocity.y, now]);
+        }
+    }
+}
+
+fn correct_tiles(
+    corrected: On<BoardCorrectedEvent>,
+    time: Res<Time>,
+    eggs: Res<EggImages>,
+    tiles: Query<&Mesh2d, With<Tiles>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let Some(mut mesh) = tiles.iter().next().and_then(|mesh| meshes.get_mut(&mesh.0)) else {
+        return;
+    };
+
+    if let Some(VertexAttributeValues::Float32x3(flights)) = mesh.attribute_mut(ATTRIBUTE_FLIGHT) {
+        fly(flights, &corrected.popped, time.elapsed_secs_wrapped());
+        for (tile, _) in &corrected.restored {
+            let first = first_corner(tile.row, tile.col);
+            flights[first..first + 4].fill(RESTING);
+        }
+    }
+
+    // Eggs that were already gone when the player joined aren't in the mesh yet.
+    for (tile, number) in &corrected.restored {
+        let first = first_corner(tile.row, tile.col);
+        for (index, (corner, uv)) in corners_of(*number, &eggs).into_iter().enumerate() {
+            if let Some(VertexAttributeValues::Float32x3(corners)) =
+                mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+            {
+                corners[first + index] = corner;
+            }
+            if let Some(VertexAttributeValues::Float32x2(uvs)) =
+                mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
+            {
+                uvs[first + index] = uv;
+            }
+        }
+        if let Some(Indices::U32(indices)) = mesh.indices_mut() {
+            if !indices.contains(&(first as u32)) {
+                indices.extend(corner_indices(first));
+            }
         }
     }
 }

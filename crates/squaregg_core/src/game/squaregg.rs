@@ -4,7 +4,10 @@ use bevy::prelude::*;
 
 use serde::{Deserialize, Serialize};
 
-use super::{playing::TilesPoppedEvent, session::Round};
+use super::{
+    playing::{BoardCorrectedEvent, TilesPoppedEvent},
+    session::Round,
+};
 
 pub const ROWS: usize = 11;
 pub const COLS: usize = 18;
@@ -189,6 +192,18 @@ impl Squaregg {
         self.score = popped.score;
         self.combo = popped.combo;
         self.prev_area = popped.area.clone();
+    }
+
+    pub fn correct(&mut self, corrected: &BoardCorrectedEvent) {
+        for tile in &corrected.popped {
+            self.board[tile.row][tile.col] = None;
+        }
+        for (tile, number) in &corrected.restored {
+            self.board[tile.row][tile.col] = Some(*number);
+        }
+        self.score = corrected.score;
+        self.combo = corrected.combo;
+        self.prev_area = corrected.area.clone();
     }
 }
 

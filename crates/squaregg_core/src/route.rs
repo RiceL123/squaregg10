@@ -6,11 +6,12 @@ use bevy::prelude::*;
 
 use crate::{
     game::{
+        coop::CurrentRoom,
         go_home,
         session::{map_name, Mode, Session},
         squaregg::MAPS,
     },
-    menu::{maps::MapNumber, MenuState},
+    menu::{number::Number, MenuState},
     SystemState,
 };
 
@@ -28,7 +29,8 @@ pub enum Route {
     /// With the number that is filled in.
     Maps(Option<u32>),
     Play(u32),
-    Coop,
+    /// With the number of the room.
+    Coop(Option<u32>),
     Replays,
     /// Recordings are only on this device, so a link to one can't open it.
     Replay,
@@ -45,7 +47,8 @@ impl Route {
             Route::Maps(None) => "#/maps".to_string(),
             Route::Maps(Some(map)) => format!("#/maps/{}", map_name(map)),
             Route::Play(map) => format!("#/play/{}", map_name(map)),
-            Route::Coop => "#/co-op".to_string(),
+            Route::Coop(None) => "#/co-op".to_string(),
+            Route::Coop(Some(room)) => format!("#/co-op/{}", map_name(room)),
             Route::Replays => "#/replays".to_string(),
             Route::Replay => "#/replays/watch".to_string(),
             Route::Settings => "#/settings".to_string(),
@@ -66,7 +69,7 @@ impl Route {
                 .next()
                 .and_then(map)
                 .map_or(Route::Maps(None), Route::Play),
-            "co-op" => Route::Coop,
+            "co-op" => Route::Coop(parts.next().and_then(map)),
             "replays" if parts.next().is_some() => Route::Replay,
             "replays" => Route::Replays,
             "settings" => Route::Settings,
@@ -98,7 +101,8 @@ fn show_route(
     menu_state: Res<State<MenuState>>,
     next_menu_state: Res<NextState<MenuState>>,
     session: Res<Session>,
-    number: Query<&MapNumber>,
+    number: Query<&Number>,
+    room: Res<CurrentRoom>,
     mut shown: ResMut<Shown>,
 ) {
     let on_the_way = !matches!(*next_system_state, NextState::Unchanged)
@@ -111,14 +115,14 @@ fn show_route(
         SystemState::Splash => return,
         SystemState::Game => match session.mode {
             Mode::Solo => Route::Play(session.round.map),
-            Mode::Coop => Route::Coop,
+            Mode::Coop => Route::Coop(room.number()),
             Mode::Replay => Route::Replay,
         },
         SystemState::Menu => match menu_state.get() {
             MenuState::Main => Route::Menu,
             MenuState::HowToPlay => Route::HowToPlay,
-            MenuState::Maps => Route::Maps(number.iter().find_map(MapNumber::map)),
-            MenuState::Coop => Route::Coop,
+            MenuState::Maps => Route::Maps(number.iter().find_map(Number::get)),
+            MenuState::Coop | MenuState::Rooms => Route::Coop(room.number()),
             MenuState::Replays => Route::Replays,
             MenuState::Settings => Route::Settings,
             MenuState::About => Route::About,
@@ -130,8 +134,11 @@ fn show_route(
     if shown.route == Some(route) {
         return;
     }
-    // typing a number shouldn't take as many steps back
-    let same_screen = matches!((shown.route, route), (Some(Route::Maps(_)), Route::Maps(_)));
+    // typing a number shouldn't take as many steps back, and a room is only known after a moment
+    let same_screen = matches!(
+        (shown.route, route),
+        (Some(Route::Maps(_)), Route::Maps(_)) | (Some(Route::Coop(_)), Route::Coop(_))
+    );
     address::write(
         &route.path(),
         followed || same_screen || shown.route.is_none(),
@@ -235,7 +242,8 @@ mod tests {
             Route::Maps(None),
             Route::Maps(Some(42)),
             Route::Play(123_456),
-            Route::Coop,
+            Route::Coop(None),
+            Route::Coop(Some(4217)),
             Route::Replays,
             Route::Replay,
             Route::Settings,
@@ -259,6 +267,7 @@ mod tests {
     fn broken_links_open_something_close() {
         assert_eq!(Route::parse("", "#/play/egg"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/maps/1000000"), Route::Maps(None));
+        assert_eq!(Route::parse("", "#/co-op/egg"), Route::Coop(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);
         assert_eq!(Route::parse("", "#/settings/"), Route::Settings);
     }

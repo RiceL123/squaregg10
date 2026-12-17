@@ -1,57 +1,64 @@
-//! Clearing one board together. The Phoenix app in `site` runs the round and decides what pops,
-//! and everyone's game shows it. It's a Phoenix channel, so the messages are arrays:
-//! `[join_ref, ref, topic, event, payload]`.
+//! Clearing one board together. Either the players' browsers are connected to each other, or the
+//! Phoenix app in `site` is in between. Both say the same things to the game.
 
-use std::{
-    collections::HashSet,
-    ops::ControlFlow,
-    sync::mpsc::{channel, Receiver},
-    time::Duration,
+use std::time::Duration;
+
+use bevy::{
+    clipboard::Clipboard,
+    input_focus::AutoFocus,
+    platform::time::Instant,
+    prelude::*,
+    ui_widgets::{Activate, ActivateOnPress},
 };
-
-use bevy::{input_focus::AutoFocus, platform::time::Instant, prelude::*, ui_widgets::Activate};
-use ewebsock::{WsEvent, WsMessage, WsSender};
 use serde::Deserialize;
-use serde_json::{json, Value};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_button, BUTTON_SIZE, COMPACT_BUTTON_SIZE},
     despawn_screen,
+    layout::Touchscreen,
     menu::{MenuButtonAction, MenuState},
+    route::Route,
     sfx::Sfx,
     SystemState,
 };
 
 use super::{
-    playing::TilesPoppedEvent,
+    playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer},
     session::{Mode, Round, Session},
     squaregg::Area,
     GameState,
 };
 
+#[cfg(target_arch = "wasm32")]
+mod peers;
+mod phoenix;
+#[cfg(any(target_arch = "wasm32", test))]
+#[cfg_attr(test, allow(dead_code))]
+mod room;
+
 pub fn coop_plugin(app: &mut App) {
     app.init_non_send::<Connection>()
         .init_resource::<CoopPlayers>()
         .init_resource::<Status>()
+        .init_resource::<CurrentRoom>()
+        .insert_resource(NextRoom(None))
         .add_systems(
             OnEnter(MenuState::Coop),
             (
-                connect.run_if(|status: Res<Status>| *status == Status::Offline),
+                enter_room,
                 lobby_setup,
-            ),
+                copy_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+            )
+                .chain(),
         )
         .add_systems(OnExit(MenuState::Coop), despawn_screen::<OnLobby>)
         .add_systems(OnEnter(MenuState::Main), disconnect)
         .add_systems(
             Update,
             (
-                (
-                    receive,
-                    heartbeat.run_if(|status: Res<Status>| *status == Status::Joined),
-                )
-                    .chain(),
+                receive,
                 show_lobby.run_if(in_state(MenuState::Coop)),
                 (send_pointer, show_team)
                     .run_if(in_state(GameState::Playing))
@@ -60,7 +67,9 @@ pub fn coop_plugin(app: &mut App) {
         )
         .add_systems(OnEnter(GameState::Playing), team_setup.run_if(is_coop))
         .add_systems(OnExit(GameState::Playing), despawn_screen::<TeamText>)
-        .add_observer(lobby_action);
+        .add_observer(lobby_action)
+        .add_observer(change_room)
+        .add_observer(copy_link);
 }
 
 fn is_coop(session: Res<Session>) -> bool {
@@ -99,6 +108,8 @@ impl CoopPlayers {
         let mut numbers: Vec<_> = self.players.iter().map(|player| player.number).collect();
         numbers.retain(|number| *number != self.own_number);
         numbers.sort();
+        // someone who just came back may still be here from before, too
+        numbers.dedup();
         let names: Vec<_> = numbers.iter().map(|number| format!("P{number}")).collect();
         match names.is_empty() {
             true => "nobody else yet".to_string(),
@@ -107,99 +118,161 @@ impl CoopPlayers {
     }
 }
 
-struct Socket {
-    sender: WsSender,
-    /// With when they came in: a browser tab in the background only handles them once it's back.
-    receiver: Receiver<(Instant, WsEvent)>,
-    last_ref: u64,
-    /// The answer to this one says who and what is in the room.
-    join: Option<String>,
-    /// The pops that haven't been answered yet.
-    pops: HashSet<String>,
+/// What a room is called, if the players are connected to each other.
+#[derive(Clone, Copy)]
+struct RoomName {
+    number: u32,
+    /// Everyone on the same network gets this number by themselves.
+    is_networks: bool,
 }
 
-/// Not a resource, as a browser's websocket has to stay on one thread.
-#[derive(Default)]
-pub struct Connection(Option<Socket>);
+/// The room that the player is in, when they are connected to each other.
+#[derive(Resource, Default)]
+pub struct CurrentRoom {
+    name: Option<RoomName>,
+    /// Why nobody else is here.
+    trouble: Option<String>,
+    /// What the player asked for. They come back to it when they open the lobby again.
+    wanted: RoomChoice,
+}
 
-const TOPIC: &str = "coop";
-const JOIN_REF: &str = "1";
-/// The server hangs up after 5 minutes of silence, and things in between may do so earlier.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
+impl CurrentRoom {
+    /// Once it's known.
+    pub fn number(&self) -> Option<u32> {
+        match (self.name, self.wanted) {
+            (Some(name), _) => Some(name.number),
+            (None, RoomChoice::Number(number)) => Some(number),
+            (None, RoomChoice::Network) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum RoomChoice {
+    /// The one that everyone on this network gets by themselves.
+    #[default]
+    Network,
+    Number(u32),
+}
+
+/// The lobby goes to this room when it opens, for instance because it was in a link.
+#[derive(Resource)]
+pub struct NextRoom(pub Option<RoomChoice>);
+
+/// What the other side says to the game.
+// the server never takes anything back, and it's the only other side that the native build has
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+enum Message {
+    Joined(Option<RoomName>),
+    Players {
+        own: i32,
+        all: Vec<Player>,
+    },
+    Pointer {
+        from: String,
+        pointer: Pointer,
+    },
+    Round(Round),
+    Popped(TilesPoppedEvent),
+    Corrected(BoardCorrectedEvent),
+    /// What the player selected can't be popped.
+    Refused,
+    Finished,
+    Trouble(Option<String>),
+    /// With what to tell the player.
+    Lost(String),
+}
+
+trait Transport {
+    /// Once per frame.
+    fn frame(&mut self);
+    /// With when it came in.
+    fn next_message(&mut self) -> Option<(Instant, Message)>;
+    fn start(&mut self, map: Option<u32>);
+    fn pop(&mut self, area: &Area);
+    fn point(&mut self, pointer: Pointer);
+}
+
+/// Not a resource, as what a browser connects with has to stay on one thread.
+#[derive(Default)]
+pub struct Connection(Option<Box<dyn Transport>>);
+
 const POINTER_INTERVAL: Duration = Duration::from_millis(50);
 /// Pops that are older than this come in all at once, so they are only taken off the board.
 const LATE: Duration = Duration::from_secs(1);
 
-impl Socket {
-    fn send(&mut self, join_ref: Option<&str>, topic: &str, event: &str, payload: Value) -> String {
-        self.last_ref += 1;
-        let reference = self.last_ref.to_string();
-        let message = json!([join_ref, reference, topic, event, payload]);
-        self.sender.send(WsMessage::Text(message.to_string()));
-        reference
-    }
-}
-
 impl Connection {
-    fn push(&mut self, event: &str, payload: Value) -> Option<String> {
-        let socket = self.0.as_mut()?;
-        Some(socket.send(Some(JOIN_REF), TOPIC, event, payload))
-    }
-
     /// Starts a round for everyone, unless there already is one. Without a map it's a random one.
     pub fn start(&mut self, map: Option<u32>) {
-        let payload = match map {
-            Some(map) => json!({ "map": map }),
-            None => json!({}),
-        };
-        self.push("start", payload);
+        if let Some(transport) = &mut self.0 {
+            transport.start(map);
+        }
     }
 
     pub fn pop(&mut self, area: &Area) {
-        if let Some(reference) = self.push("pop", json!(area)) {
-            if let Some(socket) = &mut self.0 {
-                socket.pops.insert(reference);
-            }
+        if let Some(transport) = &mut self.0 {
+            transport.pop(area);
         }
     }
 }
 
-/// The website that the game is on, as the server also serves the game.
+/// The players are connected to each other, and not all to the same server. `scripts/host.sh` is
+/// one, and serves the game at this path.
 #[cfg(target_arch = "wasm32")]
-fn server() -> (&'static str, String) {
-    let location = web_sys::window().map(|window| window.location());
-    let secure = location.as_ref().and_then(|l| l.protocol().ok()) == Some("https:".to_string());
-    let host = location.and_then(|location| location.host().ok());
-    (if secure { "wss" } else { "ws" }, host.unwrap_or_default())
+fn has_rooms() -> bool {
+    let path = web_sys::window().and_then(|window| window.location().pathname().ok());
+    !path.is_some_and(|path| path.starts_with("/play/"))
 }
 
-/// `squaregg 192.168.1.20:4000` plays with the server at that address.
+/// Only browsers can be connected to each other.
 #[cfg(not(target_arch = "wasm32"))]
-fn server() -> (&'static str, String) {
-    let host = std::env::args().nth(1);
-    ("ws", host.unwrap_or_else(|| "localhost:4000".to_string()))
+fn has_rooms() -> bool {
+    false
 }
 
-fn connect(mut connection: NonSendMut<Connection>, mut status: ResMut<Status>) {
-    let (scheme, host) = server();
-    let url = format!("{scheme}://{host}/socket/websocket?vsn=2.0.0");
-    let (events, receiver) = channel();
-    let on_event = move |event| match events.send((Instant::now(), event)) {
-        Ok(()) => ControlFlow::Continue(()),
-        Err(_) => ControlFlow::Break(()),
-    };
-    match ewebsock::ws_connect(url, ewebsock::Options::default(), Box::new(on_event)) {
-        Ok(sender) => {
-            connection.0 = Some(Socket {
-                sender,
-                receiver,
-                last_ref: 0,
-                join: None,
-                pops: HashSet::new(),
-            });
-            *status = Status::Connecting;
+fn open_transport(_room: RoomChoice) -> Result<Box<dyn Transport>, String> {
+    #[cfg(target_arch = "wasm32")]
+    if has_rooms() {
+        return Ok(Box::new(peers::Peers::join(_room)));
+    }
+    Ok(Box::new(phoenix::Socket::connect()?))
+}
+
+fn connect(
+    mut connection: NonSendMut<Connection>,
+    mut status: ResMut<Status>,
+    mut players: ResMut<CoopPlayers>,
+    mut room: ResMut<CurrentRoom>,
+) {
+    *players = CoopPlayers::default();
+    room.name = None;
+    room.trouble = None;
+    *status = match open_transport(room.wanted) {
+        Ok(transport) => {
+            connection.0 = Some(transport);
+            Status::Connecting
         }
-        Err(_) => *status = Status::Failed(unreachable_message()),
+        Err(message) => Status::Failed(message),
+    };
+}
+
+fn enter_room(
+    connection: NonSendMut<Connection>,
+    status: ResMut<Status>,
+    players: ResMut<CoopPlayers>,
+    mut room: ResMut<CurrentRoom>,
+    mut next: ResMut<NextRoom>,
+) {
+    let is_there = match next.0.take().filter(|_| has_rooms()) {
+        None => *status != Status::Offline,
+        Some(next) => {
+            let same = next == room.wanted || Some(next) == room.number().map(RoomChoice::Number);
+            room.wanted = next;
+            same && *status == Status::Joined
+        }
+    };
+    if !is_there {
+        connect(connection, status, players, room);
     }
 }
 
@@ -207,57 +280,12 @@ fn disconnect(
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut players: ResMut<CoopPlayers>,
+    mut room: ResMut<CurrentRoom>,
 ) {
     connection.0 = None;
     *status = Status::Offline;
     *players = CoopPlayers::default();
-}
-
-fn unreachable_message() -> String {
-    format!(
-        "There is no co-op server at {}.\n\n\
-        One of you has to host: get github.com/RiceL123/squaregg10,\n\
-        run ./scripts/host.sh, and everyone opens the address it shows.",
-        server().1
-    )
-}
-
-fn heartbeat(
-    mut connection: NonSendMut<Connection>,
-    time: Res<Time<Real>>,
-    mut last: Local<Duration>,
-) {
-    if let Some(socket) = &mut connection.0 {
-        if time.elapsed() - *last > HEARTBEAT_INTERVAL {
-            *last = time.elapsed();
-            socket.send(None, "phoenix", "heartbeat", json!({}));
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct Joined {
-    number: i32,
-    players: Vec<Player>,
-    round: Option<Round>,
-}
-
-#[derive(Deserialize)]
-struct Players {
-    players: Vec<Player>,
-}
-
-#[derive(Deserialize)]
-struct PointerFrom {
-    id: String,
-    #[serde(flatten)]
-    pointer: Pointer,
-}
-
-#[derive(Deserialize)]
-struct Reply {
-    status: String,
-    response: Value,
+    room.name = None;
 }
 
 fn receive(
@@ -265,6 +293,7 @@ fn receive(
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut players: ResMut<CoopPlayers>,
+    mut room: ResMut<CurrentRoom>,
     mut pointers: ResMut<OtherPointers>,
     mut session: ResMut<Session>,
     system_state: Res<State<SystemState>>,
@@ -274,9 +303,10 @@ fn receive(
     mut next_game_state: ResMut<NextState<GameState>>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let Connection(Some(socket)) = &mut *connection else {
+    let Connection(Some(transport)) = &mut *connection else {
         return;
     };
+    transport.frame();
 
     let in_game = *system_state.get() == SystemState::Game;
     // What happens in a round has to wait until its board is there.
@@ -286,89 +316,49 @@ fn receive(
 
     let mut round = None;
     let mut finished = false;
-    let mut lost = false;
+    let mut lost = None;
     // These only take effect in the next frame, so what comes after them has to wait too.
-    while round.is_none() && !finished && !lost {
-        let Ok((received, event)) = socket.receiver.try_recv() else {
+    while round.is_none() && !finished && lost.is_none() {
+        let Some((received, message)) = transport.next_message() else {
             break;
         };
-        let text = match event {
-            WsEvent::Opened => {
-                let join = socket.send(Some(JOIN_REF), TOPIC, "phx_join", json!({}));
-                socket.join = Some(join);
-                continue;
+        match message {
+            Message::Joined(name) => {
+                *status = Status::Joined;
+                room.name = name;
             }
-            WsEvent::Message(WsMessage::Text(text)) => text,
-            WsEvent::Message(_) => continue,
-            WsEvent::Error(_) | WsEvent::Closed => {
-                lost = true;
-                continue;
-            }
-        };
-        let Ok((_, reference, topic, event, payload)) =
-            serde_json::from_str::<(Value, Option<String>, String, String, Value)>(&text)
-        else {
-            continue;
-        };
-        if topic != TOPIC {
-            continue;
-        }
-
-        match event.as_str() {
-            "phx_reply" => {
-                let Ok(Reply {
-                    status: result,
-                    response,
-                }) = serde_json::from_value(payload)
-                else {
-                    continue;
-                };
-                if reference == socket.join {
-                    match serde_json::from_value::<Joined>(response) {
-                        Ok(joined) => {
-                            *status = Status::Joined;
-                            players.own_number = joined.number;
-                            players.players = joined.players;
-                            round = joined.round.map(|round| (received, round));
-                        }
-                        Err(_) => lost = true,
-                    }
-                } else if reference.is_some_and(|r| socket.pops.remove(&r)) && result == "error" {
-                    sfx.write(Sfx::Miss);
+            Message::Players { own, all } => {
+                players.own_number = own;
+                players.players = all;
+                // in a replay these are the players of back then
+                if session.mode != Mode::Replay {
+                    let here = |number| players.players.iter().any(|p| p.number == number);
+                    pointers.0.retain(|number, _| here(*number));
                 }
             }
-            "players" => {
-                if let Ok(Players { players: now }) = serde_json::from_value(payload) {
-                    players.players = now;
-                    // in a replay these are the players of back then
-                    if session.mode != Mode::Replay {
-                        let here = |number| players.players.iter().any(|p| p.number == number);
-                        pointers.0.retain(|number, _| here(*number));
-                    }
+            Message::Pointer { from, pointer } => {
+                if let Some(number) = players.number_of(&from) {
+                    pointers.0.insert(number, pointer);
                 }
             }
-            "cursor" => {
-                if let Ok(PointerFrom { id, pointer }) = serde_json::from_value(payload) {
-                    if let Some(number) = players.number_of(&id) {
-                        pointers.0.insert(number, pointer);
-                    }
-                }
+            Message::Round(now) => round = Some((received, now)),
+            Message::Popped(popped) => {
+                let late = popped.late || received.elapsed() > LATE;
+                commands.trigger(TilesPoppedEvent { late, ..popped });
             }
-            "round" => round = serde_json::from_value(payload).ok().map(|r| (received, r)),
-            "popped" => {
-                if let Ok(popped) = serde_json::from_value::<TilesPoppedEvent>(payload) {
-                    let late = received.elapsed() > LATE;
-                    commands.trigger(TilesPoppedEvent { late, ..popped });
-                }
+            Message::Corrected(corrected) => commands.trigger(corrected),
+            Message::Refused => {
+                sfx.write(Sfx::Miss);
             }
             // unless the player just left
-            "finished" if in_game => {
+            Message::Finished if in_game => {
                 finished = true;
                 next_game_state.set(GameState::Finished);
                 sfx.write(Sfx::TimeUp);
             }
-            "phx_error" | "phx_close" => lost = true,
-            _ => {}
+            Message::Finished => {}
+            Message::Trouble(trouble) => room.trouble = trouble,
+            Message::Lost(message) => lost = Some(message),
         }
     }
 
@@ -385,17 +375,14 @@ fn receive(
         }
     }
 
-    if lost {
+    if let Some(message) = lost {
         connection.0 = None;
         // the results and replays go on without it
         if in_game && (*game_state.get() == GameState::Finished || session.mode != Mode::Coop) {
             *status = Status::Offline;
             return;
         }
-        *status = Status::Failed(match *status {
-            Status::Joined => format!("The connection to {} was lost.", server().1),
-            _ => unreachable_message(),
-        });
+        *status = Status::Failed(message);
         // the menu shows the lobby when it finds that the connection failed
         if in_game {
             next_system_state.set(SystemState::Menu);
@@ -417,7 +404,9 @@ fn send_pointer(
     }
     if own.0 != last.1 && time.elapsed() - last.0 > POINTER_INTERVAL {
         *last = (time.elapsed(), own.0);
-        connection.push("cursor", json!(own.0));
+        if let Some(transport) = &mut connection.0 {
+            transport.point(own.0);
+        }
     }
 }
 
@@ -430,6 +419,12 @@ struct LobbyText;
 /// Starts the round, or connects again when that failed.
 #[derive(Component)]
 struct LobbyButton;
+
+#[derive(Component)]
+struct CopyLinkButton;
+
+#[derive(Component)]
+struct OtherRoomButton;
 
 fn lobby_setup(mut commands: Commands) {
     commands
@@ -458,33 +453,45 @@ fn lobby_setup(mut commands: Commands) {
                     ..default()
                 },
             ));
-            spawn_button(parent, (LobbyButton, AutoFocus), BUTTON_SIZE, "");
-            spawn_button(
-                parent,
-                MenuButtonAction::MainMenu,
-                BUTTON_SIZE,
-                "Back To Menu",
-            );
+            if !has_rooms() {
+                spawn_button(parent, (LobbyButton, AutoFocus), BUTTON_SIZE, "");
+                let back = MenuButtonAction::MainMenu;
+                spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
+                return;
+            }
+            parent.spawn(button_list(4, 16.)).with_children(|buttons| {
+                let start = (LobbyButton, AutoFocus);
+                spawn_button(buttons, start, COMPACT_BUTTON_SIZE, "");
+                spawn_button(buttons, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
+                let other = OtherRoomButton;
+                spawn_button(buttons, other, COMPACT_BUTTON_SIZE, "Another room");
+                let back = MenuButtonAction::MainMenu;
+                spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back To Menu");
+            });
         });
+}
+
+/// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
+fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, With<CopyLinkButton>>) {
+    for button in &buttons {
+        commands.entity(button).remove::<ActivateOnPress>();
+    }
 }
 
 fn show_lobby(
     status: Res<Status>,
     players: Res<CoopPlayers>,
+    room: Res<CurrentRoom>,
     mut text: Single<&mut Text, With<LobbyText>>,
     button: Single<&Children, With<LobbyButton>>,
     mut labels: Query<&mut Text, Without<LobbyText>>,
 ) {
     let (message, label) = match &*status {
-        Status::Offline | Status::Connecting => (format!("Connecting to {}...", server().1), "..."),
-        Status::Joined => (
-            format!(
-                "You are P{}. With you: {}.\n\nThe board, the score and the combos are everyone's.",
-                players.own_number,
-                players.teammates()
-            ),
-            "Start",
-        ),
+        Status::Offline | Status::Connecting if has_rooms() => {
+            ("Looking for the room...".to_string(), "...")
+        }
+        Status::Offline | Status::Connecting => (phoenix::connecting_message(), "..."),
+        Status::Joined => (joined_message(&players, &room), "Start"),
         Status::Failed(message) => (message.clone(), "Try again"),
     };
 
@@ -495,20 +502,87 @@ fn show_lobby(
     }
 }
 
+fn joined_message(players: &CoopPlayers, room: &CurrentRoom) -> String {
+    let (own, team) = (players.own_number, players.teammates());
+    let you = format!("You are P{own}. With you: {team}.");
+    let Some(name) = room.name else {
+        return format!("{you}\n\n{SHARED}");
+    };
+
+    let hint = match &room.trouble {
+        _ if players.players.len() > 1 => SHARED,
+        Some(trouble) => trouble,
+        None if name.is_networks => {
+            "Others on this network only have to open Co-op, too.\n\
+            Friends elsewhere need the link or the number."
+        }
+        None => "Your friends need the link or the number to come here.",
+    };
+    format!("Room {:06}\n\n{you}\n\n{hint}", name.number)
+}
+
+const SHARED: &str = "The board, the score and the combos are everyone's.";
+
 fn lobby_action(
     activate: On<Activate>,
     button: Query<(), With<LobbyButton>>,
     mut connection: NonSendMut<Connection>,
     status: ResMut<Status>,
+    players: ResMut<CoopPlayers>,
+    room: ResMut<CurrentRoom>,
 ) {
     if !button.contains(activate.entity) {
         return;
     }
     match *status {
         Status::Joined => connection.start(None),
-        Status::Failed(_) => connect(connection, status),
+        Status::Failed(_) => connect(connection, status, players, room),
         Status::Offline | Status::Connecting => {}
     }
+}
+
+fn change_room(
+    activate: On<Activate>,
+    button: Query<(), With<OtherRoomButton>>,
+    mut menu_state: ResMut<NextState<MenuState>>,
+) {
+    if button.contains(activate.entity) {
+        menu_state.set(MenuState::Rooms);
+    }
+}
+
+fn copy_link(
+    activate: On<Activate>,
+    button: Query<&Children, With<CopyLinkButton>>,
+    room: Res<CurrentRoom>,
+    mut clipboard: ResMut<Clipboard>,
+    mut texts: Query<&mut Text>,
+) {
+    let (Ok(children), Some(number)) = (button.get(activate.entity), room.number()) else {
+        return;
+    };
+    let copied = clipboard.set_text(link_to(number));
+    let mut texts = texts.iter_many_mut(children);
+    if let Some(Ok(mut text)) = texts.fetch_next() {
+        let result = if copied.is_ok() {
+            "Copied!"
+        } else {
+            "Couldn't copy"
+        };
+        text.0 = result.to_string();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn link_to(room: u32) -> String {
+    let location = web_sys::window().map(|window| window.location());
+    let page = location.and_then(|l| Some(l.origin().ok()? + &l.pathname().ok()?));
+    page.unwrap_or_default() + &Route::Coop(Some(room)).path()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn link_to(room: u32) -> String {
+    Route::Coop(Some(room)).path()
 }
 
 #[derive(Component)]

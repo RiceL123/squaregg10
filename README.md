@@ -5,8 +5,8 @@ Clear tiles in a rectangle that add up to 10. Play it at https://ricel123.github
 | | |
 |---|---|
 | [`crates/squaregg_core`](crates/squaregg_core) | The game, in Rust with [Bevy](https://bevy.org) 0.20. Its README explains the controls and the scoring. |
-| [`site`](site) | A [Phoenix](https://www.phoenixframework.org) 1.8 app with live scores and chat, backed by PostgreSQL. It also runs co-op rounds. |
-| [`web`](web) | The page the browser version of the game runs in. |
+| [`site`](site) | A [Phoenix](https://www.phoenixframework.org) 1.8 app with live scores and chat, backed by PostgreSQL. It can also host co-op rounds. |
+| [`web`](web) | The page the browser version of the game runs in, and what connects the players in co-op. |
 
 ## The game
 
@@ -27,15 +27,33 @@ python3 -m http.server 8080 -d target/pages
 
 ## Co-op
 
-Several players can clear the same board together. One of them hosts, on their own computer:
+Several players can clear the same board together. On [the website](https://ricel123.github.io/squaregg10/), open Co-op:
+everyone on the same network who does that is in the same room. Friends elsewhere get there with the link that the lobby
+copies, or by entering the room's number under Another room.
+
+Nobody has to host anything. The browsers of the players are connected to each other (WebRTC), and they all have the whole
+round, so it goes on when someone leaves. [`room.rs`](crates/squaregg_core/src/game/coop/room.rs) explains how they agree
+on the board. Other computers are only needed to bring the players together:
+
+- Public [Nostr](https://nostr.com) relays pass on the introductions. They are encrypted with the room's number, which
+  keeps them from being read in passing, but not from someone who tries out all the numbers.
+- The STUN servers of Google and Cloudflare tell a browser its address on the internet. The number of a network's room is
+  made from that address.
+
+As usual for direct connections, the players' computers see each other's addresses. Anyone who enters a room's number
+gets in. Some internet providers, mobile ones above all, give many customers the same address, so strangers can turn up in
+a network's room. Another room with a number of your own avoids that.
+
+Some networks don't allow direct connections: guest Wi-Fi that keeps its devices apart, and some mobile and company
+networks. The game says so when it finds someone but can't connect. There is no server that passes the rounds on instead
+(TURN), so in that case, or without internet, one of the players can host:
 
 ```sh
 ./scripts/host.sh
 ```
 
 It shows the address that everyone opens in their browser. [`site`](site#hosting-a-co-op-game) has the details, also for
-playing over the internet. The version on GitHub Pages can't join, as a secure page may only connect to secure servers.
-The desktop version can: `cargo run -p squaregg -- 192.168.1.20:4000`.
+playing over the internet. The desktop version can only play this way: `cargo run -p squaregg -- 192.168.1.20:4000`.
 
 ## The site
 

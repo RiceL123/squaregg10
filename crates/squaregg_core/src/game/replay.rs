@@ -18,7 +18,7 @@ use crate::{
 
 use super::{
     game_ui::timer::run_timer,
-    playing::TilesPoppedEvent,
+    playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer},
     scrubber::{is_scrubbing, ScrubberSystems},
     session::{is_replay, Mode, Round, Session},
@@ -34,6 +34,7 @@ pub fn replay_plugin(app: &mut App) {
             next: 0,
         })
         .add_observer(record_pop)
+        .add_observer(record_correction)
         .add_observer(go_to)
         .add_systems(
             OnEnter(GameState::Playing),
@@ -72,6 +73,7 @@ enum Event {
     Pointer(i32, f32, f32, Option<[f32; 4]>),
     Left(i32),
     Popped(TilesPoppedEvent),
+    Corrected(BoardCorrectedEvent),
 }
 
 #[derive(Resource, Clone, Serialize, Deserialize)]
@@ -178,6 +180,7 @@ impl Playback {
                     pointers.remove(player);
                 }
                 Event::Popped(popped) => round.apply(popped),
+                Event::Corrected(corrected) => round.correct(corrected),
             }
         }
         (round, pointers)
@@ -241,6 +244,18 @@ fn record_pop(
 ) {
     if session.mode != Mode::Replay {
         let event = Event::Popped(popped.clone());
+        recording.events.push((now(&state), event));
+    }
+}
+
+fn record_correction(
+    corrected: On<BoardCorrectedEvent>,
+    mut recording: ResMut<Recording>,
+    state: Res<InternalGameState>,
+    session: Res<Session>,
+) {
+    if session.mode != Mode::Replay {
+        let event = Event::Corrected(corrected.clone());
         recording.events.push((now(&state), event));
     }
 }
@@ -343,6 +358,7 @@ fn play(
                 pointers.0.remove(&player);
             }
             Event::Popped(popped) => commands.trigger(popped),
+            Event::Corrected(corrected) => commands.trigger(corrected),
         }
     }
 }
@@ -380,7 +396,10 @@ fn stop_playback(mut time: ResMut<Time<Virtual>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::squaregg::Area, *};
+    use super::{
+        super::squaregg::{Area, Position},
+        *,
+    };
 
     #[test]
     fn replays_are_saved_and_broken_ones_are_left_out() {
@@ -441,6 +460,36 @@ mod tests {
         assert_eq!((pointer, round.score), (None, game.score));
         assert_eq!(round.board, game.board);
         assert!(!round.timer.is_finished());
+    }
+
+    #[test]
+    fn going_to_a_moment_takes_back_what_a_teammate_was_faster_with() {
+        let start = Round::new(7);
+        let real = Squaregg::from_round(&start);
+        let mut shown = Squaregg::from_round(&start);
+        shown.board[3][4] = None;
+        shown.score = 4;
+        let corrected = BoardCorrectedEvent::between(&shown, &real).unwrap();
+
+        let mut recording = Recording::new(start, 1);
+        let popped = TilesPoppedEvent {
+            tiles: vec![Position { row: 3, col: 4 }],
+            area: Area::between(IVec2::new(4, 3), IVec2::new(4, 3)),
+            area_points: 0,
+            combo: 0,
+            combo_points: 0,
+            score: 4,
+            late: false,
+        };
+        recording.events = vec![
+            (1000, Event::Popped(popped)),
+            (2000, Event::Corrected(corrected)),
+        ];
+        let mut playback = Playback { recording, next: 0 };
+
+        let mut go_to = |ms| playback.go_to(Duration::from_millis(ms)).0;
+        assert_eq!((go_to(1500).board, go_to(1500).score), (shown.board, 4));
+        assert_eq!((go_to(2500).board, go_to(2500).score), (real.board, 0));
     }
 
     #[test]

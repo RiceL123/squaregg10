@@ -34,13 +34,13 @@ Share copies such a link, and Retry plays the same map again.
 ## Addresses
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/play/123456`, `#/co-op`, `#/replays`, `#/settings` and `#/about`. Opening `#/play/123456` shows that map, ready to
+`#/play/123456`, `#/co-op/123456`, `#/replays`, `#/settings` and `#/about`. Opening `#/play/123456` shows that map, ready to
 start.
 
 ## Co-op and replays
 
 In co-op everyone shares the board, the score and the combos, and sees what the others are pointing at and selecting.
-The [main README](../../README.md#co-op) explains how to host it.
+The [main README](../../README.md#co-op) explains how the players find each other.
 
 The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
 a click makes a replay go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds

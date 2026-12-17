@@ -1,0 +1,1011 @@
+//! A co-op room without a server: every player has one of these, and they keep each other up to date.
+//!
+//! Nobody is in charge. Everyone collects the pops of everyone, and they all have the same place in
+//! the same order, whenever they arrive. So the same pops make the same board for everyone, and it
+//! doesn't matter who leaves or whose phone is locked. When two players go for the same eggs, the
+//! one whose pop comes later in that order doesn't get them, and has that board corrected.
+
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    time::Duration,
+};
+
+use bevy::platform::time::Instant;
+use rand::random;
+use serde::{Deserialize, Serialize};
+
+use crate::game::{
+    playing::BoardCorrectedEvent,
+    pointers::Pointer,
+    session::{random_map, Round},
+    squaregg::{Area, Squaregg, COLS, DURATION, MAPS, ROWS},
+};
+
+use super::{Message, Player, RoomName};
+
+/// Changes when the players of two versions wouldn't understand each other.
+pub const VERSION: u32 = 1;
+
+const COUNTDOWN: Duration = Duration::from_secs(3);
+/// Pops from just before the end may still be on their way when the time is up.
+const LAST_POPS: Duration = Duration::from_millis(400);
+/// Without frames for this long, the tab was in the background and may have missed something.
+const MISSED: Duration = Duration::from_secs(1);
+
+/// More than fit on a board. They come from others, so there has to be an end to it.
+const MAX_POPS: usize = 400;
+const MAX_NUMBER: i32 = 999;
+/// Well outside the board, but not so far that it can't be drawn.
+const MAX_DISTANCE: f32 = 10_000.;
+
+/// When someone came here, by their own clock, and a random number as two can come at once.
+type Since = (u64, u32);
+
+/// The place of a pop in the order: it comes after everything that its player had seen.
+type Turn = (u32, u32);
+
+/// When there are two rounds, everyone goes on with the one that is greater.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+struct RoundKey {
+    /// 1 is the first round in a room.
+    count: u32,
+    /// The older one wins, as it got further.
+    started: Reverse<u64>,
+    id: u32,
+}
+
+/// What the players say to each other, as JSON.
+#[derive(Serialize, Deserialize)]
+enum Say {
+    Hello {
+        number: i32,
+        since: Since,
+    },
+    /// The answer is the round that is going on, if there is one.
+    Ask,
+    Round {
+        key: RoundKey,
+        map: u32,
+        /// Since the countdown began.
+        passed_ms: u64,
+        pops: Vec<(Turn, Area)>,
+    },
+    Pop {
+        round: u32,
+        turn: Turn,
+        area: Area,
+    },
+    Pointer(Pointer),
+}
+
+struct Shared {
+    key: RoundKey,
+    map: u32,
+    /// How far the round was at some moment.
+    clock: (Duration, Instant),
+    pops: BTreeMap<Turn, Area>,
+    /// What the pops come down to.
+    game: Squaregg,
+    /// What the player has been shown so far.
+    shown: Squaregg,
+    finished: bool,
+}
+
+impl Shared {
+    fn new(key: RoundKey, map: u32, passed: Duration, now: Instant) -> Self {
+        let game = Squaregg::from_round(&Round::new(map));
+        Self {
+            key,
+            map,
+            clock: (passed, now),
+            pops: BTreeMap::new(),
+            shown: Squaregg::from_round(&Round::new(map)),
+            game,
+            finished: false,
+        }
+    }
+
+    fn passed(&self, now: Instant) -> Duration {
+        self.clock.0 + now.saturating_duration_since(self.clock.1)
+    }
+
+    fn is_over(&self, now: Instant) -> bool {
+        self.passed(now) >= COUNTDOWN + DURATION + LAST_POPS
+    }
+
+    fn to_say(&self, now: Instant) -> Say {
+        Say::Round {
+            key: self.key,
+            map: self.map,
+            passed_ms: self.passed(now).as_millis() as u64,
+            pops: self.pops.iter().map(|(t, a)| (*t, a.clone())).collect(),
+        }
+    }
+
+    /// The round as it is now, to begin with from here.
+    fn show(&mut self, now: Instant) -> Message {
+        let round = Round {
+            board: self.game.board.clone(),
+            score: self.game.score,
+            ..Round::new(self.map).after(self.passed(now))
+        };
+        self.shown = Squaregg::from_round(&round);
+        Message::Round(round)
+    }
+
+    /// Adds the ones that are new, and returns those.
+    fn add(&mut self, pops: Vec<(Turn, Area)>) -> Vec<(Turn, Area)> {
+        let mut new = pops;
+        new.retain(|(turn, area)| {
+            let is_new = self.pops.len() < MAX_POPS && on_board(area);
+            is_new && !self.pops.contains_key(turn) && {
+                self.pops.insert(*turn, area.clone());
+                true
+            }
+        });
+        new
+    }
+
+    /// Goes through all pops again, and says what that changes for the player.
+    fn replay(&mut self, new: &[(Turn, Area)]) -> Vec<Message> {
+        let mut messages = Vec::new();
+        self.game = Squaregg::from_round(&Round::new(self.map));
+        for (turn, area) in &self.pops {
+            let Some(mut popped) = self.game.try_pop(area) else {
+                continue;
+            };
+            self.game.apply(&popped);
+
+            let board = &self.shown.board;
+            popped.tiles.retain(|t| board[t.row][t.col].is_some());
+            if new.iter().any(|(new, _)| new == turn) && !popped.tiles.is_empty() {
+                // many at once aren't from now
+                popped.late = new.len() > 2;
+                self.shown.apply(&popped);
+                messages.push(Message::Popped(popped));
+            }
+        }
+        if let Some(corrected) = BoardCorrectedEvent::between(&self.shown, &self.game) {
+            self.shown.correct(&corrected);
+            messages.push(Message::Corrected(corrected));
+        }
+        messages
+    }
+}
+
+fn on_board(area: &Area) -> bool {
+    let within = |low, high, size| 0 <= low && low <= high && high < size as i32;
+    within(area.left, area.right, COLS) && within(area.lower, area.upper, ROWS)
+}
+
+/// Something to send to these players.
+pub struct Letter {
+    pub to: Vec<String>,
+    pub text: String,
+}
+
+pub struct Room {
+    number: i32,
+    since: Since,
+    opened: Instant,
+    /// Everyone there is a connection with, and their numbers once they said them.
+    peers: BTreeMap<String, Option<i32>>,
+    round: Option<Shared>,
+    /// How many there have been.
+    rounds: u32,
+    /// Others may still be playing these for a moment.
+    finished: BTreeSet<u32>,
+    last_frame: Instant,
+    letters: Vec<Letter>,
+    messages: VecDeque<(Instant, Message)>,
+}
+
+impl Room {
+    /// `time` is in milliseconds since 1970.
+    pub fn new(time: u64, now: Instant) -> Self {
+        Self {
+            number: 1,
+            since: (time, random()),
+            opened: now,
+            peers: BTreeMap::new(),
+            round: None,
+            rounds: 0,
+            finished: BTreeSet::new(),
+            last_frame: now,
+            letters: Vec::new(),
+            messages: VecDeque::new(),
+        }
+    }
+
+    pub fn open(&mut self, name: RoomName, now: Instant) {
+        self.tell(Message::Joined(Some(name)), now);
+        self.tell_players(now);
+    }
+
+    pub fn tell(&mut self, message: Message, now: Instant) {
+        self.messages.push_back((now, message));
+    }
+
+    pub fn next_message(&mut self) -> Option<(Instant, Message)> {
+        self.messages.pop_front()
+    }
+
+    pub fn take_letters(&mut self) -> Vec<Letter> {
+        std::mem::take(&mut self.letters)
+    }
+
+    pub fn is_alone(&self) -> bool {
+        self.peers.is_empty()
+    }
+
+    fn say(&mut self, to: Vec<String>, what: &Say) {
+        if let (false, Ok(text)) = (to.is_empty(), serde_json::to_string(what)) {
+            self.letters.push(Letter { to, text });
+        }
+    }
+
+    fn everyone(&self) -> Vec<String> {
+        self.peers.keys().cloned().collect()
+    }
+
+    /// Two players may not be able to connect to each other, but both to a third one.
+    fn pass_on(&mut self, from: &str, what: &Say) {
+        let mut others = self.everyone();
+        others.retain(|id| id != from);
+        self.say(others, what);
+    }
+
+    fn hello(&self) -> Say {
+        Say::Hello {
+            number: self.number,
+            since: self.since,
+        }
+    }
+
+    fn tell_players(&mut self, now: Instant) {
+        let own = Player {
+            id: String::new(),
+            number: self.number,
+        };
+        let others = self.peers.iter().filter_map(|(id, number)| {
+            Some(Player {
+                id: id.clone(),
+                number: (*number)?,
+            })
+        });
+        let message = Message::Players {
+            own: self.number,
+            all: others.chain([own]).collect(),
+        };
+        self.tell(message, now);
+    }
+
+    /// The round that is going on.
+    fn live(&self) -> Option<&Shared> {
+        self.round.as_ref().filter(|round| !round.finished)
+    }
+
+    /// Once per frame.
+    pub fn frame(&mut self, now: Instant) {
+        if now.saturating_duration_since(self.last_frame) > MISSED {
+            self.say(self.everyone(), &Say::Ask);
+        }
+        self.last_frame = now;
+        self.finish(now);
+    }
+
+    fn finish(&mut self, now: Instant) {
+        if let Some(round) = &mut self.round {
+            if !round.finished && round.is_over(now) {
+                round.finished = true;
+                self.finished.insert(round.key.id);
+                self.tell(Message::Finished, now);
+            }
+        }
+    }
+
+    pub fn connected(&mut self, id: &str, now: Instant) {
+        self.peers.insert(id.to_string(), None);
+        self.say(vec![id.to_string()], &self.hello());
+        self.say_round(id, now);
+    }
+
+    fn say_round(&mut self, to: &str, now: Instant) {
+        if let Some(round) = self.live().map(|round| round.to_say(now)) {
+            self.say(vec![to.to_string()], &round);
+        }
+    }
+
+    pub fn disconnected(&mut self, id: &str, now: Instant) {
+        if self.peers.remove(id).is_some() {
+            self.tell_players(now);
+        }
+    }
+
+    /// Starts a round, unless there already is one.
+    pub fn start(&mut self, map: Option<u32>, now: Instant) {
+        self.finish(now);
+        if self.live().is_some() {
+            return;
+        }
+        let since_opened = now.saturating_duration_since(self.opened).as_millis() as u64;
+        self.rounds = self.rounds.saturating_add(1);
+        let key = RoundKey {
+            count: self.rounds,
+            started: Reverse(self.since.0.saturating_add(since_opened)),
+            id: random(),
+        };
+        let mut round = Shared::new(key, map.unwrap_or_else(random_map), Duration::ZERO, now);
+        self.say(self.everyone(), &round.to_say(now));
+        self.tell(round.show(now), now);
+        self.round = Some(round);
+    }
+
+    pub fn pop(&mut self, area: &Area, now: Instant) {
+        let playing = COUNTDOWN..COUNTDOWN + DURATION;
+        let round = self.round.as_mut().filter(|round| {
+            playing.contains(&round.passed(now)) && round.game.try_pop(area).is_some()
+        });
+        let Some(round) = round else {
+            self.tell(Message::Refused, now);
+            return;
+        };
+
+        let last = round.pops.last_key_value().map_or(0, |(turn, _)| turn.0);
+        let turn = (last.saturating_add(1), self.since.1);
+        let new = round.add(vec![(turn, area.clone())]);
+        let messages = round.replay(&new);
+        let round = round.key.id;
+        for (turn, area) in new {
+            self.say(self.everyone(), &Say::Pop { round, turn, area });
+        }
+        for message in messages {
+            self.tell(message, now);
+        }
+    }
+
+    pub fn point(&mut self, pointer: Pointer) {
+        self.say(self.everyone(), &Say::Pointer(pointer));
+    }
+
+    /// From another player, so it can be anything.
+    pub fn receive(&mut self, from: &str, text: &str, now: Instant) {
+        if !self.peers.contains_key(from) {
+            return;
+        }
+        self.finish(now);
+        match serde_json::from_str(text) {
+            Ok(Say::Hello { number, since }) => self.hear_hello(from, number, since, now),
+            Ok(Say::Ask) => self.say_round(from, now),
+            Ok(Say::Round {
+                key,
+                map,
+                passed_ms,
+                pops,
+            }) if map < MAPS => {
+                let passed = Duration::from_millis(passed_ms);
+                self.hear_round(from, Shared::new(key, map, passed, now), pops, now);
+            }
+            Ok(Say::Pop { round, turn, area }) => match &self.round {
+                Some(current) if current.key.id == round => {
+                    self.hear_pops(from, vec![(turn, area)], now);
+                }
+                // of a round that this player hasn't heard of yet
+                _ if !self.finished.contains(&round) => self.say(vec![from.into()], &Say::Ask),
+                _ => {}
+            },
+            Ok(Say::Pointer(pointer)) => {
+                let sides = pointer.selection.unwrap_or_default();
+                let mut all = sides.iter().chain([&pointer.x, &pointer.y]);
+                if all.all(|value| value.abs() <= MAX_DISTANCE) {
+                    self.hear_pointer(from, pointer, now);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn hear_hello(&mut self, from: &str, number: i32, since: Since, now: Instant) {
+        if !(1..=MAX_NUMBER).contains(&number) {
+            return;
+        }
+        self.peers.insert(from.to_string(), Some(number));
+
+        // whoever was here first keeps the number
+        if number == self.number && since < self.since {
+            let taken = |number| self.peers.values().any(|n| *n == Some(number));
+            self.number = (1..).find(|number| !taken(*number)).unwrap_or(1);
+            self.say(self.everyone(), &self.hello());
+        }
+        self.tell_players(now);
+    }
+
+    fn hear_round(&mut self, from: &str, heard: Shared, pops: Vec<(Turn, Area)>, now: Instant) {
+        self.rounds = self.rounds.max(heard.key.count);
+        if heard.is_over(now) || self.finished.contains(&heard.key.id) {
+            return;
+        }
+
+        match &mut self.round {
+            Some(round) if round.key == heard.key => {
+                // Messages take a while, so whoever is ahead is right. A tab that was frozen can
+                // be far behind.
+                let ahead = heard.passed(now).saturating_sub(round.passed(now));
+                round.clock.0 += ahead;
+                if ahead > MISSED {
+                    let new = round.add(pops);
+                    round.replay(&new);
+                    let message = round.show(now);
+                    self.tell(message, now);
+                } else {
+                    self.hear_pops(from, pops, now);
+                }
+            }
+            Some(round) if !round.finished && round.key > heard.key => self.say_round(from, now),
+            _ => {
+                let mut round = heard;
+                let new = round.add(pops);
+                round.replay(&new);
+                self.pass_on(from, &round.to_say(now));
+                self.tell(round.show(now), now);
+                self.round = Some(round);
+            }
+        }
+    }
+
+    fn hear_pops(&mut self, from: &str, pops: Vec<(Turn, Area)>, now: Instant) {
+        let Some(round) = self.round.as_mut().filter(|round| !round.finished) else {
+            return;
+        };
+        let new = round.add(pops);
+        if new.is_empty() {
+            return;
+        }
+        let messages = round.replay(&new);
+        let round = round.key.id;
+        for (turn, area) in new {
+            self.pass_on(from, &Say::Pop { round, turn, area });
+        }
+        for message in messages {
+            self.tell(message, now);
+        }
+    }
+
+    fn hear_pointer(&mut self, from: &str, pointer: Pointer, now: Instant) {
+        // without frames nobody takes the messages out, and only the last one matters
+        self.messages.retain(
+            |(_, message)| !matches!(message, Message::Pointer { from: f, .. } if f == from),
+        );
+        let from = from.to_string();
+        self.tell(Message::Pointer { from, pointer }, now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::IVec2;
+    use rand::{rngs::StdRng, RngExt, SeedableRng};
+
+    use super::*;
+
+    fn secs(secs: f32) -> Duration {
+        Duration::from_secs_f32(secs)
+    }
+
+    /// Players with a network between them that takes its time.
+    struct Net {
+        now: Instant,
+        random: StdRng,
+        delay: Duration,
+        players: Vec<TestPlayer>,
+        /// When it arrives, from whom, to whom and what.
+        underway: Vec<(Instant, usize, usize, String)>,
+    }
+
+    struct TestPlayer {
+        room: Room,
+        screen: Option<Squaregg>,
+        number: i32,
+        rounds: usize,
+        finished: usize,
+        refused: usize,
+        left: bool,
+        /// Nothing happens there until then.
+        frozen: Option<Instant>,
+    }
+
+    impl Net {
+        fn new(players: usize) -> Self {
+            let mut net = Self {
+                now: Instant::now(),
+                random: StdRng::seed_from_u64(1),
+                delay: secs(0.05),
+                players: Vec::new(),
+                underway: Vec::new(),
+            };
+            for _ in 0..players {
+                net.enter();
+                net.run(0.5);
+            }
+            net
+        }
+
+        /// A new player, who isn't connected to anyone yet.
+        fn enter_alone(&mut self) -> usize {
+            let time = 1_000_000 + self.players.len() as u64;
+            self.players.push(TestPlayer {
+                room: Room::new(time, self.now),
+                screen: None,
+                number: 0,
+                rounds: 0,
+                finished: 0,
+                refused: 0,
+                left: false,
+                frozen: None,
+            });
+            self.players.len() - 1
+        }
+
+        fn enter(&mut self) -> usize {
+            let new = self.enter_alone();
+            for other in 0..new {
+                if !self.players[other].left {
+                    self.connect(new, other);
+                }
+            }
+            new
+        }
+
+        fn connect(&mut self, a: usize, b: usize) {
+            let now = self.now;
+            self.players[a].room.connected(&b.to_string(), now);
+            self.players[b].room.connected(&a.to_string(), now);
+            self.deliver(a);
+            self.deliver(b);
+        }
+
+        fn disconnect(&mut self, a: usize, b: usize) {
+            let now = self.now;
+            self.players[a].room.disconnected(&b.to_string(), now);
+            self.players[b].room.disconnected(&a.to_string(), now);
+            self.underway
+                .retain(|(_, from, to, _)| ![(a, b), (b, a)].contains(&(*from, *to)));
+        }
+
+        fn leave(&mut self, player: usize) {
+            self.players[player].left = true;
+            for other in 0..self.players.len() {
+                self.disconnect(player, other);
+            }
+        }
+
+        fn deliver(&mut self, from: usize) {
+            for letter in self.players[from].room.take_letters() {
+                for to in letter.to {
+                    let delay = self.delay.mul_f32(self.random.random_range(0.5..1.5));
+                    let to = to.parse().unwrap();
+                    let before = self.underway.iter().filter(|u| (u.1, u.2) == (from, to));
+                    // what is sent first also arrives first
+                    let earliest = before.map(|u| u.0).max().unwrap_or(self.now);
+                    let at = earliest.max(self.now + delay);
+                    self.underway.push((at, from, to, letter.text.clone()));
+                }
+            }
+        }
+
+        fn run(&mut self, seconds: f32) {
+            let end = self.now + secs(seconds);
+            while self.now < end {
+                self.now += secs(0.01);
+                self.step();
+            }
+        }
+
+        fn step(&mut self) {
+            for to in 0..self.players.len() {
+                let player = &mut self.players[to];
+                if player.left || player.frozen.is_some_and(|until| self.now < until) {
+                    continue;
+                }
+                player.frozen = None;
+                let (now, mut arrived) = (self.now, Vec::new());
+                self.underway.retain(|(at, from, t, text)| {
+                    let has_arrived = *t == to && *at <= now;
+                    if has_arrived {
+                        arrived.push((*at, *from, text.clone()));
+                    }
+                    !has_arrived
+                });
+                arrived.sort_by_key(|(at, ..)| *at);
+                for (_, from, text) in arrived {
+                    player.room.receive(&from.to_string(), &text, now);
+                }
+                player.room.frame(now);
+                player.look();
+                self.deliver(to);
+            }
+        }
+
+        fn start(&mut self, player: usize, map: u32) {
+            self.players[player].room.start(Some(map), self.now);
+            self.players[player].look();
+            self.deliver(player);
+        }
+
+        /// Pops something that this player sees, if there is anything.
+        fn pop(&mut self, player: usize) -> Option<Area> {
+            let areas = poppable(self.players[player].screen.as_ref()?);
+            let area = areas.get(self.random.random_range(0..areas.len().max(1)))?;
+            self.pop_area(player, area);
+            Some(area.clone())
+        }
+
+        fn pop_area(&mut self, player: usize, area: &Area) {
+            self.players[player].room.pop(area, self.now);
+            self.players[player].look();
+            self.deliver(player);
+        }
+
+        fn assert_same(&self) {
+            let here = self.players.iter().filter(|player| !player.left);
+            let state = |game: &Squaregg| {
+                let left = game.board.iter().flatten().flatten().count();
+                (game.board.clone(), game.score, game.combo, left)
+            };
+            let states: Vec<_> = here
+                .clone()
+                .map(|player| state(player.screen.as_ref().unwrap()))
+                .collect();
+            for (player, shown) in here.zip(&states) {
+                let round = player.room.round.as_ref().unwrap();
+                assert_eq!(*shown, state(&round.game), "the screen isn't up to date");
+                assert_eq!(*shown, states[0], "the players see different things");
+            }
+        }
+
+        fn numbers(&self) -> Vec<i32> {
+            let here = self.players.iter().filter(|player| !player.left);
+            here.map(|player| player.number).collect()
+        }
+    }
+
+    impl TestPlayer {
+        /// What the game does with the messages.
+        fn look(&mut self) {
+            while let Some((_, message)) = self.room.next_message() {
+                match message {
+                    Message::Players { own, all } => {
+                        assert!(all.iter().any(|player| player.number == own));
+                        self.number = own;
+                    }
+                    Message::Round(round) => {
+                        self.rounds += 1;
+                        self.screen = Some(Squaregg::from_round(&round));
+                    }
+                    Message::Popped(popped) => self.screen.as_mut().unwrap().apply(&popped),
+                    Message::Corrected(corrected) => {
+                        self.screen.as_mut().unwrap().correct(&corrected);
+                    }
+                    Message::Finished => self.finished += 1,
+                    Message::Refused => self.refused += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn poppable(game: &Squaregg) -> Vec<Area> {
+        let mut areas = Vec::new();
+        for lower in 0..ROWS as i32 {
+            for left in 0..COLS as i32 {
+                for (height, width) in [(0, 1), (1, 0), (0, 2), (2, 0), (1, 1), (0, 4), (4, 0)] {
+                    let area = Area {
+                        lower,
+                        left,
+                        upper: lower + height,
+                        right: left + width,
+                    };
+                    if on_board(&area) && game.try_pop(&area).is_some() {
+                        areas.push(area);
+                    }
+                }
+            }
+        }
+        areas
+    }
+
+    #[test]
+    fn numbers_stay_with_whoever_was_here_first() {
+        let mut net = Net::new(3);
+        assert_eq!(net.numbers(), [1, 2, 3]);
+        net.leave(0);
+        net.run(1.);
+        assert_eq!(net.numbers(), [2, 3]);
+        net.enter();
+        net.run(1.);
+        assert_eq!(net.numbers(), [2, 3, 1]);
+    }
+
+    #[test]
+    fn a_round_is_everyones_and_ends_for_everyone() {
+        let mut net = Net::new(3);
+        net.start(0, 7);
+        net.run(0.5);
+        // there is one already
+        net.start(1, 8);
+        net.run(3.);
+        net.pop(0).unwrap();
+        net.run(1.);
+        net.pop(2).unwrap();
+        net.run(1.);
+        net.assert_same();
+        net.run(200.);
+        for player in &net.players {
+            assert_eq!((player.rounds, player.finished), (1, 1));
+            assert_eq!(player.room.round.as_ref().unwrap().map, 7);
+        }
+
+        net.start(2, 9);
+        net.run(1.);
+        assert!(net.players.iter().all(|player| player.rounds == 2));
+    }
+
+    #[test]
+    fn nothing_pops_during_the_countdown_or_after_the_end() {
+        let mut net = Net::new(1);
+        net.start(0, 7);
+        net.run(1.);
+        net.pop(0).unwrap();
+        assert_eq!(net.players[0].refused, 1);
+        net.run(202.3);
+        net.pop(0).unwrap();
+        assert_eq!(net.players[0].refused, 2);
+        assert_eq!(net.players[0].screen.as_ref().unwrap().score, 0);
+    }
+
+    #[test]
+    fn the_same_eggs_only_count_once() {
+        let mut net = Net::new(3);
+        net.start(0, 7);
+        net.run(3.5);
+        let area = net.pop(0).unwrap();
+        net.pop_area(1, &area);
+        net.pop_area(2, &area);
+        net.run(1.);
+        net.assert_same();
+        let game = net.players[0].screen.as_ref().unwrap();
+        let mut alone = Squaregg::from_round(&Round::new(7));
+        alone.apply(&alone.try_pop(&area).unwrap());
+        assert_eq!((game.score, &game.board), (alone.score, &alone.board));
+    }
+
+    #[test]
+    fn eggs_come_back_when_a_teammate_got_one_of_them() {
+        let mut net = Net::new(2);
+        net.start(0, 7);
+        net.run(3.5);
+        let areas = poppable(net.players[0].screen.as_ref().unwrap());
+        let mut pairs = areas.iter().flat_map(|a| areas.iter().map(move |b| (a, b)));
+        let (a, b) = pairs.find(|(a, b)| a != b && a.intersect(b)).unwrap();
+        net.pop_area(0, a);
+        net.pop_area(1, b);
+        net.run(1.);
+        net.assert_same();
+        assert_eq!(net.players[0].room.round.as_ref().unwrap().pops.len(), 2);
+    }
+
+    #[test]
+    fn joining_midway_shows_what_is_left() {
+        let mut net = Net::new(2);
+        net.start(0, 7);
+        net.run(4.);
+        for player in [0, 1, 0, 1] {
+            net.pop(player);
+            net.run(0.1);
+        }
+        net.pop(0);
+        net.enter();
+        net.pop(1);
+        net.run(1.);
+        net.assert_same();
+        let round = net.players[2].room.round.as_ref().unwrap();
+        assert!(round.passed(net.now) > secs(5.));
+    }
+
+    #[test]
+    fn the_round_goes_on_without_the_one_who_started_it() {
+        let mut net = Net::new(3);
+        net.start(0, 7);
+        net.run(4.);
+        net.pop(0);
+        net.leave(0);
+        net.run(1.);
+        net.pop(1);
+        net.pop(2);
+        net.run(1.);
+        net.assert_same();
+        net.run(200.);
+        assert_eq!(net.players[1].finished, 1);
+        net.start(1, 8);
+        net.run(1.);
+        assert_eq!(net.players[2].rounds, 2);
+    }
+
+    #[test]
+    fn a_frozen_tab_catches_up() {
+        let mut net = Net::new(3);
+        net.players[1].frozen = Some(net.now + secs(20.));
+        net.start(0, 7);
+        net.run(4.);
+        for _ in 0..10 {
+            net.pop(0);
+            net.pop(2);
+            net.run(0.3);
+        }
+        net.run(20.);
+        net.assert_same();
+        let passed = |player: usize| {
+            let round = net.players[player].room.round.as_ref().unwrap();
+            round.passed(net.now).as_secs_f32()
+        };
+        assert!((passed(0) - passed(1)).abs() < 0.2);
+
+        // also when it slept through the end and the beginning of the next one
+        net.players[1].frozen = Some(net.now + secs(200.));
+        net.run(190.);
+        net.start(2, 8);
+        net.run(20.);
+        net.assert_same();
+        assert_eq!(net.players[1].room.round.as_ref().unwrap().map, 8);
+    }
+
+    #[test]
+    fn two_rounds_become_one() {
+        let mut net = Net::new(0);
+        for player in 0..3 {
+            net.enter_alone();
+            net.start(player, player as u32);
+            net.run(1.);
+        }
+        net.run(3.);
+        for player in 0..3 {
+            net.pop(player);
+        }
+        net.connect(0, 1);
+        net.connect(1, 2);
+        net.run(1.);
+        net.assert_same();
+        // the oldest one
+        assert_eq!(net.players[2].room.round.as_ref().unwrap().map, 0);
+    }
+
+    #[test]
+    fn two_can_press_retry_at_once() {
+        let mut net = Net::new(3);
+        net.start(0, 7);
+        net.run(204.);
+        net.start(1, 1);
+        net.start(2, 2);
+        net.run(1.);
+        net.assert_same();
+    }
+
+    #[test]
+    fn players_who_only_share_a_teammate_play_together() {
+        let mut net = Net::new(0);
+        for _ in 0..3 {
+            net.enter_alone();
+        }
+        net.connect(0, 1);
+        net.connect(1, 2);
+        net.run(1.);
+        net.start(0, 7);
+        net.run(4.);
+        for player in [0, 2, 1, 2, 0] {
+            net.pop(player);
+        }
+        net.run(1.);
+        net.assert_same();
+        assert!(net.players[2].screen.as_ref().unwrap().score > 0);
+    }
+
+    #[test]
+    fn everyone_always_ends_up_with_the_same_board() {
+        for seed in 0..60 {
+            let mut net = Net::new(2);
+            net.random = StdRng::seed_from_u64(seed);
+            net.delay = secs(net.random.random_range(0.01..0.6));
+            net.start(0, seed as u32);
+            net.run(4.);
+            let mut cut = None;
+            for _ in 0..60 {
+                let count = net.players.len();
+                let player = net.random.random_range(0..count);
+                match net.random.random_range(0..20) {
+                    0 if count < 5 => {
+                        net.enter();
+                    }
+                    1 => {
+                        let until = net.now + secs(net.random.random_range(0.0..5.));
+                        net.players[player].frozen = Some(until);
+                    }
+                    2 if cut.is_none() => {
+                        let other = (player + 1) % count;
+                        net.disconnect(player, other);
+                        cut = Some((player, other));
+                    }
+                    3 | 4 => {
+                        if let Some((a, b)) = cut.take() {
+                            net.connect(a, b);
+                        }
+                    }
+                    _ if net.players[player].frozen.is_none() => {
+                        net.pop(player);
+                    }
+                    _ => {}
+                }
+                let pause = net.random.random_range(0.0..0.3);
+                net.run(pause);
+            }
+            if let Some((a, b)) = cut {
+                net.connect(a, b);
+            }
+            net.run(8.);
+            net.assert_same();
+        }
+    }
+
+    #[test]
+    fn nonsense_from_others_changes_nothing() {
+        let mut net = Net::new(2);
+        net.start(0, 7);
+        net.run(4.);
+        net.pop(0);
+        net.run(1.);
+
+        let mut random = StdRng::seed_from_u64(3);
+        let round = net.players[0].room.round.as_ref().unwrap();
+        let id = round.key.id;
+        let mut texts = vec![
+            String::new(),
+            "null".into(),
+            "{\"Pop\":{}}".into(),
+            format!(r#"{{"Pop":{{"round":{id},"turn":[1,1],"area":{{"upper":2147483647,"lower":-2147483648,"left":-2147483648,"right":2147483647}}}}}}"#),
+            format!(r#"{{"Pop":{{"round":{id},"turn":[4294967295,1],"area":{{"upper":3,"lower":9,"left":9,"right":3}}}}}}"#),
+            r#"{"Pointer":{"x":1e300,"y":0,"selection":null}}"#.into(),
+            r#"{"Pointer":{"x":0,"y":0,"selection":[0,0,1e30,0]}}"#.into(),
+            r#"{"Hello":{"number":-2147483648,"since":[0,0]}}"#.into(),
+            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":4000000000,"passed_ms":0,"pops":[]}}"#.into(),
+            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":1,"passed_ms":18446744073709551615,"pops":[]}}"#.into(),
+        ];
+        let real = serde_json::to_string(&round.to_say(net.now)).unwrap();
+        for _ in 0..300 {
+            let mut broken = real.clone().into_bytes();
+            broken.truncate(random.random_range(0..broken.len()));
+            texts.push(String::from_utf8(broken).unwrap());
+        }
+        for text in texts {
+            net.players[1].room.receive("0", &text, net.now);
+            net.players[1].look();
+        }
+        net.assert_same();
+        assert_eq!(net.players[1].rounds, 1);
+
+        // from someone who isn't here
+        net.players[1].room.receive("9", &real, net.now);
+
+        // these are fine one by one, but there are a lot of them
+        for turn in 0..2000 {
+            let say = Say::Pop {
+                round: id,
+                turn: (turn + 10, 1),
+                area: Area::between(IVec2::ZERO, IVec2::new(17, 10)),
+            };
+            let text = serde_json::to_string(&say).unwrap();
+            net.players[1].room.receive("0", &text, net.now);
+        }
+        let pops = &net.players[1].room.round.as_ref().unwrap().pops;
+        assert_eq!(pops.len(), MAX_POPS);
+    }
+}

@@ -5081,10 +5081,12 @@ dependencies = [
  "bevy",
  "ewebsock",
  "getrandom 0.4.4",
+ "js-sys",
  "rand 0.10.5",
  "serde",
  "serde_json",
  "swash",
+ "wasm-bindgen",
  "web-sys",
 ]
 

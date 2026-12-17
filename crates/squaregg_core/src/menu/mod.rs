@@ -21,7 +21,9 @@ mod in_round;
 #[cfg(target_arch = "wasm32")]
 mod links;
 pub(crate) mod maps;
+pub(crate) mod number;
 mod replays;
+mod rooms;
 pub(crate) mod settings;
 pub mod slide_in;
 
@@ -52,7 +54,9 @@ pub fn menu_plugin(app: &mut App) {
             how_to_play::how_to_play_plugin,
             in_round::in_round_plugin,
             maps::maps_plugin,
+            number::number_plugin,
             replays::replays_plugin,
+            rooms::rooms_plugin,
             slide_in::slide_in_plugin,
         ))
         .add_observer(menu_action);
@@ -72,6 +76,8 @@ pub enum MenuState {
     HowToPlay,
     Maps,
     Coop,
+    /// From the co-op lobby.
+    Rooms,
     Replays,
     Settings,
     About,
@@ -96,6 +102,7 @@ fn menu_setup(
     coop: Res<coop::Status>,
     mut open: ResMut<OpenRoute>,
     mut map: ResMut<maps::MapToShow>,
+    mut room: ResMut<coop::NextRoom>,
     mut menu_state: ResMut<NextState<MenuState>>,
 ) {
     let route = open.0.take();
@@ -116,7 +123,10 @@ fn menu_setup(
             map.0 = Some(number);
             MenuState::Maps
         }
-        Route::Coop => MenuState::Coop,
+        Route::Coop(number) => {
+            room.0 = number.map(coop::RoomChoice::Number);
+            MenuState::Coop
+        }
         Route::Replays | Route::Replay => MenuState::Replays,
         Route::Settings => MenuState::Settings,
         Route::About => MenuState::About,

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::squaregg::{Area, Position};
+use super::squaregg::{Area, Position, Squaregg};
 
 /// The player selected tiles that don't add up to the target.
 #[derive(Event)]
@@ -25,4 +25,45 @@ pub struct TilesPoppedEvent {
     /// It happened a while ago, so there is no sound and text for it.
     #[serde(default)]
     pub late: bool,
+}
+
+/// Teammates went for the same eggs, and the board turned out differently from what was shown.
+/// Triggering this sets it right.
+#[derive(Event, Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardCorrectedEvent {
+    pub popped: Vec<Position>,
+    /// With their numbers.
+    pub restored: Vec<(Position, i32)>,
+    pub area: Area,
+    pub combo: i32,
+    pub score: i32,
+}
+
+impl BoardCorrectedEvent {
+    /// What has to change to get from one to the other.
+    // only happens in rooms, and those are only in browsers
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn between(shown: &Squaregg, real: &Squaregg) -> Option<Self> {
+        let mut popped = Vec::new();
+        let mut restored = Vec::new();
+        for (row, numbers) in real.board.iter().enumerate() {
+            for (col, number) in numbers.iter().enumerate() {
+                let position = Position { row, col };
+                match (shown.board[row][col], number) {
+                    (Some(_), None) => popped.push(position),
+                    (None, Some(number)) => restored.push((position, *number)),
+                    _ => {}
+                }
+            }
+        }
+        let state = |game: &Squaregg| (game.score, game.combo, game.prev_area.clone());
+        let same = popped.is_empty() && restored.is_empty() && state(shown) == state(real);
+        (!same).then(|| Self {
+            popped,
+            restored,
+            area: real.prev_area.clone(),
+            combo: real.combo,
+            score: real.score,
+        })
+    }
 }

@@ -4,7 +4,7 @@ use input::CursorSprite;
 
 use crate::despawn_screen;
 use crate::game::coop::CoopPlayers;
-use crate::game::playing::TilesPoppedEvent;
+use crate::game::playing::{BoardCorrectedEvent, TilesPoppedEvent};
 use crate::game::pointers::player_color;
 use crate::game::replay::BoardReplaced;
 use crate::game::session::{Mode, Session};
@@ -24,6 +24,7 @@ pub fn board_plugin(app: &mut App) {
         .add_systems(OnExit(GameState::Playing), despawn_screen::<OnBoard>)
         .add_plugins((input::input_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
+        .add_observer(correct_board)
         .add_observer(show_popped_area)
         .add_observer(show_last_area);
 }
@@ -97,6 +98,20 @@ fn pop_tiles(
     }
 }
 
+/// A teammate was faster, so some eggs come back.
+fn correct_board(
+    corrected: On<BoardCorrectedEvent>,
+    mut internal_game_state: ResMut<InternalGameState>,
+    config: Res<GameConfig>,
+    mut prev_area: Query<(&mut Transform, &mut Visibility), With<PrevRectangle>>,
+) {
+    internal_game_state.0.correct(&corrected);
+
+    for (mut transform, mut visibility) in &mut prev_area {
+        place_last_area(&corrected.area, &config, &mut transform, &mut visibility);
+    }
+}
+
 fn show_popped_area(
     popped: On<TilesPoppedEvent>,
     config: Res<GameConfig>,
@@ -115,10 +130,19 @@ fn show_last_area(
 ) {
     let (mut transform, mut visibility) = prev_area.into_inner();
     let area = &internal_game_state.0.prev_area;
+    place_last_area(area, &config, &mut transform, &mut visibility);
+}
+
+fn place_last_area(
+    area: &Area,
+    config: &GameConfig,
+    transform: &mut Transform,
+    visibility: &mut Visibility,
+) {
     if *area == Area::default() {
         *visibility = Visibility::Hidden;
         return;
     }
-    *transform = cover(area_rect(area, &config), PREV_RECTANGLE_Z);
+    *transform = cover(area_rect(area, config), PREV_RECTANGLE_Z);
     *visibility = Visibility::Visible;
 }
