@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::game::{
+    game_ui::board::hint::areas_to_pop,
     playing::TilesPoppedEvent,
     squaregg::{Area, Squaregg},
 };
@@ -18,6 +19,7 @@ pub struct Plan {
     /// After the pops so far.
     game: Squaregg,
     pub pops: Vec<TilesPoppedEvent>,
+    /// It's still about the position that it began with.
     is_unmoved: bool,
 }
 
@@ -32,9 +34,14 @@ impl Plan {
         }
     }
 
-    /// The bot said everything at once, so it can be asked about the same position again.
-    pub fn is_unmoved(&self) -> bool {
-        self.is_unmoved
+    /// Asks again, for something better than the last time.
+    pub fn think_longer(&mut self, bot: &mut Bot, game: &Squaregg, think: Duration) {
+        if self.is_unmoved {
+            // it goes on from what it found so far
+            bot.suggest(think);
+        } else {
+            *self = Self::new(bot, game, think);
+        }
     }
 
     /// Once per frame. Says whether it's complete.
@@ -43,28 +50,36 @@ impl Plan {
             return false;
         };
         let line = answer.line.unwrap_or_default();
-        if let Some(pops) = follow(&self.game, &line).filter(|pops| !pops.is_empty()) {
-            self.pops.extend(pops);
+        let mut pops = follow(&self.game, &line).unwrap_or_default();
+        if pops.is_empty() {
+            let mut moves = answer.moves.iter();
+            pops.extend(moves.find_map(|area| self.game.try_pop(area)));
+            if pops.is_empty() && !answer.moves.is_empty() {
+                bot.give_up_impossible();
+                return false;
+            }
+        }
+
+        let mut game = copy(&self.game);
+        for popped in &pops {
+            play(&mut game, popped);
+        }
+        let is_over = game.timer.remaining() < PACE || areas_to_pop(&game.board).is_empty();
+        let count = pops.len();
+        self.pops.extend(pops);
+        if is_over || count == 0 {
             return true;
         }
 
-        let possible = |area| self.game.try_pop(area);
-        match answer.moves.iter().find_map(possible) {
-            Some(_) if self.game.timer.remaining() < PACE => true,
-            Some(popped) => {
-                play(&mut self.game, &popped);
-                self.pops.push(popped);
-                self.is_unmoved = false;
-                bot.popped(&self.game, true);
-                bot.suggest(THINK_AGAIN);
-                false
-            }
-            None if answer.moves.is_empty() => true,
-            None => {
-                bot.give_up_impossible();
-                false
-            }
+        // this wasn't everything yet
+        match count {
+            1 => bot.popped(&game, true),
+            _ => bot.start(&game, PACE),
         }
+        bot.suggest(THINK_AGAIN);
+        self.game = game;
+        self.is_unmoved = false;
+        false
     }
 }
 

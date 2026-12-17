@@ -15,7 +15,7 @@ use crate::menu::settings::GameConfig;
 use crate::sfx::Sfx;
 
 pub mod conversions;
-mod hint;
+pub mod hint;
 mod input;
 mod tiles;
 

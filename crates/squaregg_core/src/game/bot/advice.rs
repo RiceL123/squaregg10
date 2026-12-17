@@ -178,11 +178,11 @@ fn think(
         advice.best = Some(pops);
     }
     match THINK.get(advice.asked) {
-        Some(longer) if advice.plan.is_unmoved() => {
+        Some(longer) => {
             advice.asked += 1;
-            bot.suggest(*longer);
+            advice.plan.think_longer(&mut bot, &state.0, *longer);
         }
-        _ => advice.is_done = true,
+        None => advice.is_done = true,
     }
 }
 
