@@ -30,7 +30,7 @@ struct Project {
     page: &'static str,
 }
 
-const PROJECTS: [Project; 11] = [
+const PROJECTS: [Project; 12] = [
     Project {
         name: "Bevy",
         role: "the game engine",
@@ -66,6 +66,12 @@ const PROJECTS: [Project; 11] = [
         role: "the numbers on the eggs",
         licence: "MIT or Apache-2.0",
         page: "https://github.com/dfrg/swash",
+    },
+    Project {
+        name: "Trystero",
+        role: "connecting the players in co-op",
+        licence: "MIT",
+        page: "https://github.com/dmotz/trystero",
     },
     Project {
         name: "ewebsock",

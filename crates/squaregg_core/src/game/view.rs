@@ -21,8 +21,8 @@ use super::{
 
 pub fn view_plugin(app: &mut App) {
     app.init_resource::<View>()
-        .init_resource::<MousePress>()
-        .add_systems(PreUpdate, note_mouse_press)
+        .init_resource::<MouseButtonPlaces>()
+        .add_systems(PreUpdate, note_mouse_button)
         .add_systems(
             Update,
             (fit_view, place_hud.run_if(in_state(SystemState::Game))).chain(),
@@ -136,7 +136,7 @@ pub fn place_hud(view: Res<View>, mut hud: Query<(&HudPosition, &mut Transform)>
 pub struct Pressing<'w, 's> {
     mouse: Res<'w, ButtonInput<MouseButton>>,
     touches: Res<'w, Touches>,
-    mouse_press: Res<'w, MousePress>,
+    mouse_places: Res<'w, MouseButtonPlaces>,
     window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
     camera: Single<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera2d>>,
 }
@@ -165,16 +165,22 @@ impl Pressing<'_, '_> {
         self.touches.iter().nth(1).is_some() || self.touches.any_just_canceled()
     }
 
-    /// In the world. There is none while the mouse is outside of the window.
+    /// In the world. There is none while the mouse is outside of the window. In the frame in which the
+    /// button was released, it's where that was: the mouse can be somewhere else already.
     pub fn position(&self) -> Option<Vec2> {
-        self.in_world(self.finger().or(self.window.cursor_position())?)
+        let mouse = match self.mouse.just_released(MouseButton::Left) {
+            true => self.mouse_places.released,
+            false => None,
+        };
+        let mouse = mouse.or(self.window.cursor_position());
+        self.in_world(self.finger().or(mouse)?)
     }
 
     /// Where it was when it was pressed. It can be somewhere else before the next frame already.
     pub fn pressed_at(&self) -> Option<Vec2> {
         let fingers = self.touches.iter().chain(self.touches.iter_just_released());
         let finger = fingers.map(|finger| finger.start_position()).next();
-        let mouse = self.mouse_press.0.or(self.window.cursor_position());
+        let mouse = self.mouse_places.pressed.or(self.window.cursor_position());
         self.in_world(finger.or(mouse)?)
     }
 
@@ -184,23 +190,27 @@ impl Pressing<'_, '_> {
     }
 }
 
-/// Where the mouse was in the window when its button was pressed.
+/// Where the mouse was in the window when its button was last pressed and released.
 #[derive(Resource, Default)]
-pub struct MousePress(Option<Vec2>);
+pub struct MouseButtonPlaces {
+    pressed: Option<Vec2>,
+    released: Option<Vec2>,
+}
 
-fn note_mouse_press(
+fn note_mouse_button(
     mut events: MessageReader<WindowEvent>,
     mut position: Local<Option<Vec2>>,
-    mut press: ResMut<MousePress>,
+    mut places: ResMut<MouseButtonPlaces>,
 ) {
     // in the order in which they happened
     for event in events.read() {
         match event {
             WindowEvent::CursorMoved(moved) => *position = Some(moved.position),
-            WindowEvent::MouseButtonInput(input)
-                if input.button == MouseButton::Left && input.state.is_pressed() =>
-            {
-                press.0 = *position;
+            WindowEvent::MouseButtonInput(input) if input.button == MouseButton::Left => {
+                match input.state.is_pressed() {
+                    true => places.pressed = *position,
+                    false => places.released = *position,
+                }
             }
             _ => {}
         }
