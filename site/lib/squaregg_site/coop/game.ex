@@ -2,7 +2,7 @@ defmodule SquareggSite.Coop.Game do
   @moduledoc """
   The board and score of a co-op round.
 
-  These are the same rules as in `crates/squaregg_core/src/game/squaregg.rs`, so change both together.
+  These are the same rules as in `crates/squaregg_rules/src/lib.rs`, so change both together.
   That includes the boards: the number of a map gives the same board in both.
   Row 0 is the bottom row.
   """
