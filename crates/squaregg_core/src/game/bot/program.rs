@@ -11,16 +11,15 @@ use bevy::prelude::*;
 
 use super::{Bot, Heard, Link, ToBot, NOT_LOADED};
 
-pub fn link_plugin(_: &mut App) {}
-
-const NAME: &str = "squaregg-bot";
-
 pub fn open_link(mut bot: NonSendMut<Bot>) {
-    if !bot.awake || bot.link.is_some() {
+    let Some(who) = bot.who.filter(|_| bot.link.is_none()) else {
         return;
-    }
-    let program = std::env::current_exe().map(|game| game.with_file_name(NAME));
-    match program.and_then(|program| ProgramLink::open(&mut Command::new(program))) {
+    };
+    let [name, arguments @ ..] = who.program.as_slice() else {
+        return bot.give_up(NOT_LOADED);
+    };
+    let program = std::env::current_exe().map(|game| game.with_file_name(name));
+    match program.and_then(|program| ProgramLink::open(Command::new(program).args(arguments))) {
         Ok(link) => bot.link = Some(Box::new(link)),
         Err(_) => bot.give_up(NOT_LOADED),
     }

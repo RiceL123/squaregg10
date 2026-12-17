@@ -1,77 +1,21 @@
-//! In the browser a bot is a Web Worker. Which ones there are is in `bots/bots.json`, next to the
-//! page.
+//! In the browser a bot is a Web Worker.
 
-use std::{cell::RefCell, collections::VecDeque, io, rc::Rc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-use bevy::{
-    asset::{io::Reader, AssetLoader, LoadContext},
-    prelude::*,
-};
-use serde::Deserialize;
+use bevy::prelude::*;
 use wasm_bindgen::prelude::*;
 use web_sys::{MessageEvent, Worker, WorkerOptions, WorkerType};
 
 use super::{Bot, Heard, Link, ToBot, NOT_LOADED};
 
-pub fn link_plugin(app: &mut App) {
-    app.init_asset::<BotList>()
-        .init_asset_loader::<BotListLoader>();
-}
-
-#[derive(Asset, TypePath, Deserialize)]
-pub struct BotList(Vec<ListedBot>);
-
-#[derive(Deserialize)]
-struct ListedBot {
-    /// Where its script is, from the list.
-    worker: String,
-}
-
-#[derive(Default, TypePath)]
-struct BotListLoader;
-
-impl AssetLoader for BotListLoader {
-    type Asset = BotList;
-    type Settings = ();
-    type Error = io::Error;
-
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _settings: &(),
-        _load_context: &mut LoadContext<'_>,
-    ) -> io::Result<BotList> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        Ok(serde_json::from_slice(&bytes)?)
-    }
-
-    fn extensions(&self) -> &[&str] {
-        &["json"]
-    }
-}
-
-/// Starts the first bot in the list once someone needs it.
-pub fn open_link(
-    mut bot: NonSendMut<Bot>,
-    asset_server: Res<AssetServer>,
-    lists: Res<Assets<BotList>>,
-    mut list: Local<Option<Handle<BotList>>>,
-) {
-    if !bot.awake || bot.link.is_some() {
+/// Starts the bot that someone needs.
+pub fn open_link(mut bot: NonSendMut<Bot>) {
+    let Some(who) = bot.who.filter(|_| bot.link.is_none()) else {
         return;
-    }
-    let handle = list.get_or_insert_with(|| asset_server.load("bots://bots.json"));
-    if let Some(BotList(bots)) = lists.get(&*handle) {
-        let worker = bots.first().map(|first| WorkerLink::open(&first.worker));
-        match worker {
-            Some(Ok(link)) => bot.link = Some(Box::new(link)),
-            _ => bot.give_up(NOT_LOADED),
-        }
-    } else if asset_server.load_state(&*handle).is_failed() {
-        // the next try asks for it again
-        *list = None;
-        bot.give_up(NOT_LOADED);
+    };
+    match WorkerLink::open(&who.worker) {
+        Ok(link) => bot.link = Some(Box::new(link)),
+        Err(_) => bot.give_up(NOT_LOADED),
     }
 }
 

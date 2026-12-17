@@ -7,7 +7,7 @@ use crate::game::{
     squaregg::{areas_to_pop, Area, Squaregg},
 };
 
-use super::Bot;
+use super::{list::ListedBot, Bot};
 
 /// It doesn't pop more often than this, as nobody could follow that.
 pub const PACE: Duration = Duration::from_secs(1);
@@ -15,6 +15,7 @@ pub const PACE: Duration = Duration::from_secs(1);
 const THINK_AGAIN: Duration = Duration::from_millis(150);
 
 pub struct Plan {
+    who: &'static ListedBot,
     /// After the pops so far.
     game: Squaregg,
     pub pops: Vec<TilesPoppedEvent>,
@@ -23,10 +24,11 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn new(bot: &mut Bot, game: &Squaregg, think: Duration) -> Self {
-        bot.start(game, PACE);
+    pub fn new(bot: &mut Bot, who: &'static ListedBot, game: &Squaregg, think: Duration) -> Self {
+        bot.start(who, game, PACE);
         bot.suggest(think);
         Self {
+            who,
             game: game.clone(),
             pops: Vec::new(),
             is_unmoved: true,
@@ -39,7 +41,7 @@ impl Plan {
             // it goes on from what it found so far
             bot.suggest(think);
         } else {
-            *self = Self::new(bot, game, think);
+            *self = Self::new(bot, self.who, game, think);
         }
     }
 
@@ -73,7 +75,7 @@ impl Plan {
         // this wasn't everything yet
         match count {
             1 => bot.popped(&game, true),
-            _ => bot.start(&game, PACE),
+            _ => bot.start(self.who, &game, PACE),
         }
         bot.suggest(THINK_AGAIN);
         self.game = game;

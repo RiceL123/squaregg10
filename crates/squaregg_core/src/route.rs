@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use crate::{
     game::{
+        bot::list::{find_bot, strongest, ListedBot},
         coop::CurrentRoom,
         go_home,
         puzzle::{is_out, today},
@@ -13,7 +14,7 @@ use crate::{
         session::{map_name, Mode, Session},
         squaregg::{PuzzleId, MAPS},
     },
-    menu::{number::Number, watch_bot::BotMap, MenuState},
+    menu::{number::Number, watch_bot::BotRound, MenuState},
     skin_choice::{find_skin, OWN},
     SystemState,
 };
@@ -32,8 +33,10 @@ pub enum Route {
     /// With the number that is filled in.
     Maps(Option<u32>),
     Play(u32),
-    /// A bot plays this map.
-    Bot(u32),
+    /// To choose a bot that plays this map.
+    Bots(u32),
+    /// This one plays it.
+    Bot(u32, &'static ListedBot),
     Puzzles,
     Puzzle(PuzzleId),
     /// With the number of the room.
@@ -58,7 +61,10 @@ impl Route {
             Route::Maps(None) => "#/maps".to_string(),
             Route::Maps(Some(map)) => format!("#/maps/{}", map_name(map)),
             Route::Play(map) => format!("#/play/{}", map_name(map)),
-            Route::Bot(map) => format!("#/maps/{}/bot", map_name(map)),
+            Route::Bots(map) => format!("#/maps/{}/bots", map_name(map)),
+            // from before there were others
+            Route::Bot(map, bot) if bot == strongest() => format!("#/maps/{}/bot", map_name(map)),
+            Route::Bot(map, bot) => format!("#/maps/{}/bot/{}", map_name(map), bot.id),
             Route::Puzzles => "#/puzzles".to_string(),
             Route::Puzzle(id) => format!("#/puzzles/{}", id.path()),
             Route::Coop(None) => "#/co-op".to_string(),
@@ -83,7 +89,12 @@ impl Route {
         match parts.next().unwrap_or_default() {
             "how-to-play" => Route::HowToPlay,
             "maps" => match (parts.next().and_then(map), parts.next()) {
-                (Some(map), Some("bot")) => Route::Bot(map),
+                (Some(map), Some("bots")) => Route::Bots(map),
+                (Some(map), Some("bot")) => match parts.next().map(find_bot) {
+                    None => Route::Bot(map, strongest()),
+                    Some(Some(bot)) => Route::Bot(map, bot),
+                    Some(None) => Route::Bots(map),
+                },
                 (map, _) => Route::Maps(map),
             },
             "play" => parts
@@ -138,7 +149,7 @@ fn show_route(
     next_menu_state: Res<NextState<MenuState>>,
     session: Res<Session>,
     playback: Res<Playback>,
-    bot_map: Option<Res<BotMap>>,
+    bot_round: Option<Res<BotRound>>,
     number: Query<&Number>,
     room: Res<CurrentRoom>,
     mut shown: ResMut<Shown>,
@@ -154,15 +165,21 @@ fn show_route(
             Mode::Solo => Route::Play(session.round.map),
             Mode::Puzzle(id) => Route::Puzzle(id),
             Mode::Coop => Route::Coop(room.number()),
-            Mode::Replay if playback.is_all_bots() => Route::Bot(session.round.map),
-            Mode::Replay => Route::Replay,
+            Mode::Replay => match playback.only_bot() {
+                Some(bot) => Route::Bot(session.round.map, bot),
+                None => Route::Replay,
+            },
         },
         SystemState::Menu => match menu_state.get() {
             MenuState::Main => Route::Menu,
             MenuState::HowToPlay => Route::HowToPlay,
             MenuState::Maps => Route::Maps(number.iter().find_map(Number::get)),
-            MenuState::WatchBot => match bot_map {
-                Some(map) => Route::Bot(map.0),
+            MenuState::Bots => match bot_round {
+                Some(round) => Route::Bots(round.map),
+                None => return,
+            },
+            MenuState::WatchBot => match bot_round {
+                Some(round) => Route::Bot(round.map, round.bot),
                 None => return,
             },
             MenuState::Puzzles => Route::Puzzles,
@@ -291,7 +308,9 @@ mod tests {
             Route::Maps(None),
             Route::Maps(Some(42)),
             Route::Play(123_456),
-            Route::Bot(123_456),
+            Route::Bots(123_456),
+            Route::Bot(123_456, strongest()),
+            Route::Bot(123_456, find_bot("combo-bot").unwrap()),
             Route::Puzzles,
             Route::Puzzle(PuzzleId::picked(Kind::Sparse, 3).unwrap()),
             Route::Puzzle(PuzzleId::Daily(20_804)),
@@ -316,6 +335,18 @@ mod tests {
     fn the_daily_puzzle_has_an_address_that_stays() {
         let today = Route::Puzzle(PuzzleId::Daily(today()));
         assert_eq!(Route::parse("", "#/puzzles/daily"), today);
+    }
+
+    #[test]
+    fn a_link_to_a_bot_names_it_unless_it_is_the_strongest() {
+        let route = |hash| Route::parse("", hash);
+        let area_bot = find_bot("area-bot").unwrap();
+        let named = Route::Bot(42, area_bot);
+        assert_eq!(named.path(), "#/maps/000042/bot/area-bot");
+        assert_eq!(Route::Bot(42, strongest()).path(), "#/maps/000042/bot");
+        assert_eq!(route("#/maps/42/bot/squaregg-bot"), route("#/maps/42/bot"));
+        // the others are there to choose from
+        assert_eq!(route("#/maps/42/bot/scrambled-bot"), Route::Bots(42));
     }
 
     #[test]

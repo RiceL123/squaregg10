@@ -13,6 +13,10 @@ Every message is a JSON object with a `type`.
 * **On the desktop** a bot is a program. The game writes to its standard input and reads from its standard output, one
   message per line. Standard error is free for anything else.
 
+Which bots there are is in [`web/bots/bots.json`](../web/bots/bots.json), and the player chooses one of them. One program
+can be several bots: the list can give a script a query, such as `worker.js?style=area`, and a program arguments. The
+script finds the query in `self.location.search`.
+
 Both sides ignore messages with a `type` they don't know, and fields they don't know. That way the protocol can grow.
 
 ## A round
@@ -123,7 +127,7 @@ The bot can play with these rules.
 |---|---|
 | `position` | The position that this is for |
 | `moves` | Areas, with the best one first. Empty if nothing can be popped |
-| `line` | Optional: the areas that the bot expects to pop from here to the end, starting with the first of `moves` |
+| `line` | Optional: the areas that the bot expects to pop from here to the end, starting with the first of `moves`. If it stops before the end, the game asks again from there when it needs more |
 | `expected` | Optional: what that brings from here on, as `{ "eggs": 12, "area": 40, "combos": 65 }` |
 
 The game plays the first of the moves that is possible. It checks every move with its own rules, so the worst that a
@@ -162,8 +166,25 @@ A pop gives the sum of:
 3. Add it to [`web/bots/bots.json`](../web/bots/bots.json), where `worker` is the path of its script from there:
 
    ```json
-   { "id": "your-bot", "name": "Your Bot", "author": "You", "worker": "your-bot/worker.js" }
+   {
+     "id": "your-bot",
+     "name": "Your Bot",
+     "author": "You",
+     "about": "Pops the first eggs it finds.",
+     "worker": "your-bot/worker.js"
+   }
    ```
+
+   | Field | |
+   |---|---|
+   | `id` | For links, such as `#/maps/123456/bot/your-bot`. Small letters, digits and `-`, and it has to stay the same |
+   | `name`, `author` | For people |
+   | `about` | Optional: what it does, in up to 45 characters. Players see it when they choose a bot |
+   | `worker` | The path of the script, and a query if it needs one |
+   | `program` | Optional: for the desktop, the name of a program next to the game's own and then its arguments, such as `["squaregg-bot", "area"]`. Without it the bot is only there in browsers |
+
+   The first one in the list has to be the strongest, as replays ask that one for the best play. The list is built into the
+   game, so build that again after a change.
 4. Open a pull request. Say how many points it gets on some maps and how long it thinks for that.
 
 A bot gets the time of one processor core, and on a phone that is a slow one. The game ends a bot that takes too long to

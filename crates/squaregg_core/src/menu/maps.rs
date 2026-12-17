@@ -4,14 +4,14 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
-    game::session::Session,
+    game::{bot::list::strongest, session::Session},
     layout::Touchscreen,
     SystemState,
 };
 
 use super::{
     number::{spawn_number_screen, Number},
-    watch_bot::BotMap,
+    watch_bot::BotRound,
     MenuButtonAction, MenuState,
 };
 
@@ -50,7 +50,7 @@ fn maps_setup(
             let play = (MapButton::Play, AutoFocus);
             spawn_button(list, play, COMPACT_BUTTON_SIZE, "Play this map");
             let watch = MapButton::WatchBot;
-            spawn_button(list, watch, COMPACT_BUTTON_SIZE, "Watch the bot");
+            spawn_button(list, watch, COMPACT_BUTTON_SIZE, "Watch a bot");
             let back = MenuButtonAction::MainMenu;
             spawn_button(list, back, COMPACT_BUTTON_SIZE, "Back To Menu");
         });
@@ -87,8 +87,9 @@ fn play_map(
             system_state.set(SystemState::Game);
         }
         MapButton::WatchBot => {
-            commands.insert_resource(BotMap(map));
-            menu_state.set(MenuState::WatchBot);
+            let bot = strongest();
+            commands.insert_resource(BotRound { map, bot });
+            menu_state.set(MenuState::Bots);
         }
     }
 }

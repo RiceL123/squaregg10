@@ -8,7 +8,7 @@ use rand::RngExt;
 
 use crate::{
     game::{
-        bot::{hand, Bot},
+        bot::{hand, list::ListedBot, Bot},
         new_round,
         playing::{BoardCorrectedEvent, TilesPoppedEvent},
         pointers::Pointer,
@@ -48,14 +48,32 @@ pub fn teammate_plugin(app: &mut App) {
 }
 
 /// How often it pops something.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub enum Speed {
+    #[default]
     Slow,
     Normal,
     Fast,
 }
 
 impl Speed {
+    pub fn name(self) -> &'static str {
+        match self {
+            Speed::Slow => "slow",
+            Speed::Normal => "normal",
+            Speed::Fast => "fast",
+        }
+    }
+
+    /// After the fastest comes the slowest again.
+    pub fn next(self) -> Self {
+        match self {
+            Speed::Slow => Speed::Normal,
+            Speed::Normal => Speed::Fast,
+            Speed::Fast => Speed::Slow,
+        }
+    }
+
     fn pause(self) -> Duration {
         Duration::from_millis(match self {
             Speed::Slow => 5000,
@@ -71,8 +89,9 @@ const SHORTEST_THINK: Duration = Duration::from_millis(100);
 
 #[derive(Resource, Default)]
 pub struct Teammate {
-    /// Only if there is a bot.
-    pub speed: Option<Speed>,
+    /// `None` if nobody brought one.
+    pub bot: Option<&'static ListedBot>,
+    pub speed: Speed,
     /// Why it's gone, for the player.
     pub trouble: Option<String>,
     turn: Turn,
@@ -106,13 +125,14 @@ impl Turn {
 }
 
 fn is_here(teammate: Res<Teammate>) -> bool {
-    teammate.speed.is_some()
+    teammate.bot.is_some()
 }
 
 /// It can already think during the countdown.
 fn start(mut teammate: ResMut<Teammate>, mut bot: NonSendMut<Bot>, state: Res<InternalGameState>) {
-    if let Some(speed) = teammate.speed {
-        bot.start(&state.0, speed.pause());
+    let speed = teammate.speed;
+    if let Some(who) = teammate.bot {
+        bot.start(who, &state.0, speed.pause());
         teammate.turn = Turn::default();
         teammate.turn.rest(speed);
     }
@@ -139,16 +159,17 @@ fn play(
     config: Res<GameConfig>,
     time: Res<Time<Real>>,
 ) {
-    let (Some(speed), Some(transport)) = (teammate.speed, &mut connection.0) else {
+    let (Some(who), Some(transport)) = (teammate.bot, &mut connection.0) else {
         return;
     };
+    let speed = teammate.speed;
     let game = &state.0;
     let turn = &mut teammate.turn;
     turn.left = turn.left.saturating_sub(time.delta());
 
     let pops = std::mem::take(&mut turn.pops);
     if std::mem::take(&mut turn.corrected) || pops.len() > 1 {
-        bot.start(game, speed.pause());
+        bot.start(who, game, speed.pause());
         (turn.next, turn.asked) = (None, false);
     } else if let [own] = pops[..] {
         bot.popped(game, own);
@@ -205,8 +226,8 @@ fn leave_when_broken(
     bot: NonSend<Bot>,
     mut connection: NonSendMut<Connection>,
 ) {
-    if let Some(trouble) = bot.trouble() {
-        teammate.speed = None;
+    if let Some(trouble) = teammate.bot.and_then(|who| bot.trouble(who)) {
+        teammate.bot = None;
         teammate.trouble = Some(trouble.to_string());
         if let Some(transport) = &mut connection.0 {
             transport.bring_bot(false);

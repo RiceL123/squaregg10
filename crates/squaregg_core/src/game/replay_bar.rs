@@ -176,7 +176,7 @@ fn show(
         Some(advice) if advice.has_moves() => vec![ReplayKey::WatchBot, ReplayKey::Resume],
         Some(_) => vec![ReplayKey::Resume],
         None if playback.can_go_back() => vec![ReplayKey::Speed, ReplayKey::GoBack],
-        None if playback.is_bots() => vec![ReplayKey::Speed],
+        None if playback.bot().is_some() => vec![ReplayKey::Speed],
         None => vec![ReplayKey::Speed, ReplayKey::AskBot],
     };
     let labels = wanted.iter().map(|key| match touchscreen.0 {

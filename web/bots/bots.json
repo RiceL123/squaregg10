@@ -1,3 +1,26 @@
 [
-  { "id": "squaregg-bot", "name": "Squaregg Bot", "author": "Squaregg", "worker": "squaregg-bot/worker.js" }
+  {
+    "id": "squaregg-bot",
+    "name": "Squaregg Bot",
+    "author": "Squaregg",
+    "about": "Plans the whole round ahead. The strongest.",
+    "worker": "squaregg-bot/worker.js",
+    "program": ["squaregg-bot"]
+  },
+  {
+    "id": "area-bot",
+    "name": "Area Bot",
+    "author": "Squaregg",
+    "about": "Always pops the biggest area there is.",
+    "worker": "squaregg-bot/worker.js?style=area",
+    "program": ["squaregg-bot", "area"]
+  },
+  {
+    "id": "combo-bot",
+    "name": "Combo Bot",
+    "author": "Squaregg",
+    "about": "Goes for the longest combo it can find now.",
+    "worker": "squaregg-bot/worker.js?style=combo",
+    "program": ["squaregg-bot", "combo"]
+  }
 ]

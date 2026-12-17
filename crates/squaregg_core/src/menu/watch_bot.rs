@@ -8,7 +8,7 @@ use crate::{
     background::PANEL_COLOR,
     button::{spawn_button, COMPACT_BUTTON_SIZE},
     game::{
-        bot::{plan::Plan, Bot},
+        bot::{list::ListedBot, plan::Plan, Bot},
         replay::{Playback, Recording},
         session::{map_name, Round, Session},
         squaregg::Squaregg,
@@ -30,9 +30,12 @@ pub fn watch_bot_plugin(app: &mut App) {
         .add_observer(try_again);
 }
 
-/// The map that it should play.
+/// Who should play which map.
 #[derive(Resource, Clone, Copy)]
-pub struct BotMap(pub u32);
+pub struct BotRound {
+    pub map: u32,
+    pub bot: &'static ListedBot,
+}
 
 #[derive(Resource)]
 struct Thinking {
@@ -57,16 +60,14 @@ struct TryAgainButton;
 
 fn setup(
     mut commands: Commands,
-    map: Res<BotMap>,
-    mut map_to_show: ResMut<MapToShow>,
+    round: Res<BotRound>,
     mut bot: NonSendMut<Bot>,
     time: Res<Time<Real>>,
 ) {
-    // for the way back
-    map_to_show.0 = Some(map.0);
-    let game = Squaregg::from_round(&Round::new(map.0));
+    let BotRound { map, bot: who } = *round;
+    let game = Squaregg::from_round(&Round::new(map));
     commands.insert_resource(Thinking {
-        plan: Plan::new(&mut bot, &game, THINK),
+        plan: Plan::new(&mut bot, who, &game, THINK),
         since: time.elapsed(),
     });
 
@@ -97,10 +98,11 @@ fn setup(
                     },
                 ))
                 .with_children(|panel| {
-                    panel.spawn(Text::new(format!("Map {}", map_name(map.0))));
+                    panel.spawn(Text::new(format!("Map {}", map_name(map))));
                     panel.spawn((
                         ProgressText,
-                        Text::new("The bot is thinking..."),
+                        // show_progress fills in the text
+                        Text::default(),
                         TextLayout::justify(Justify::Center),
                     ));
                     panel
@@ -124,7 +126,7 @@ fn setup(
                     },
                 ))
                 .with_children(|buttons| {
-                    let back = (MenuButtonAction::Maps, AutoFocus);
+                    let back = (MenuButtonAction::Bots, AutoFocus);
                     spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back");
                 });
         });
@@ -134,7 +136,7 @@ fn think(
     mut thinking: ResMut<Thinking>,
     mut bot: NonSendMut<Bot>,
     config: Res<GameConfig>,
-    map: Res<BotMap>,
+    round: Res<BotRound>,
     mut map_to_show: ResMut<MapToShow>,
     mut playback: ResMut<Playback>,
     mut session: ResMut<Session>,
@@ -142,8 +144,8 @@ fn think(
     mut system_state: ResMut<NextState<SystemState>>,
 ) {
     if thinking.plan.go_on(&mut bot) {
-        let pops = std::mem::take(&mut thinking.plan.pops);
-        playback.watch(Recording::by_bot(map.0, pops, &config), &mut session);
+        let (BotRound { map, bot }, pops) = (*round, thinking.plan.pops.clone());
+        playback.watch(Recording::by_bot(bot, map, pops, &config), &mut session);
         map_to_show.0 = None;
         menu_state.set(MenuState::Disabled);
         system_state.set(SystemState::Game);
@@ -153,13 +155,14 @@ fn think(
 fn show_progress(
     mut commands: Commands,
     thinking: Res<Thinking>,
+    round: Res<BotRound>,
     bot: NonSend<Bot>,
     time: Res<Time<Real>>,
     mut text: Single<&mut Text, With<ProgressText>>,
     mut bar: Single<&mut Node, With<ProgressBar>>,
     buttons: Single<Entity, With<Buttons>>,
 ) {
-    if let Some(trouble) = bot.trouble() {
+    if let Some(trouble) = bot.trouble(round.bot) {
         if text.set_if_neq(Text(trouble.to_string())) {
             bar.width = Val::ZERO;
             commands
@@ -168,12 +171,18 @@ fn show_progress(
                 .with_children(|buttons| {
                     let again = (TryAgainButton, AutoFocus);
                     spawn_button(buttons, again, COMPACT_BUTTON_SIZE, "Try again");
-                    let back = MenuButtonAction::Maps;
+                    let back = MenuButtonAction::Bots;
                     spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back");
                 });
         }
         return;
     }
+    // one that doesn't plan the whole round at once takes a bit longer than the bar
+    let name = &round.bot.name;
+    text.set_if_neq(Text(match thinking.plan.pops.last() {
+        None => format!("{name} is thinking..."),
+        Some(last) => format!("{name} has {} points so far...", last.score),
+    }));
     let passed = (time.elapsed() - thinking.since).as_secs_f32() / THINK.as_secs_f32();
     bar.width = Val::Percent(100. * passed.min(1.));
 }

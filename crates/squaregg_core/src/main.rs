@@ -1,8 +1,4 @@
-use bevy::{
-    asset::{io::AssetSourceBuilder, AssetMetaCheck},
-    prelude::*,
-    settings::SettingsPlugin,
-};
+use bevy::{asset::AssetMetaCheck, prelude::*, settings::SettingsPlugin};
 
 mod appearance;
 mod background;
@@ -32,8 +28,6 @@ pub enum SystemState {
 
 fn main() {
     App::new()
-        // next to the page, as they are no part of the game
-        .register_asset_source("bots", AssetSourceBuilder::platform_default("bots", None))
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {

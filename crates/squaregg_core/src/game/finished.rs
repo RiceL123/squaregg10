@@ -60,7 +60,7 @@ fn game_finished_setup(
 ) {
     let score = internal_game_state.0.score;
     let map = map_name(session.round.map);
-    let was_bot = session.mode == Mode::Replay && playback.is_all_bots();
+    let bot = playback.only_bot().filter(|_| session.mode == Mode::Replay);
     let (title, verdict) = match session.mode {
         Mode::Puzzle(id) => {
             let (name, puzzle) = (puzzle_name(id), id.puzzle());
@@ -72,9 +72,9 @@ fn game_finished_setup(
             )
         }
         _ => {
-            let verdict = match was_bot {
-                true => "That was the bot. Can you beat it?",
-                false => "good job?? or bad job nice",
+            let verdict = match bot {
+                Some(bot) => format!("That was {}. Can you beat it?", bot.name),
+                None => "good job?? or bad job nice".to_string(),
             };
             (format!("Score: {score}"), format!("{verdict}\nMap {map}"))
         }
@@ -97,7 +97,11 @@ fn game_finished_setup(
         _ => vec![
             (
                 ReultsButtonAction::Retry,
-                if was_bot { "Play this map" } else { "Retry" },
+                if bot.is_some() {
+                    "Play this map"
+                } else {
+                    "Retry"
+                },
             ),
             (ReultsButtonAction::NewMap, "New map"),
             (ReultsButtonAction::Replay, "Watch replay"),
@@ -270,10 +274,11 @@ fn results_action(
                 mode => {
                     let map = map_name(session.round.map);
                     let path = Route::Maps(Some(session.round.map)).path();
-                    let (who, whom) = match mode {
-                        Mode::Replay if playback.is_all_bots() => ("The bot", "it"),
-                        Mode::Replay if playback.is_bots() => ("The bot and I", "us"),
-                        _ => ("I", "me"),
+                    let bot = playback.bot().filter(|_| mode == Mode::Replay);
+                    let (who, whom) = match bot {
+                        Some(bot) if playback.only_bot().is_some() => (bot.name.clone(), "it"),
+                        Some(bot) => (format!("{} and I", bot.name), "us"),
+                        None => ("I".to_string(), "me"),
                     };
                     format!(
                         "{who} scored {score} on map {map} in Squaregg! Beat {whom}: \

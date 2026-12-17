@@ -32,9 +32,10 @@ until you do. In co-op everyone gets their own hints.
 
 ## Maps
 
-Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board for
-everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `#/maps/123456`.
-Share copies such a link, and Retry plays the same map again. Watch the bot shows what a bot makes of the map.
+Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board
+for everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in
+`#/maps/123456`. Share copies such a link, and Retry plays the same map again. Watch a bot has a bot play the map, and
+you choose [which one](#the-bots).
 
 ## Puzzles
 
@@ -92,11 +93,12 @@ At first all of it is there.
 
 ## Addresses
 
-In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/maps/123456/bot`, `#/play/123456`, `#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`,
-`#/puzzles/daily/2026-12-17`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings`,
-`#/settings/appearance` and `#/about`. Opening `#/play/123456` shows that map, ready to start, `#/maps/123456/bot` has
-the bot play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts that skin on.
+In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`,
+`#/maps/123456`, `#/maps/123456/bots`, `#/maps/123456/bot`, `#/maps/123456/bot/combo-bot`, `#/play/123456`,
+`#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`, `#/puzzles/daily/2026-12-17`, `#/co-op/123456`,
+`#/replays`, `#/skins`, `#/skins/own`, `#/settings`, `#/settings/appearance` and `#/about`. Opening `#/play/123456`
+shows that map, ready to start, `#/maps/123456/bot` has the strongest bot play it, the same with the id of another bot
+has that one play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts that skin on.
 
 ## Co-op and replays
 
@@ -114,19 +116,29 @@ The last five rounds are saved, and can be watched from Replays in the menu or r
 click or a tap pauses a replay, and Speed (the down key) makes it go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
 to the left (later) or right (earlier) with the keys for those.
 
-## The bot
+## The bots
 
-At any moment of a replay, Best play (the up key) asks the bot what it would do with this board. The replay waits, also
-while you look at other moments with the time bar. On the board are the bot's next moves: the first one is selected, and
-the others are numbered. Below it is how many points you made from there, and how many the bot would make. The select key
-watches the bot go on from there, and the cancel key goes back to the replay.
+| | |
+|---|---|
+| Squaregg Bot | Plans the whole round ahead. It's the strongest |
+| Area Bot | Always pops the biggest area there is, and doesn't look any further |
+| Combo Bot | Goes for the longest combo it can find from here. When that's over it looks for the next one |
 
-In co-op, Add bot in the lobby brings a bot along. Every press of the button makes it faster, and after the fastest
-it's gone again. It plays in the browser of the player who brought it, so it's gone when they leave. It also plays when nobody else is
-there, or without a connection. When somebody [hosts](../../README.md#co-op) the round there are no bots.
+Watch a bot under Maps has one of them play the map from start to end.
 
-The bot runs outside of the game: a Web Worker that `bots/bots.json` next to the page names, or on the desktop a program
-called `squaregg-bot` next to the game. [The protocol](../../docs/bot-protocol.md) explains how to write one.
+At any moment of a replay, Best play (the up key) asks the strongest bot what it would do with this board. The replay
+waits, also while you look at other moments with the time bar. On the board are the bot's next moves: the first one is
+selected, and the others are numbered. Below it is how many points you made from there, and how many the bot would
+make. The select key watches the bot go on from there, and the cancel key goes back to the replay.
+
+In co-op, Add bot in the lobby brings a bot along. Every press of the button brings the next one instead, and after
+the last one it's gone again. The button below it is for how fast it plays. It plays in the browser of the player who
+brought it, so it's gone when they leave. It also plays when nobody else is there, or without a connection. When
+somebody [hosts](../../README.md#co-op) the round there are no bots.
+
+Bots run outside of the game: as a Web Worker, or on the desktop as a program next to the game. Only one of them runs at
+a time. [`web/bots/bots.json`](../../web/bots/bots.json) says which ones there are, and is built into the game. Ours are
+all the same program, which is told how to play. [The protocol](../../docs/bot-protocol.md) explains how to write one.
 
 ## Scoring
 

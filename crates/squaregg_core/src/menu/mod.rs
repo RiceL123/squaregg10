@@ -11,6 +11,7 @@ use crate::{
     button::{button_list, button_size, spawn_button},
     eggs::EggImages,
     game::{
+        bot::list::strongest,
         coop, go_home,
         puzzle::StartOver,
         session::{random_map, Mode, Session},
@@ -26,6 +27,7 @@ use slide_in::SlideIn;
 
 mod about;
 mod appearance;
+mod bots;
 mod demo;
 mod how_to_play;
 mod in_round;
@@ -72,7 +74,7 @@ pub fn menu_plugin(app: &mut App) {
             skins::skins_plugin,
             own_skin::own_skin_plugin,
             slide_in::slide_in_plugin,
-            watch_bot::watch_bot_plugin,
+            (bots::bots_plugin, watch_bot::watch_bot_plugin),
         ))
         .add_observer(menu_action);
 
@@ -101,6 +103,8 @@ pub enum MenuState {
     HowToPlay,
     Maps,
     Puzzles,
+    /// From the maps, to choose one that plays.
+    Bots,
     /// Until it has thought about the map.
     WatchBot,
     Coop,
@@ -165,8 +169,13 @@ fn menu_setup(
             map.0 = Some(number);
             MenuState::Maps
         }
-        Route::Bot(number) => {
-            commands.insert_resource(watch_bot::BotMap(number));
+        Route::Bots(map) => {
+            let bot = strongest();
+            commands.insert_resource(watch_bot::BotRound { map, bot });
+            MenuState::Bots
+        }
+        Route::Bot(map, bot) => {
+            commands.insert_resource(watch_bot::BotRound { map, bot });
             MenuState::WatchBot
         }
         Route::Puzzles => MenuState::Puzzles,
@@ -199,6 +208,7 @@ pub enum MenuButtonAction {
     Play,
     HowToPlay,
     Maps,
+    Bots,
     /// Also leaves the round.
     Puzzles,
     Coop,
@@ -350,6 +360,7 @@ fn menu_action(
         MenuButtonAction::Home => commands.run_system_cached(go_home),
         MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),
         MenuButtonAction::Maps => menu_state.set(MenuState::Maps),
+        MenuButtonAction::Bots => menu_state.set(MenuState::Bots),
         MenuButtonAction::Puzzles => match system_state.get() {
             SystemState::Menu => menu_state.set(MenuState::Puzzles),
             SystemState::Game => {

@@ -14,7 +14,11 @@ use serde::{Deserialize, Serialize};
 use crate::{menu::settings::GameConfig, sfx::Sfx};
 
 use super::{
-    bot::{advice::Advice, hand},
+    bot::{
+        advice::Advice,
+        hand,
+        list::{strongest, ListedBot},
+    },
     game_ui::timer::run_timer,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
@@ -81,9 +85,9 @@ pub struct Recording {
     /// Who got which points. Older recordings don't have it.
     #[serde(default)]
     team: TeamStats,
-    /// From when on a bot plays. These rounds aren't saved.
+    /// The bot that plays, and from when on. These rounds aren't saved.
     #[serde(skip)]
-    bot_from: Option<u32>,
+    bot: Option<(&'static ListedBot, u32)>,
     /// What was recorded last of everyone who is here.
     #[serde(skip)]
     last: BTreeMap<i32, LastPointer>,
@@ -102,25 +106,36 @@ impl Recording {
             end_ms: full_round(),
             player,
             team: TeamStats::default(),
-            bot_from: None,
+            bot: None,
             last: BTreeMap::new(),
         }
     }
 
     /// A whole round of a bot.
-    pub fn by_bot(map: u32, pops: Vec<TilesPoppedEvent>, config: &GameConfig) -> Self {
+    pub fn by_bot(
+        bot: &'static ListedBot,
+        map: u32,
+        pops: Vec<TilesPoppedEvent>,
+        config: &GameConfig,
+    ) -> Self {
         let start = Round {
             starts_in_ms: 0,
             ..Round::new(map)
         };
         let mut recording = Self::new(start, BOT);
-        recording.go_on_with_bot(0, pops, config);
+        recording.go_on_with_bot(bot, 0, pops, config);
         recording
     }
 
     /// From this moment on it's the bot that pops, and as far apart as there is time for.
-    fn go_on_with_bot(&mut self, from: u32, pops: Vec<TilesPoppedEvent>, config: &GameConfig) {
-        self.bot_from = Some(from);
+    fn go_on_with_bot(
+        &mut self,
+        bot: &'static ListedBot,
+        from: u32,
+        pops: Vec<TilesPoppedEvent>,
+        config: &GameConfig,
+    ) {
+        self.bot = Some((bot, from));
         let left = DURATION.saturating_sub(Duration::from_millis(from as u64));
         let pause = (left / (pops.len() as u32 + 1)).min(LONGEST_PAUSE);
         let reach = hand::reach(pause).as_millis() as u32;
@@ -215,11 +230,9 @@ impl Playback {
 
     pub fn team(&self) -> TeamStats {
         let Recording {
-            team,
-            events,
-            bot_from,
-            ..
+            team, events, bot, ..
         } = &self.recording;
+        let bot_from = bot.map(|(_, from)| from);
         if bot_from.is_none() && !team.is_empty() {
             return team.clone();
         }
@@ -238,13 +251,15 @@ impl Playback {
         }
     }
 
-    pub fn is_bots(&self) -> bool {
-        self.recording.bot_from.is_some()
+    /// The one that plays, at least from some moment on.
+    pub fn bot(&self) -> Option<&'static ListedBot> {
+        self.recording.bot.map(|(bot, _)| bot)
     }
 
-    /// Nobody else popped anything in it.
-    pub fn is_all_bots(&self) -> bool {
-        self.recording.bot_from == Some(0)
+    /// The same, if nobody else popped anything.
+    pub fn only_bot(&self) -> Option<&'static ListedBot> {
+        let (bot, from) = self.recording.bot?;
+        (from == 0).then_some(bot)
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -260,7 +275,7 @@ impl Playback {
         self.recording.team.is_team()
     }
 
-    /// From now on the bot plays instead of everyone who did.
+    /// From now on the bot that was asked plays instead of everyone who did.
     fn let_bot_play(&mut self, now: Duration, pops: Vec<TilesPoppedEvent>, config: &GameConfig) {
         let mut with_bot = self.recording.clone();
         let at = now.as_millis() as u32;
@@ -275,7 +290,7 @@ impl Playback {
             .collect();
         let leave = players.into_iter().map(|player| (at, Event::Left(player)));
         with_bot.events.extend(leave);
-        with_bot.go_on_with_bot(at, pops, config);
+        with_bot.go_on_with_bot(strongest(), at, pops, config);
         let before = std::mem::replace(&mut self.recording, with_bot);
         self.before_bot = Some((before, now));
     }
@@ -697,7 +712,7 @@ mod tests {
         for count in [1, 5, 25] {
             let mut game = Squaregg::from_round(&Round::new(7));
             let pops = some_pops(&mut game, count);
-            let mut replay = playback(Recording::by_bot(7, pops, &config));
+            let mut replay = playback(Recording::by_bot(strongest(), 7, pops, &config));
             let times: Vec<_> = replay.recording.events.iter().map(|(at, _)| *at).collect();
             assert!(times.is_sorted());
             assert!(Duration::from_millis(*times.last().unwrap() as u64) < DURATION);
@@ -707,7 +722,8 @@ mod tests {
             assert_eq!(end.score, replay.score());
             assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
             assert_eq!(replay.team().total(), replay.score());
-            assert!(replay.is_all_bots() && !replay.can_go_back());
+            assert_eq!(replay.only_bot(), Some(strongest()));
+            assert!(!replay.can_go_back());
         }
     }
 
@@ -729,7 +745,7 @@ mod tests {
         let before = game.score;
         let pops = some_pops(&mut game, 6);
         replay.let_bot_play(moment, pops, &GameConfig::default());
-        assert!(replay.can_go_back() && replay.is_bots() && !replay.is_all_bots());
+        assert!(replay.can_go_back() && replay.bot().is_some() && replay.only_bot().is_none());
 
         assert_eq!(replay.go_to(moment).0.score, before);
         let (end, pointers) = replay.go_to(DURATION);

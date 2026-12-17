@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button_list, spawn_button, BUTTON_SIZE, COMPACT_BUTTON_SIZE},
+    button::{button_list, spawn_button, BUTTON_SIZE},
     layout::Touchscreen,
     menu::{MenuButtonAction, MenuState},
     route::Route,
@@ -23,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    bot::Bot,
+    bot::{list::bot_after, Bot},
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{player_name, OtherPointers, OwnPointer, Pointer, BOT},
     session::{Mode, Round, Session},
@@ -32,7 +32,7 @@ use super::{
     GameState,
 };
 
-use teammate::{Speed, Teammate};
+use teammate::Teammate;
 
 #[cfg(target_arch = "wasm32")]
 mod peers;
@@ -63,7 +63,7 @@ pub fn coop_plugin(app: &mut App) {
             Update,
             (
                 receive,
-                (show_lobby, show_bot_button).run_if(in_state(MenuState::Coop)),
+                (show_lobby, show_bot_buttons).run_if(in_state(MenuState::Coop)),
                 (send_pointer, show_team)
                     .run_if(in_state(GameState::Playing))
                     .run_if(is_coop),
@@ -284,7 +284,7 @@ fn connect(
     room.trouble = None;
     *status = match open_transport(room.wanted) {
         Ok(mut transport) => {
-            transport.bring_bot(teammate.speed.is_some());
+            transport.bring_bot(teammate.bot.is_some());
             connection.0 = Some(transport);
             Status::Connecting
         }
@@ -470,8 +470,15 @@ struct CopyLinkButton;
 #[derive(Component)]
 struct OtherRoomButton;
 
-#[derive(Component)]
-struct BotButton;
+/// Both of them change it with every press.
+#[derive(Component, Clone, Copy)]
+enum BotButton {
+    Who,
+    Speed,
+}
+
+/// Lower than elsewhere, so that all of them still fit below each other in a window with 600 pixels.
+const LOBBY_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
 
 fn lobby_setup(mut commands: Commands) {
     commands
@@ -506,39 +513,38 @@ fn lobby_setup(mut commands: Commands) {
                 spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
                 return;
             }
-            parent.spawn(button_list(5, 16.)).with_children(|buttons| {
-                let start = (LobbyButton, AutoFocus);
-                spawn_button(buttons, start, COMPACT_BUTTON_SIZE, "");
-                spawn_button(buttons, BotButton, COMPACT_BUTTON_SIZE, "");
-                spawn_button(buttons, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
-                let other = OtherRoomButton;
-                spawn_button(buttons, other, COMPACT_BUTTON_SIZE, "Another room");
-                let back = MenuButtonAction::MainMenu;
-                spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back To Menu");
+            parent.spawn(button_list(6, 8.)).with_children(|buttons| {
+                let size = LOBBY_BUTTON_SIZE;
+                spawn_button(buttons, (LobbyButton, AutoFocus), size, "");
+                spawn_button(buttons, BotButton::Who, size, "");
+                spawn_button(buttons, BotButton::Speed, size, "");
+                spawn_button(buttons, CopyLinkButton, size, "Copy link");
+                spawn_button(buttons, OtherRoomButton, size, "Another room");
+                spawn_button(buttons, MenuButtonAction::MainMenu, size, "Back To Menu");
             });
         });
 }
 
-/// Adds a bot, makes it faster, and sends it away again.
+/// Goes through the bots and then sends the last one away again, or through their speeds.
 fn bot_action(
     activate: On<Activate>,
-    button: Query<(), With<BotButton>>,
+    buttons: Query<&BotButton>,
     mut teammate: ResMut<Teammate>,
     mut bot: NonSendMut<Bot>,
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut room: ResMut<CurrentRoom>,
 ) {
-    if !button.contains(activate.entity) {
-        return;
+    match buttons.get(activate.entity) {
+        Err(_) => return,
+        Ok(BotButton::Speed) => {
+            teammate.speed = teammate.speed.next();
+            return;
+        }
+        Ok(BotButton::Who) => {}
     }
     teammate.trouble = None;
-    teammate.speed = match teammate.speed {
-        None => Some(Speed::Slow),
-        Some(Speed::Slow) => Some(Speed::Normal),
-        Some(Speed::Normal) => Some(Speed::Fast),
-        Some(Speed::Fast) => None,
-    };
+    teammate.bot = bot_after(teammate.bot);
     if let Status::Failed(trouble) = &*status {
         // nobody else is needed for this
         room.trouble = Some(trouble.clone());
@@ -546,10 +552,10 @@ fn bot_action(
         *status = Status::Connecting;
     }
     if let Some(transport) = &mut connection.0 {
-        transport.bring_bot(teammate.speed.is_some());
+        transport.bring_bot(teammate.bot.is_some());
     }
-    match teammate.speed {
-        Some(_) => bot.wake(),
+    match teammate.bot {
+        Some(who) => bot.wake(who),
         None => bot.stop(),
     }
 }
@@ -586,20 +592,20 @@ fn show_lobby(
     }
 }
 
-fn show_bot_button(
+fn show_bot_buttons(
     teammate: Res<Teammate>,
-    button: Single<&Children, With<BotButton>>,
+    buttons: Query<(&BotButton, &Children)>,
     mut labels: Query<&mut Text>,
 ) {
-    let label = match teammate.speed {
-        None => "Add bot",
-        Some(Speed::Slow) => "Bot: slow",
-        Some(Speed::Normal) => "Bot: normal",
-        Some(Speed::Fast) => "Bot: fast",
-    };
-    let mut labels = labels.iter_many_mut(*button);
-    if let Some(Ok(mut text)) = labels.fetch_next() {
-        text.set_if_neq(Text(label.to_string()));
+    for (button, children) in &buttons {
+        let label = match button {
+            BotButton::Who => teammate.bot.map_or("Add bot", |bot| &bot.name).to_string(),
+            BotButton::Speed => format!("Bot speed: {}", teammate.speed.name()),
+        };
+        let mut labels = labels.iter_many_mut(children);
+        if let Some(Ok(mut text)) = labels.fetch_next() {
+            text.set_if_neq(Text(label));
+        }
     }
 }
 

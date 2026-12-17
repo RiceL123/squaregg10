@@ -1,5 +1,5 @@
-//! In a replay the bot can be asked at any moment what it would do with the board. The replay waits
-//! for as long as the answer is shown.
+//! In a replay the strongest bot can be asked at any moment what it would do with the board. The
+//! replay waits for as long as the answer is shown.
 
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use crate::{
     menu::settings::GameConfig,
 };
 
-use super::{hand, plan::Plan, Bot};
+use super::{hand, list::strongest, plan::Plan, Bot};
 
 pub fn advice_plugin(app: &mut App) {
     app.add_observer(ask)
@@ -88,7 +88,7 @@ impl Advice {
     fn new(bot: &mut Bot, state: &InternalGameState, playback: &Playback) -> Self {
         let score = state.0.score;
         Self {
-            plan: Plan::new(bot, &state.0, THINK[0]),
+            plan: Plan::new(bot, strongest(), &state.0, THINK[0]),
             asked: 1,
             best: None,
             is_done: false,
@@ -165,8 +165,9 @@ fn think(
         return;
     }
 
-    if bot.trouble() != now.trouble.as_deref() {
-        advice.trouble = bot.trouble().map(str::to_string);
+    let trouble = bot.trouble(strongest());
+    if trouble != now.trouble.as_deref() {
+        advice.trouble = trouble.map(str::to_string);
         return;
     }
     if !now.plan.go_on(&mut bot) {
