@@ -33,7 +33,7 @@ until you do. In co-op everyone gets their own hints.
 
 Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board for
 everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `#/maps/123456`.
-Share copies such a link, and Retry plays the same map again.
+Share copies such a link, and Retry plays the same map again. Watch the bot shows what a bot makes of the map.
 
 ## Skins
 
@@ -47,8 +47,8 @@ numbers. A skin is saved by its id, so don't change that later.
 ## Addresses
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/play/123456`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings` and `#/about`. Opening `#/play/123456`
-shows that map, ready to start, and `#/skins/galaxy` puts that skin on.
+`#/maps/123456/bot`, `#/play/123456`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings` and `#/about`. Opening `#/play/123456`
+shows that map, ready to start, `#/maps/123456/bot` has the bot play it, and `#/skins/galaxy` puts that skin on.
 
 ## Co-op and replays
 
@@ -65,6 +65,20 @@ same stats as its round.
 The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
 a click makes a replay go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
 to the left (later) or right (earlier) with the keys for those.
+
+## The bot
+
+At any moment of a replay, Best play (the up key) asks the bot what it would do with this board. The replay waits, also
+while you look at other moments with the time bar. On the board are the bot's next moves: the first one is selected, and
+the others are numbered. Below it is how many points you made from there, and how many the bot would make. The select key
+watches the bot go on from there, and the cancel key goes back to the replay.
+
+In co-op, Add bot in the lobby brings a bot along. Every press of the button makes it faster, and after the fastest
+it's gone again. It plays in the browser of the player who brought it, so it's gone when they leave. It also plays when nobody else is
+there, or without a connection. When somebody [hosts](../../README.md#co-op) the round there are no bots.
+
+The bot runs outside of the game: a Web Worker that `bots/bots.json` next to the page names, or on the desktop a program
+called `squaregg-bot` next to the game. [The protocol](../../docs/bot-protocol.md) explains how to write one.
 
 ## Scoring
 
