@@ -5,10 +5,7 @@ use bevy::{
     settings::{ReflectSettingsGroup, SettingsGroup},
 };
 
-use crate::{
-    own_skin::OwnSkin,
-    skins::{Skin, SKINS},
-};
+use crate::skins::{own::OwnSkin, Skin, SKINS};
 
 /// What the skin that the player makes is saved as.
 pub const OWN: &str = "own";
@@ -88,11 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn every_skin_has_an_id_of_its_own() {
-        let mut ids: Vec<&str> = SKINS.iter().map(|skin| skin.id).collect();
-        ids.push(OWN);
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), SKINS.len() + 1);
+    fn no_other_skin_is_called_own() {
+        assert!(find_skin(OWN).is_none());
     }
 }

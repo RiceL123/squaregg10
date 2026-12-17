@@ -7,7 +7,6 @@ mod eggs;
 mod game;
 mod layout;
 mod menu;
-mod own_skin;
 mod route;
 mod sfx;
 mod skin_choice;

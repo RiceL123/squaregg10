@@ -2,7 +2,7 @@
 //! so the big eggs and everything behind them show what it's like.
 
 use bevy::{
-    input_focus::AutoFocus,
+    input_focus::{AutoFocus, InputFocus},
     picking::events::{PointerDragEnter, PointerPress},
     prelude::*,
     settings::SaveSettingsSync,
@@ -18,9 +18,9 @@ use crate::{
     },
     eggs::{EggImages, NUMBERS},
     layout::{Arranged, Layout},
-    own_skin::{EggColor, OwnSkin, Pattern, HUES, TONE_COUNT},
     sfx::Sfx,
     skin_choice::{SkinChoice, OWN},
+    skins::own::{EggColor, OwnSkin, Pattern, HUES, TONE_COUNT},
 };
 
 use super::{
@@ -38,7 +38,7 @@ pub fn own_skin_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (change_with_keys, show_own)
+            (change_with_keys, show_own, mark_selected)
                 .chain()
                 .run_if(in_state(MenuState::OwnSkin)),
         )
@@ -263,6 +263,21 @@ fn show_own(
     }
 }
 
+fn mark_selected(
+    focus: Res<InputFocus>,
+    mut strips: Query<(Entity, &mut BorderColor), With<Strip>>,
+) {
+    if !focus.is_changed() {
+        return;
+    }
+    for (strip, mut border) in &mut strips {
+        border.set_if_neq(BorderColor::all(match focus.get() == Some(strip) {
+            true => Color::WHITE,
+            false => Color::BLACK,
+        }));
+    }
+}
+
 /// What every way to change the skin goes through.
 fn change(choice: &mut ResMut<SkinChoice>, commands: &mut Commands, own: OwnSkin) -> bool {
     if choice.own == own {
@@ -317,7 +332,7 @@ fn drag_over_swatch(
 
 fn change_with_keys(
     keys: MenuKeys,
-    focus: Res<bevy::input_focus::InputFocus>,
+    focus: Res<InputFocus>,
     strips: Query<&Strip>,
     mut choice: ResMut<SkinChoice>,
     mut commands: Commands,

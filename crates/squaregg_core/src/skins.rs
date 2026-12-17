@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 
+pub mod own;
 mod painted;
 mod shell;
 
@@ -88,7 +89,7 @@ fn natural(pixel: Pixel) -> Srgba {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use bevy::{
         asset::RenderAssetUsages,
         image::{CompressedImageFormats, ImageSampler, ImageType},
@@ -105,8 +106,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn numbers_are_easy_to_read() {
+    /// The part of the egg that has the number, and a bit around it.
+    pub fn pixels_around_number() -> Vec<(Vec2, Srgba)> {
         let egg = Image::from_buffer(
             include_bytes!("../assets/egg.png"),
             ImageType::Extension("png"),
@@ -116,7 +117,6 @@ mod tests {
             RenderAssetUsages::default(),
         )
         .unwrap();
-        // the part of the egg that has the number, and a bit around it
         let place = Rect::from_center_half_size(Vec2::new(0., -0.085), Vec2::new(0.26, 0.375));
         let size = egg.size();
         let pixels = (0..size.x * size.y).filter_map(|i| {
@@ -125,8 +125,12 @@ mod tests {
             let color = egg.get_color_at(at.x, at.y).unwrap().to_srgba();
             place.contains(position).then_some((position, color))
         });
-        let pixels: Vec<_> = pixels.collect();
+        pixels.collect()
+    }
 
+    #[test]
+    fn numbers_are_easy_to_read() {
+        let pixels = pixels_around_number();
         for skin in &SKINS {
             let text = skin.number_color.luminance() + 0.05;
             for number in 1..=NUMBERS {

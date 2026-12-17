@@ -124,7 +124,8 @@ pub fn button(node: impl Fn(&Layout) -> Node + Send + Sync + 'static) -> impl Bu
     )
 }
 
-/// For a button that does something else with left and right than going to the next column.
+/// For a button that does something else with left and right than going to the next column. It shows
+/// itself that it's selected, without eggs.
 #[derive(Component, Default)]
 pub struct UsesLeftRight;
 
@@ -230,7 +231,7 @@ fn mark_selected(
     mut commands: Commands,
     focus: Res<InputFocus>,
     images: Option<Res<EggImages>>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<Button>>,
+    mut buttons: Query<(Entity, &mut BackgroundColor), (With<Button>, Without<UsesLeftRight>)>,
     eggs: Query<Entity, With<SideEgg>>,
 ) {
     // there are no buttons before the eggs have loaded

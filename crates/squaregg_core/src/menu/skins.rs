@@ -55,13 +55,14 @@ struct ChosenName;
 #[derive(Component)]
 struct TurnTo(usize);
 
-/// So many fit on a phone.
-const CARDS: usize = 12;
+/// So many fit on every screen.
+const CARDS: usize = 14;
 const OWN_LABEL: &str = "Make your own";
 
 /// The one that is on.
 pub const CHOSEN_COLOR: Color = Color::srgb(1., 0.8, 0.25);
 pub const GAP: f32 = 10.;
+const CARD_GAP: f32 = 8.;
 const CARD_BORDER: f32 = 5.;
 const LABEL_SIZE: f32 = 16.;
 
@@ -200,7 +201,8 @@ fn big_eggs(layout: &Layout) -> (f32, usize) {
         return (96., 3);
     }
     if layout.is_phone() {
-        return (80., 5);
+        // what the cards leave
+        return (((layout.ui_size.y - 656.) / 2.).clamp(60., 84.), 5);
     }
     let room = (layout.ui_size.x - 80.) / NUMBERS as f32 / EGG_WIDTH;
     let size = room.min(0.15 * layout.ui_size.y).min(170.);
@@ -247,7 +249,7 @@ fn card_columns(layout: &Layout) -> usize {
         (true, _) => 3,
         (false, true) if layout.is_phone() => 2,
         (false, true) => 3,
-        (false, false) => 4,
+        (false, false) => 5,
     }
 }
 
@@ -258,7 +260,7 @@ fn card_grid(layout: &Layout, cards: usize) -> Node {
         // the next column goes on where the one before ends, like the arrow keys do
         grid_auto_flow: GridAutoFlow::Column,
         grid_template_rows: RepeatedGridTrack::auto(cards.div_ceil(columns) as u16),
-        row_gap: Val::Px(GAP),
+        row_gap: Val::Px(CARD_GAP),
         column_gap: Val::Px(GAP),
         ..default()
     }
@@ -266,13 +268,18 @@ fn card_grid(layout: &Layout, cards: usize) -> Node {
 
 fn card_width(layout: &Layout) -> f32 {
     let columns = card_columns(layout) as f32;
-    let room = width_for_the_rest(layout, 980.);
+    let room = width_for_the_rest(layout, 1180.);
     ((room - (columns - 1.) * GAP) / columns).floor()
 }
 
 fn sample_node(layout: &Layout) -> Node {
     let widest = card_width(layout) - 2. * CARD_BORDER - 6.;
-    let height = (widest / SAMPLE_ASPECT).min(if layout.is_phone() { 42. } else { 54. });
+    let highest = match layout.is_phone() {
+        true if layout.portrait && layout.ui_size.y < 900. => 38.,
+        true => 44.,
+        false => 54.,
+    };
+    let height = (widest / SAMPLE_ASPECT).min(highest);
     Node {
         width: Val::Px(height * SAMPLE_ASPECT),
         height: Val::Px(height),
@@ -286,7 +293,8 @@ fn card_node(layout: &Layout) -> Node {
     };
     Node {
         width: Val::Px(card_width(layout)),
-        height: Val::Px(sample + 1.2 * LABEL_SIZE + 2. * CARD_BORDER + 4.),
+        // a long name takes two lines
+        min_height: Val::Px(sample + 1.2 * LABEL_SIZE + 2. * CARD_BORDER + 2.),
         border: UiRect::all(Val::Px(CARD_BORDER)),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
@@ -315,7 +323,11 @@ fn spawn_card(
                 ImageNode::default(),
                 Arranged::new(sample_node),
             ));
-            card.spawn((Text::new(label), label_font()));
+            card.spawn((
+                Text::new(label),
+                label_font(),
+                TextLayout::justify(Justify::Center),
+            ));
         });
 }
 
