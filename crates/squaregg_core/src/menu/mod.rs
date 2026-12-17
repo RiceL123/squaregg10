@@ -82,7 +82,7 @@ pub fn menu_plugin(app: &mut App) {
         .add_systems(OnExit(MenuState::Disabled), hide_loading_screen);
 }
 
-/// The page shows a wobbling egg until the first menu is there.
+/// The page shows an egg until the first menu is there.
 #[cfg(target_arch = "wasm32")]
 fn hide_loading_screen() {
     let page = web_sys::window().and_then(|window| window.document());

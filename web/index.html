@@ -21,6 +21,7 @@
   #squaregg { display: block; outline: none; }
   #status { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; padding: 24px; pointer-events: none; }
   #status img { width: 80px; height: 80px; image-rendering: pixelated; animation: wobble 1.6s ease-in-out infinite; }
+  #status.starting img { animation-play-state: paused; }
   #status.error img { animation: none; }
   #status[hidden] { display: none; }
   @keyframes wobble { 50% { transform: translateX(12px) rotate(8deg); } }
@@ -77,6 +78,13 @@ const fail = (message) => {
   status.querySelector("span").textContent = message;
 };
 
+// The egg stays until the first menu is there, but stands still: moving it would take the graphics chip
+// away from the game, which then needs up to twice as long for its first frames.
+const started = () => {
+  status.className = "starting";
+  keepUp();
+};
+
 // Phones take the graphics away from pages that were in the background for long.
 document.getElementById("squaregg").addEventListener("webglcontextlost", () => {
   fail("The graphics of the game were stopped. Reload the page to continue.");
@@ -94,11 +102,11 @@ if (!graphics) {
 } else {
   try {
     await init();
-    keepUp();
+    started();
   } catch (error) {
     // winit throws this on purpose to hand control to the browser's event loop.
     if (String(error).includes("Using exceptions for control flow")) {
-      keepUp();
+      started();
     } else {
       console.error(error);
       fail("Squaregg couldn't start. Reload the page to try again.");
