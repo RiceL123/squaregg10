@@ -14,6 +14,7 @@ use bevy::{
 use rand::RngExt;
 
 use crate::{
+    appearance::Appearance,
     eggs::{relative_size, use_new_sheet, EggImages, PaintEggs, NUMBERS},
     SystemState,
 };
@@ -26,6 +27,7 @@ pub fn background_plugin(app: &mut App) {
             (
                 spawn_pattern.run_if(resource_added::<EggImages>),
                 fit_to_window.run_if(in_state(SystemState::Menu)),
+                show_in_menus,
             )
                 .chain(),
         )
@@ -34,22 +36,20 @@ pub fn background_plugin(app: &mut App) {
             use_new_sheet::<EggMaterial>
                 .run_if(resource_exists_and_changed::<EggImages>)
                 .before(PaintEggs),
-        )
-        // too distracting while playing
-        .add_systems(
-            OnEnter(SystemState::Game),
-            set_visibility(Visibility::Hidden),
-        )
-        .add_systems(
-            OnExit(SystemState::Game),
-            set_visibility(Visibility::Inherited),
         );
 }
 
-fn set_visibility(
-    visibility: Visibility,
-) -> impl Fn(Single<&mut Visibility, With<Pattern>>) + Send + Sync + 'static {
-    move |mut pattern| **pattern = visibility
+/// They would be too distracting while playing.
+fn show_in_menus(
+    appearance: Res<Appearance>,
+    system_state: Res<State<SystemState>>,
+    mut pattern: Single<&mut Visibility, With<Pattern>>,
+) {
+    let in_menu = *system_state.get() == SystemState::Menu;
+    pattern.set_if_neq(match in_menu && appearance.background {
+        true => Visibility::Inherited,
+        false => Visibility::Hidden,
+    });
 }
 
 /// All of the eggs. Tilting this tilts the direction of the wave with them.

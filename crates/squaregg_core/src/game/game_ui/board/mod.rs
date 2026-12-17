@@ -2,6 +2,7 @@ use bevy::prelude::*;
 use conversions::{area_rect, cover};
 use input::CursorSprite;
 
+use crate::appearance::Appearance;
 use crate::game::coop::CoopPlayers;
 use crate::game::playing::{BoardCorrectedEvent, TilesPoppedEvent};
 use crate::game::pointers::player_color;
@@ -20,7 +21,13 @@ mod tiles;
 
 pub fn board_plugin(app: &mut App) {
     // if board_setup scheduled on OnEnter(SystemState::Playing), tiles might render previous board
-    app.add_systems(OnEnter(GameState::Playing), board_setup)
+    app.add_systems(OnEnter(GameState::Playing), (board_setup, last_area_setup))
+        .add_systems(
+            Update,
+            last_area_setup
+                .run_if(resource_changed::<Appearance>)
+                .run_if(in_state(GameState::Playing)),
+        )
         .add_plugins((input::input_plugin, hint::hint_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
         .add_observer(correct_board)
@@ -64,16 +71,36 @@ fn board_setup(
         Visibility::Hidden,
     ));
     commands.spawn((
-        PrevRectangle,
-        Sprite::from_color(PREV_AREA_COLOR, Vec2::ONE),
-        Visibility::Hidden,
-    ));
-    commands.spawn((
         CursorSprite,
         DespawnOnExit(GameState::Playing),
         Sprite::from_color(Color::srgb(1., 0.88, 0.45), Vec2::ONE),
         Transform::from_scale(Vec2::splat(config.tile_size + config.tile_gap).extend(1.)),
         Visibility::Hidden,
+    ));
+}
+
+/// Also when the player changes their mind about seeing it.
+fn last_area_setup(
+    mut commands: Commands,
+    appearance: Res<Appearance>,
+    config: Res<GameConfig>,
+    internal_game_state: Res<InternalGameState>,
+    before: Query<Entity, With<PrevRectangle>>,
+) {
+    for rectangle in &before {
+        commands.entity(rectangle).despawn();
+    }
+    if !appearance.last_area {
+        return;
+    }
+    let (mut transform, mut visibility) = (Transform::default(), Visibility::Hidden);
+    let area = &internal_game_state.0.prev_area;
+    place_last_area(area, &config, &mut transform, &mut visibility);
+    commands.spawn((
+        PrevRectangle,
+        Sprite::from_color(PREV_AREA_COLOR, Vec2::ONE),
+        transform,
+        visibility,
     ));
 }
 

@@ -4,6 +4,7 @@ use bevy::{
     settings::SettingsPlugin,
 };
 
+mod appearance;
 mod background;
 mod button;
 mod controls;
@@ -52,6 +53,7 @@ fn main() {
         .register_type::<controls::Controls>()
         .register_type::<game::replay::SavedReplays>()
         .register_type::<skin_choice::SkinChoice>()
+        .register_type::<appearance::Appearance>()
         .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
         .add_systems(Startup, setup)

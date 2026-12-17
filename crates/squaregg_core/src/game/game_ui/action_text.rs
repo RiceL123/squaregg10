@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    appearance::{Appearance, WrongSums},
     game::{
         playing::{SelectionRejected, TilesPoppedEvent},
         replay::BoardReplaced,
@@ -92,7 +93,12 @@ fn spawn(
         .id()
 }
 
-fn show_pop(popped: On<TilesPoppedEvent>, mut commands: Commands, config: Res<GameConfig>) {
+fn show_pop(
+    popped: On<TilesPoppedEvent>,
+    mut commands: Commands,
+    config: Res<GameConfig>,
+    appearance: Res<Appearance>,
+) {
     if popped.late {
         return;
     }
@@ -100,14 +106,28 @@ fn show_pop(popped: On<TilesPoppedEvent>, mut commands: Commands, config: Res<Ga
 
     // bigger areas and longer combos get bigger words
     let size = 32. + popped.area_points.min(20) as f32;
-    let text = format!("AREA +{}", popped.area_points);
-    spawn(&mut commands, text, AREA_COLOR, size, center, 0.);
+    if appearance.area_text {
+        let text = format!("AREA +{}", popped.area_points);
+        spawn(&mut commands, text, AREA_COLOR, size, center, 0.);
+    }
 
-    if popped.combo > 0 {
+    if popped.combo > 0 && appearance.combo_text {
         let combo_size = 38. + 2. * popped.combo.min(10) as f32;
         let text = format!("{} COMBO +{}", popped.combo, popped.combo_points);
-        let above = (size + combo_size) * 0.6;
+        let above = match appearance.area_text {
+            true => (size + combo_size) * 0.6,
+            false => 0.,
+        };
         spawn(&mut commands, text, COMBO_COLOR, combo_size, center, above);
+    }
+}
+
+fn rejected_text(sum: i32, wrong_sums: WrongSums) -> Option<String> {
+    let sign = if sum < SUM_TARGET { '<' } else { '>' };
+    match wrong_sums {
+        WrongSums::Compared => Some(format!("{sum} {sign} {SUM_TARGET}")),
+        WrongSums::Sum => Some(sum.to_string()),
+        WrongSums::Nothing => None,
     }
 }
 
@@ -116,6 +136,7 @@ fn show_rejected(
     rejected: On<SelectionRejected>,
     mut commands: Commands,
     config: Res<GameConfig>,
+    appearance: Res<Appearance>,
     shown: Query<Entity, With<RejectedText>>,
 ) {
     // a few quick tries in the same place would be impossible to read
@@ -123,9 +144,9 @@ fn show_rejected(
         commands.entity(entity).despawn();
     }
 
-    let sum = rejected.sum;
-    let sign = if sum < SUM_TARGET { '<' } else { '>' };
-    let text = format!("{sum} {sign} {SUM_TARGET}");
+    let Some(text) = rejected_text(rejected.sum, appearance.wrong_sums) else {
+        return;
+    };
     let center = area_rect(&rejected.area, &config).center();
     let size = 40.;
     let width = text.len() as f32 * size * LETTER_WIDTH;
@@ -147,9 +168,11 @@ fn clear(_: On<BoardReplaced>, mut commands: Commands, texts: Query<Entity, With
     }
 }
 
-fn show_go(mut commands: Commands, mut sfx: MessageWriter<Sfx>) {
-    let text = "GO!".to_string();
-    spawn(&mut commands, text, GO_COLOR, 160., Vec2::ZERO, 0.);
+fn show_go(mut commands: Commands, appearance: Res<Appearance>, mut sfx: MessageWriter<Sfx>) {
+    if appearance.go {
+        let text = "GO!".to_string();
+        spawn(&mut commands, text, GO_COLOR, 160., Vec2::ZERO, 0.);
+    }
     sfx.write(Sfx::Go);
 }
 
@@ -192,6 +215,21 @@ fn animate(
                     backing.color.set_alpha(alpha);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_sum_says_as_much_as_the_player_wants() {
+        for (sum, compared) in [(7, "7 < 10"), (12, "12 > 10")] {
+            let text = |wrong_sums| rejected_text(sum, wrong_sums);
+            assert_eq!(text(WrongSums::Compared).as_deref(), Some(compared));
+            assert_eq!(text(WrongSums::Sum), Some(sum.to_string()));
+            assert_eq!(text(WrongSums::Nothing), None);
         }
     }
 }

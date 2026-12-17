@@ -4,6 +4,7 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
+    appearance::Appearance,
     game::{
         pointers::player_color,
         session::{Mode, Session},
@@ -151,6 +152,7 @@ fn show_if_it_fits(
     team: Res<TeamStats>,
     session: Res<Session>,
     game_state: Res<State<GameState>>,
+    appearance: Res<Appearance>,
     mut stats: Single<&mut Visibility, With<LiveStats>>,
 ) {
     let fits = !layout.is_phone() && (view.size.x - view.board.x) / 2. >= ROOM;
@@ -158,7 +160,7 @@ fn show_if_it_fits(
     let playing = *game_state.get() == GameState::Playing;
     // recordings don't say which of the players popped something
     let known = team.alone().is_some() || (session.mode == Mode::Coop && team.is_team());
-    stats.set_if_neq(match fits && playing && known {
+    stats.set_if_neq(match fits && playing && known && appearance.stats {
         true => Visibility::Inherited,
         false => Visibility::Hidden,
     });

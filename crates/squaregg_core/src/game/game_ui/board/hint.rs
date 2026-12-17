@@ -6,6 +6,7 @@ use std::{cmp::Reverse, time::Duration};
 use bevy::{prelude::*, render::render_resource::ShaderType};
 
 use crate::{
+    appearance::Appearance,
     game::{
         playing::TilesPoppedEvent,
         session::is_replay,
@@ -30,7 +31,8 @@ pub fn hint_plugin(app: &mut App) {
                 .after(SelectionSystems)
                 .run_if(in_state(GameState::Playing))
                 .run_if(in_state(MenuState::Disabled))
-                .run_if(not(is_replay)),
+                .run_if(not(is_replay))
+                .run_if(|appearance: Res<Appearance>| appearance.hints),
         )
         .add_observer(drop_popped);
 }

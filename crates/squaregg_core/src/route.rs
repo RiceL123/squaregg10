@@ -42,6 +42,7 @@ pub enum Route {
     Skins(Option<&'static str>),
     OwnSkin,
     Settings,
+    Appearance,
     About,
 }
 
@@ -63,6 +64,7 @@ impl Route {
             Route::Skins(Some(skin)) => format!("#/skins/{skin}"),
             Route::OwnSkin => format!("#/skins/{OWN}"),
             Route::Settings => "#/settings".to_string(),
+            Route::Appearance => "#/settings/appearance".to_string(),
             Route::About => "#/about".to_string(),
         }
     }
@@ -90,7 +92,10 @@ impl Route {
                 Some(OWN) => Route::OwnSkin,
                 skin => Route::Skins(skin.and_then(find_skin).map(|skin| skin.id)),
             },
-            "settings" => Route::Settings,
+            "settings" => match parts.next() {
+                Some("appearance") => Route::Appearance,
+                _ => Route::Settings,
+            },
             "about" => Route::About,
             _ => query
                 // how links to a map looked at first
@@ -152,6 +157,7 @@ fn show_route(
             MenuState::Skins => Route::Skins(None),
             MenuState::OwnSkin => Route::OwnSkin,
             MenuState::Settings => Route::Settings,
+            MenuState::Appearance => Route::Appearance,
             MenuState::About => Route::About,
             MenuState::InRound | MenuState::Disabled => return,
         },
@@ -278,6 +284,7 @@ mod tests {
             Route::Skins(Some("natural")),
             Route::OwnSkin,
             Route::Settings,
+            Route::Appearance,
             Route::About,
         ] {
             assert_eq!(Route::parse("", &route.path()), route);
@@ -303,5 +310,6 @@ mod tests {
         assert_eq!(Route::parse("", "#/skins/scrambled"), Route::Skins(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);
         assert_eq!(Route::parse("", "#/settings/"), Route::Settings);
+        assert_eq!(Route::parse("", "#/settings/egg"), Route::Settings);
     }
 }

@@ -24,6 +24,7 @@ use crate::{
 use slide_in::SlideIn;
 
 mod about;
+mod appearance;
 mod demo;
 mod how_to_play;
 mod in_round;
@@ -57,6 +58,7 @@ pub fn menu_plugin(app: &mut App) {
         .add_plugins((
             settings::settings_plugin,
             about::about_plugin,
+            appearance::appearance_plugin,
             demo::demo_plugin,
             how_to_play::how_to_play_plugin,
             in_round::in_round_plugin,
@@ -104,6 +106,7 @@ pub enum MenuState {
     Skins,
     OwnSkin,
     Settings,
+    Appearance,
     About,
     /// On top of a running round. How to play, the skins and the settings can be opened from there
     /// too.
@@ -175,6 +178,7 @@ fn menu_setup(
         }
         Route::OwnSkin => MenuState::OwnSkin,
         Route::Settings => MenuState::Settings,
+        Route::Appearance => MenuState::Appearance,
         Route::About => MenuState::About,
     });
 }
@@ -190,6 +194,8 @@ pub enum MenuButtonAction {
     Skins,
     OwnSkin,
     Settings,
+    /// From the settings.
+    Appearance,
     About,
     Quit,
     /// Back from another screen.
@@ -329,6 +335,7 @@ fn menu_action(
         MenuButtonAction::Skins => menu_state.set(MenuState::Skins),
         MenuButtonAction::OwnSkin => menu_state.set(MenuState::OwnSkin),
         MenuButtonAction::Settings => menu_state.set(MenuState::Settings),
+        MenuButtonAction::Appearance => menu_state.set(MenuState::Appearance),
         MenuButtonAction::About => menu_state.set(MenuState::About),
     }
 }

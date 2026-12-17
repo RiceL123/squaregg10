@@ -1,6 +1,7 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
+    appearance::Appearance,
     game::{
         session::{map_name, Session},
         view::HudPosition,
@@ -15,7 +16,7 @@ pub fn score_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), score_setup)
         .add_systems(
             Update,
-            (show_score, show_map).run_if(in_state(SystemState::Game)),
+            (show_score, show_map, hide_map).run_if(in_state(SystemState::Game)),
         );
 }
 
@@ -64,6 +65,13 @@ fn show_map(session: Res<Session>, mut text: Single<&mut Text2d, With<MapText>>)
     if session.is_changed() || text.is_added() {
         text.0 = format!("Map {}", map_name(session.round.map));
     }
+}
+
+fn hide_map(appearance: Res<Appearance>, mut map: Single<&mut Visibility, With<MapText>>) {
+    map.set_if_neq(match appearance.map_number {
+        true => Visibility::Inherited,
+        false => Visibility::Hidden,
+    });
 }
 
 fn show_score(

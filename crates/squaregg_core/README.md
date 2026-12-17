@@ -44,11 +44,23 @@ eggs in between get the colours in between. The numbers turn dark or light by th
 To add one, write how it paints a pixel in `src/skins/painted.rs` and list it in `src/skins.rs`. The tests check its
 numbers. A skin is saved by its id, so don't change that later.
 
+## Appearance
+
+Appearance in the settings turns off what you don't want to see, also during a round. It's saved, and only for you:
+
+- The words for the points of an area and of a combo, each on their own.
+- What it says about eggs that don't add up to 10: `7 < 10`, only `7`, or nothing. The sound for it stays.
+- GO! at the start, the yellow last area, the hints, the stats beside the board, the number of the map, and the eggs
+  behind the menu.
+
+At first all of it is there.
+
 ## Addresses
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/maps/123456/bot`, `#/play/123456`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings` and `#/about`. Opening `#/play/123456`
-shows that map, ready to start, `#/maps/123456/bot` has the bot play it, and `#/skins/galaxy` puts that skin on.
+`#/maps/123456/bot`, `#/play/123456`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings`,
+`#/settings/appearance` and `#/about`. Opening `#/play/123456` shows that map, ready to start, `#/maps/123456/bot` has
+the bot play it, and `#/skins/galaxy` puts that skin on.
 
 ## Co-op and replays
 
