@@ -110,9 +110,6 @@ impl Bot {
                 if self.position.is_none_or(|current| position >= current) {
                     let until = now() + (think_ms as f64 - DELIVERY_MS).max(0.);
                     self.asked = Some(Asked { position, until });
-                    if let Some(search) = &mut self.search {
-                        search.answer_by(until);
-                    }
                 }
             }
             FromGame::Stop => (self.position, self.search, self.asked) = (None, None, None),
@@ -192,6 +189,7 @@ mod tests {
     use squaregg_rules::{generate_board, Board, Game};
 
     use super::*;
+    use crate::board::{left_on, Eggs};
 
     /// The game's side of a round, which checks everything that the bot says.
     struct Round {
@@ -262,6 +260,12 @@ mod tests {
                 points[2] += pop.combo_points;
                 game.apply(&pop);
             }
+            let pops = areas(&answer["line"]).len() as u64;
+            let is_over = pops * self.pace_ms + self.pace_ms > self.left_ms;
+            assert!(
+                (self.pace_ms > 0 && is_over) || !can_pop(&game),
+                "it ends too soon"
+            );
             let [eggs, area, combos] = points;
             let expected = json!({"eggs": eggs, "area": area, "combos": combos});
             assert_eq!(answer["expected"], expected);
@@ -291,6 +295,11 @@ mod tests {
                 pop.is_some_and(|pop| json!(pop.area) != *not)
             })
         }
+    }
+
+    fn can_pop(game: &Game) -> bool {
+        let eggs = Eggs::new(&game.board).unwrap();
+        eggs.can_pop(&left_on(&game.board), Rect::EVERYWHERE)
     }
 
     fn areas(list: &Value) -> Vec<Area> {

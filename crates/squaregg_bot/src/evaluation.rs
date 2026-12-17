@@ -1,22 +1,78 @@
 //! What a position is worth, apart from the points so far. This decides what the search looks into.
 
-/// How many pops the eggs that are left are good for, by their number. The small ones are worth
-/// more, as they fit in anywhere.
-const POPS: [f32; 10] = [0., 0.37, 0.37, 0.39, 0.33, 0.26, 0.28, 0.27, 0.20, 0.30];
-/// What such a pop brings by itself.
-const PER_POP: f32 = 23.6;
-/// Those that come later are in a longer chain.
-const PER_POP_SQUARED: f32 = 1.07;
-/// And they go on with the chain there is.
-const PER_POP_AND_COMBO: f32 = 0.76;
-
-pub fn pops(number: u8) -> f32 {
-    POPS[number as usize]
+/// Only eggs that can still be popped bring something, so this counts how many pops they are good
+/// for. Those that come later are in a longer chain, and all of them go on with the chain there is.
+#[derive(Clone)]
+pub struct Weights {
+    /// How many pops an egg is good for, by its number. Small ones fit in with more others.
+    pops: [f32; 10],
+    per_pop: f32,
+    per_pop_squared: f32,
+    per_pop_and_combo: f32,
 }
 
-/// The points to expect from this many more pops.
-#[inline(always)]
-pub fn points(pops: f32, combo: u32) -> f32 {
-    let pops = pops.max(0.);
-    pops * (PER_POP + PER_POP_SQUARED * pops + PER_POP_AND_COMBO * combo as f32)
+impl Default for Weights {
+    fn default() -> Self {
+        Self {
+            pops: [0., 0.44, 0.38, 0.40, 0.34, 0.25, 0.26, 0.25, 0.19, 0.23],
+            per_pop: 28.,
+            per_pop_squared: 1.6,
+            per_pop_and_combo: 0.75,
+        }
+    }
+}
+
+impl Weights {
+    /// A bit different every time, so that the search finds other rounds.
+    pub fn varied(random: &mut Random) -> Self {
+        let mut weights = Self::default();
+        let Self {
+            pops,
+            per_pop,
+            per_pop_squared,
+            per_pop_and_combo,
+        } = &mut weights;
+        let others = [per_pop, per_pop_squared, per_pop_and_combo];
+        for weight in pops.iter_mut().chain(others) {
+            *weight *= 1. + VARIETY * random.deviation();
+        }
+        weights
+    }
+
+    #[inline(always)]
+    pub fn pops(&self, number: u8) -> f32 {
+        self.pops[number as usize]
+    }
+
+    /// The points to expect from this many more pops.
+    #[inline(always)]
+    pub fn points(&self, pops: f32, combo: u32) -> f32 {
+        let pops = pops.max(0.);
+        let each = self.per_pop + self.per_pop_squared * pops;
+        pops * (each + self.per_pop_and_combo * combo as f32)
+    }
+}
+
+/// How much the weights usually differ from the normal ones.
+const VARIETY: f32 = 0.2;
+
+/// Always the same random numbers (splitmix32), so that a search can be repeated.
+#[derive(Default)]
+pub struct Random(u32);
+
+impl Random {
+    /// From 0 to 1.
+    pub fn part(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9);
+        let mut z = self.0;
+        z = (z ^ (z >> 16)).wrapping_mul(0x21F0_AAAD);
+        z = (z ^ (z >> 15)).wrapping_mul(0x735A_2D97);
+        (z ^ (z >> 15)) as f32 / u32::MAX as f32
+    }
+
+    /// 1 on average, in both directions, and seldom more than 2.
+    fn deviation(&mut self) -> f32 {
+        let sum: f32 = (0..3).map(|_| self.part()).sum();
+        2. * sum - 3.
+    }
 }
