@@ -5,16 +5,18 @@ use crate::{
     despawn_screen,
     eggs::EggImages,
     game::{
-        coop,
+        coop, go_home,
         session::{random_map, Session},
     },
     layout::{Arranged, Layout},
+    route::{OpenRoute, Route},
     SystemState,
 };
 
 mod about;
 mod how_to_play;
-mod maps;
+mod in_round;
+pub(crate) mod maps;
 mod replays;
 pub(crate) mod settings;
 
@@ -42,6 +44,7 @@ pub fn menu_plugin(app: &mut App) {
             settings::settings_plugin,
             about::about_plugin,
             how_to_play::how_to_play_plugin,
+            in_round::in_round_plugin,
             maps::maps_plugin,
             replays::replays_plugin,
         ))
@@ -76,6 +79,8 @@ pub enum MenuState {
     Replays,
     Settings,
     About,
+    /// On top of a running round. The settings and how to play can be opened from there too.
+    InRound,
     #[default]
     Disabled,
 }
@@ -114,14 +119,32 @@ fn check_squarea_loaded(
 
 fn menu_setup(
     coop: Res<coop::Status>,
-    link: Res<maps::MapFromLink>,
+    mut open: ResMut<OpenRoute>,
+    mut map: ResMut<maps::MapToShow>,
     mut menu_state: ResMut<NextState<MenuState>>,
 ) {
-    menu_state.set(match *coop {
-        // a round that ended like this should say so
-        coop::Status::Failed(_) => MenuState::Coop,
-        _ if link.0.is_some() => MenuState::Maps,
-        _ => MenuState::Loading,
+    let route = open.0.take();
+    // a round that ended like this should say so
+    if matches!(*coop, coop::Status::Failed(_)) {
+        menu_state.set(MenuState::Coop);
+        return;
+    }
+    menu_state.set(match route.unwrap_or(Route::Menu) {
+        Route::Menu => MenuState::Loading,
+        Route::HowToPlay => MenuState::HowToPlay,
+        Route::Maps(number) => {
+            map.0 = number;
+            MenuState::Maps
+        }
+        // it doesn't start by itself: browsers only allow sound after a click or a key
+        Route::Play(number) => {
+            map.0 = Some(number);
+            MenuState::Maps
+        }
+        Route::Coop => MenuState::Coop,
+        Route::Replays | Route::Replay => MenuState::Replays,
+        Route::Settings => MenuState::Settings,
+        Route::About => MenuState::About,
     });
 }
 
@@ -129,7 +152,7 @@ fn menu_setup(
 pub struct OnMainMenuScreen;
 
 // All actions that can be triggered from a button click
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub enum MenuButtonAction {
     Play,
     HowToPlay,
@@ -139,7 +162,12 @@ pub enum MenuButtonAction {
     Settings,
     About,
     Quit,
+    /// Back from another screen.
     MainMenu,
+    /// Closes the menu on top of a round.
+    Resume,
+    /// Leaves the round.
+    Home,
 }
 
 // Quitting in the browser would only leave a frozen canvas behind.
@@ -201,9 +229,10 @@ fn menu_action(
     activate: On<Activate>,
     actions: Query<&MenuButtonAction>,
     curr_menu_state: Res<State<MenuState>>,
-    commands: Commands,
+    mut commands: Commands,
     mut app_exit_events: MessageWriter<AppExit>,
     mut menu_state: ResMut<NextState<MenuState>>,
+    system_state: Res<State<SystemState>>,
     mut game_state: ResMut<NextState<SystemState>>,
     mut session: ResMut<Session>,
     menu: Query<Entity, With<OnMainMenuScreen>>,
@@ -221,7 +250,12 @@ fn menu_action(
             game_state.set(SystemState::Game);
             menu_state.set(MenuState::Disabled);
         }
-        MenuButtonAction::MainMenu => menu_state.set(MenuState::Loading),
+        MenuButtonAction::MainMenu => menu_state.set(match system_state.get() {
+            SystemState::Game => MenuState::InRound,
+            _ => MenuState::Loading,
+        }),
+        MenuButtonAction::Resume => menu_state.set(MenuState::Disabled),
+        MenuButtonAction::Home => commands.run_system_cached(go_home),
         _ => {
             // leaving the main menu cleans it up, but it's already there while the art loads and
             // during the intro

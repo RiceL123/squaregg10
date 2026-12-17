@@ -83,6 +83,11 @@ fn timer_setup(mut commands: Commands) {
     commands.spawn((TimeBar, bar(CALM_COLOR, 1.)));
 }
 
+pub fn clock_text(game_state: &InternalGameState) -> String {
+    let seconds = seconds_left(&game_state.0.timer);
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
 /// Partly gone seconds still count, so that it only says 0 once the time is up.
 fn seconds_left(timer: &Timer) -> u32 {
     timer.remaining_secs().ceil() as u32
@@ -99,17 +104,16 @@ pub(in crate::game) fn run_timer(
     let timer = &mut internal_game_state.0.timer;
     let before = seconds_left(timer);
 
-    let coop = session.mode == Mode::Coop;
-    // The server's clock doesn't wait for a browser tab that is in the background.
-    let delta = if coop {
-        real_time.delta()
-    } else {
-        time.delta()
+    // Browsers stop the game while its tab is in the background, and the game's own time then goes on
+    // where it was. The round doesn't: it would be a way to get more time to think.
+    let delta = match session.mode {
+        Mode::Replay => time.delta(),
+        Mode::Solo | Mode::Coop => real_time.delta(),
     };
 
     if timer.tick(delta).just_finished() {
         // in co-op the server says when the round is over
-        if !coop {
+        if session.mode != Mode::Coop {
             sfx.write(Sfx::TimeUp);
             game_state.set(GameState::Finished);
         }
@@ -124,12 +128,11 @@ fn show_timer(
     mut bar: Single<&mut Sprite, With<TimeBar>>,
 ) {
     let timer = &internal_game_state.0.timer;
-    let seconds = seconds_left(timer);
     let hurry = timer.remaining_secs() <= HURRY_SECONDS;
     let color = if hurry { HURRY_COLOR } else { CALM_COLOR };
 
     let (mut text, mut text_color) = clock.into_inner();
-    let time = format!("{}:{:02}", seconds / 60, seconds % 60);
+    let time = clock_text(&internal_game_state);
     if text.0 != time {
         text.0 = time;
     }

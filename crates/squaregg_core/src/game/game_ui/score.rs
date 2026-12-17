@@ -10,7 +10,7 @@ use crate::{
     SystemState,
 };
 
-use super::{menu_button, HUD_HEIGHT};
+use super::{hud_buttons, HUD_HEIGHT};
 
 pub fn score_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), score_setup)
@@ -41,7 +41,7 @@ fn score_setup(mut commands: Commands) {
         Anchor::CENTER_LEFT,
         HudPosition {
             side: -1.,
-            offset: Vec2::new(menu_button::WIDTH, HUD_HEIGHT),
+            offset: Vec2::new(hud_buttons::WIDTH, HUD_HEIGHT),
             stretch: false,
         },
     ));

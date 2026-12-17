@@ -1,4 +1,4 @@
-//! Playing a map by its number, or from a link that ends in `?map=123456`.
+//! Playing a map by its number, or from a link such as `#/maps/123456`.
 
 use bevy::{
     input::{
@@ -15,10 +15,7 @@ use crate::{
     background::PANEL_COLOR,
     button::{spawn_button, BUTTON_SIZE, COMPACT_BUTTON_SIZE, NORMAL_BUTTON, SELECTED_BUTTON},
     despawn_screen,
-    game::{
-        session::{map_name, Session},
-        squaregg::MAPS,
-    },
+    game::session::{map_name, Session},
     layout::{Arranged, Layout, Touchscreen},
     sfx::Sfx,
     SystemState,
@@ -27,7 +24,7 @@ use crate::{
 use super::{MenuButtonAction, MenuState};
 
 pub fn maps_plugin(app: &mut App) {
-    app.insert_resource(MapFromLink(map_from_link()))
+    app.init_resource::<MapToShow>()
         .add_systems(OnEnter(MenuState::Maps), maps_setup)
         .add_systems(OnExit(MenuState::Maps), despawn_screen::<OnMapsScreen>)
         .add_systems(
@@ -38,18 +35,25 @@ pub fn maps_plugin(app: &mut App) {
         .add_observer(play_map);
 }
 
-/// Until it has been shown.
-#[derive(Resource)]
-pub struct MapFromLink(pub Option<u32>);
+/// The one from a link, until it has been shown.
+#[derive(Resource, Default)]
+pub struct MapToShow(pub Option<u32>);
 
 #[derive(Component)]
 struct OnMapsScreen;
 
 #[derive(Component)]
-struct MapNumber {
+pub struct MapNumber {
     digits: String,
     /// The number that was already there makes way for the first digit.
     replace: bool,
+}
+
+impl MapNumber {
+    /// Unless nothing is filled in.
+    pub fn map(&self) -> Option<u32> {
+        self.digits.parse().ok()
+    }
 }
 
 /// What a number is changed with. On a touchscreen there is a pad of these.
@@ -64,33 +68,13 @@ struct PlayMapButton;
 
 const PLACEHOLDER: &str = "------";
 
-#[cfg(target_arch = "wasm32")]
-fn map_from_link() -> Option<u32> {
-    let query = web_sys::window()?.location().search().ok()?;
-    parse_link(&query)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn map_from_link() -> Option<u32> {
-    None
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-fn parse_link(query: &str) -> Option<u32> {
-    let parameters = query.trim_start_matches('?').split('&');
-    let map = parameters
-        .filter_map(|parameter| parameter.strip_prefix("map="))
-        .next()?;
-    map.parse().ok().filter(|map| *map < MAPS)
-}
-
 fn maps_setup(
     mut commands: Commands,
     session: Res<Session>,
     touchscreen: Res<Touchscreen>,
-    mut link: ResMut<MapFromLink>,
+    mut linked: ResMut<MapToShow>,
 ) {
-    let digits = map_name(link.0.take().unwrap_or(session.round.map));
+    let digits = map_name(linked.0.take().unwrap_or(session.round.map));
     let has_pad = touchscreen.0;
     let how = if has_pad { "Tap" } else { "Type" };
 
@@ -316,23 +300,9 @@ fn play_map(
     if !button.contains(activate.entity) {
         return;
     }
-    if let Some(map) = number.iter().find_map(|number| number.digits.parse().ok()) {
+    if let Some(map) = number.iter().find_map(MapNumber::map) {
         *session = Session::solo(map);
         menu_state.set(MenuState::Disabled);
         system_state.set(SystemState::Game);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn links_can_name_a_map() {
-        assert_eq!(parse_link("?map=004213"), Some(4213));
-        assert_eq!(parse_link("?utm_source=chat&map=7"), Some(7));
-        assert_eq!(parse_link("?map=1000000"), None);
-        assert_eq!(parse_link("?map=egg"), None);
-        assert_eq!(parse_link(""), None);
     }
 }

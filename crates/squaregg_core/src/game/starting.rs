@@ -31,7 +31,8 @@ struct StartingTimer(Timer);
 
 fn game_starting_setup(mut commands: Commands, session: Res<Session>) {
     commands
-        .spawn((OnStarting, background()))
+        // behind the menu that can be opened on top of the round
+        .spawn((OnStarting, background(), GlobalZIndex(-2)))
         .with_children(|parent| {
             parent.spawn((
                 CountdownText,

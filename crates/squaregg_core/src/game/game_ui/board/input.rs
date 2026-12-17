@@ -16,7 +16,7 @@ use crate::{
         view::{Pressing, View},
         GameState, InternalGameState,
     },
-    menu::settings::GameConfig,
+    menu::{settings::GameConfig, MenuState},
     sfx::Sfx,
 };
 
@@ -33,10 +33,18 @@ pub fn input_plugin(app: &mut App) {
     app.init_resource::<Selection>()
         .init_resource::<Cursor>()
         .add_systems(OnEnter(GameState::Playing), reset_selection)
+        .add_systems(OnEnter(MenuState::InRound), reset_selection)
         .add_systems(
             Update,
             (
-                (drag, select_with_keys, share_pointer, finish_selection)
+                (
+                    // the menu that can be opened on top of the round has its own use for these
+                    (drag, select_with_keys)
+                        .chain()
+                        .run_if(in_state(MenuState::Disabled)),
+                    share_pointer,
+                    finish_selection,
+                )
                     .chain()
                     .run_if(not(is_replay)),
                 (show_selection, show_cursor),

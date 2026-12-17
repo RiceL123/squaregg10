@@ -11,6 +11,7 @@ use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
     despawn_screen,
     layout::{Arranged, Layout, Touchscreen},
+    route::Route,
     SystemState,
 };
 
@@ -190,8 +191,9 @@ fn results_action(
         ReultsButtonAction::Share => {
             let score = internal_game_state.0.score;
             let map = map_name(session.round.map);
+            let path = Route::Maps(Some(session.round.map)).path();
             let copied = clipboard.set_text(format!(
-                "I scored {score} on map {map} in Squaregg! Beat me: {WEBSITE}?map={map}"
+                "I scored {score} on map {map} in Squaregg! Beat me: {WEBSITE}{path}"
             ));
             let mut texts = texts.iter_many_mut(children);
             if let Some(Ok(mut text)) = texts.fetch_next() {

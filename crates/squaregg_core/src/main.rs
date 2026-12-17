@@ -7,6 +7,7 @@ mod eggs;
 mod game;
 mod layout;
 mod menu;
+mod route;
 mod sfx;
 mod splash;
 
@@ -53,6 +54,7 @@ fn main() {
             splash::splash_plugin,
             menu::menu_plugin,
             game::game_plugin,
+            route::route_plugin,
         ))
         .run();
 }

@@ -1,8 +1,10 @@
-use bevy::{input::common_conditions::input_just_pressed, prelude::*};
+use bevy::prelude::*;
 use session::{random_map, Session};
 use squaregg::Squaregg;
 
-use crate::{controls::Rebinding, SystemState};
+use crate::{controls::Rebinding, menu::MenuState, SystemState};
+
+pub use game_ui::timer::clock_text;
 
 pub mod squaregg; // internal game board state
 
@@ -35,14 +37,13 @@ pub fn game_plugin(app: &mut App) {
         .add_plugins((starting::starting_plugin, finished::finished_plugin))
         .add_systems(
             Update,
-            go_main_menu
-                .run_if(input_just_pressed(KeyCode::Escape))
-                .run_if(not(resource_exists::<Rebinding>)),
+            // while a control is being changed, every key and button belongs to that
+            open_menu.run_if(not(resource_exists::<Rebinding>)),
         );
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
-enum GameState {
+pub enum GameState {
     Starting,
     Playing,
     Finished,
@@ -65,7 +66,35 @@ fn game_cleanup(mut game_state: ResMut<NextState<GameState>>) {
     game_state.set(GameState::Disabled);
 }
 
-fn go_main_menu(mut system_state: ResMut<NextState<SystemState>>, mut coop: ResMut<coop::Status>) {
+/// With Escape, or with a gamepad's start button.
+fn open_menu(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    game_state: Res<State<GameState>>,
+    menu_state: Res<State<MenuState>>,
+    mut next_menu_state: ResMut<NextState<MenuState>>,
+) {
+    let escape = keys.just_pressed(KeyCode::Escape);
+    let start = gamepads
+        .iter()
+        .any(|gamepad| gamepad.just_pressed(GamepadButton::Start));
+    if !escape && !start {
+        return;
+    }
+
+    match game_state.get() {
+        GameState::Starting | GameState::Playing => next_menu_state.set(match menu_state.get() {
+            MenuState::InRound => MenuState::Disabled,
+            _ => MenuState::InRound,
+        }),
+        GameState::Finished | GameState::Disabled if escape => commands.run_system_cached(go_home),
+        _ => {}
+    }
+}
+
+/// To the main menu, from anywhere.
+pub fn go_home(mut system_state: ResMut<NextState<SystemState>>, mut coop: ResMut<coop::Status>) {
     // or the menu would say again that the connection failed
     if matches!(*coop, coop::Status::Failed(_)) {
         *coop = coop::Status::Offline;

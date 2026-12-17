@@ -44,6 +44,10 @@ const Z: f32 = 700.;
 
 pub const AREA_COLOR: Color = Color::srgb(1., 0.88, 0.3);
 pub const COMBO_COLOR: Color = Color::srgb(1., 0.62, 0.23);
+/// All of the font's letters are this wide, relative to their size.
+const LETTER_WIDTH: f32 = 0.6;
+const BACKING_COLOR: Color = Color::srgba(0.05, 0.05, 0.07, BACKING_ALPHA);
+const BACKING_ALPHA: f32 = 0.8;
 const REJECTED_COLOR: Color = Color::srgb(1., 0.42, 0.36);
 const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 
@@ -65,8 +69,7 @@ fn spawn(
                 age: 0.,
                 start,
                 above,
-                // the font's letters are 0.6 times as wide as their size
-                half_width: text.len() as f32 * size * 0.3,
+                half_width: text.len() as f32 * size * LETTER_WIDTH / 2.,
             },
             Text2d::new(text.clone()),
             font.clone(),
@@ -123,8 +126,17 @@ fn show_rejected(
     let sign = if sum < SUM_TARGET { '<' } else { '>' };
     let text = format!("{sum} {sign} {SUM_TARGET}");
     let center = area_rect(&rejected.area, &config).center();
-    let entity = spawn(&mut commands, text, REJECTED_COLOR, 44., center, 0.);
-    commands.entity(entity).insert(RejectedText);
+    let size = 40.;
+    let width = text.len() as f32 * size * LETTER_WIDTH;
+    let entity = spawn(&mut commands, text, REJECTED_COLOR, size, center, 0.);
+    commands
+        .entity(entity)
+        .insert(RejectedText)
+        // numbers on top of numbers would be hard to read
+        .with_child((
+            Sprite::from_color(BACKING_COLOR, Vec2::new(width + 20., size * 1.15)),
+            Transform::from_xyz(0., 0., -2.),
+        ));
 }
 
 fn show_go(mut commands: Commands, mut sfx: MessageWriter<Sfx>) {
@@ -139,6 +151,7 @@ fn animate(
     view: Res<View>,
     mut texts: Query<(Entity, &mut ActionText, &mut Transform, &Children)>,
     mut colors: Query<&mut TextColor>,
+    mut backings: Query<&mut Sprite>,
 ) {
     for (entity, mut text, mut transform, shadow) in &mut texts {
         text.age += time.delta_secs();
@@ -163,6 +176,9 @@ fn animate(
         for entity in std::iter::once(entity).chain(shadow.iter()) {
             if let Ok(mut color) = colors.get_mut(entity) {
                 color.0.set_alpha(alpha);
+            }
+            if let Ok(mut backing) = backings.get_mut(entity) {
+                backing.color.set_alpha(alpha * BACKING_ALPHA);
             }
         }
     }

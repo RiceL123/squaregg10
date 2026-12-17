@@ -10,7 +10,7 @@ cargo build --locked --profile web -p squaregg --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir "$out/pkg" target/wasm32-unknown-unknown/web/squaregg.wasm
 wasm-opt -Oz -o "$out/pkg/squaregg_bg.wasm" "$out/pkg/squaregg_bg.wasm"
 cp -r crates/squaregg_core/assets "$out/assets"
-cp web/icon.png web/manifest.webmanifest "$out/"
+cp web/icon.png web/manifest.webmanifest web/resolution.js "$out/"
 # last, as host.sh takes it to mean that the build is complete
 cp web/index.html "$out/"
 echo "Built $out (serve it: python3 -m http.server 8080 -d $out)"

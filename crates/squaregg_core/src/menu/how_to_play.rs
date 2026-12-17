@@ -16,7 +16,7 @@ use crate::{
     layout::{Arranged, Layout, Touchscreen},
 };
 
-use super::{settings::GameConfig, MenuButtonAction, MenuState};
+use super::{MenuButtonAction, MenuState};
 
 pub fn how_to_play_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::HowToPlay), how_to_play_setup)
@@ -45,7 +45,6 @@ const WIDEST_PANEL: f32 = 944.;
 fn how_to_play_setup(
     mut commands: Commands,
     eggs: Res<EggImages>,
-    config: Res<GameConfig>,
     controls: Res<Controls>,
     touchscreen: Res<Touchscreen>,
 ) {
@@ -118,7 +117,7 @@ fn how_to_play_setup(
                         panel
                             .spawn(Arranged::new(section_node))
                             .with_children(|section| {
-                                spawn_example(section, example, &eggs, &config);
+                                spawn_example(section, example, &eggs);
                                 spawn_explanation(section, title, color, text);
                             });
                     }
@@ -201,12 +200,7 @@ fn spawn_explanation(
 }
 
 /// A selected piece of the board.
-fn spawn_example(
-    section: &mut ChildSpawnerCommands<'_>,
-    rows: &[&[Cell]],
-    eggs: &EggImages,
-    config: &GameConfig,
-) {
+fn spawn_example(section: &mut ChildSpawnerCommands<'_>, rows: &[&[Cell]], eggs: &EggImages) {
     let square = || Node {
         width: Val::Px(CELL_SIZE),
         height: Val::Px(CELL_SIZE),
@@ -243,12 +237,7 @@ fn spawn_example(
                             for cell in *row {
                                 match *cell {
                                     Egg(number) => {
-                                        line.spawn((square(), eggs.image_node(number))).with_child(
-                                            (
-                                                Text::new(number.to_string()),
-                                                TextColor(config.tile_text_color),
-                                            ),
-                                        );
+                                        line.spawn((square(), eggs.image_node(number)));
                                     }
                                     Empty => {
                                         line.spawn(square());

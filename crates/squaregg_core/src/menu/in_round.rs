@@ -1,0 +1,140 @@
+//! The menu on top of a running round. The clock doesn't wait for it: time to think would be an
+//! unfair advantage.
+
+use bevy::{input_focus::AutoFocus, prelude::*};
+
+use crate::{
+    background::PANEL_COLOR,
+    button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
+    despawn_screen,
+    game::{clock_text, GameState, InternalGameState},
+    SystemState,
+};
+
+use super::{MenuButtonAction, MenuState};
+
+pub fn in_round_plugin(app: &mut App) {
+    app.add_systems(OnEnter(MenuState::InRound), setup)
+        .add_systems(OnExit(MenuState::InRound), despawn_screen::<OnInRoundMenu>)
+        .add_systems(OnEnter(GameState::Finished), close)
+        .add_systems(
+            Update,
+            (
+                cover_round.run_if(state_changed::<MenuState>),
+                show_clock.run_if(in_state(SystemState::Game)),
+            )
+                .chain(),
+        );
+}
+
+#[derive(Component)]
+struct OnInRoundMenu;
+
+/// Stays while the player looks at the settings or at how to play.
+#[derive(Component)]
+struct RoundCover;
+
+#[derive(Component)]
+struct Clock;
+
+const COVER_COLOR: Color = Color::srgba(0.07, 0.07, 0.08, 0.72);
+const BUTTONS: [(MenuButtonAction, &str); 3] = [
+    (MenuButtonAction::HowToPlay, "How to play"),
+    (MenuButtonAction::Settings, "Settings"),
+    (MenuButtonAction::Home, "Home"),
+];
+
+fn setup(mut commands: Commands) {
+    commands
+        .spawn((
+            OnInRoundMenu,
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(24.),
+                height: Val::Vh(100.),
+                width: Val::Vw(100.),
+                ..default()
+            },
+        ))
+        .with_children(|screen| {
+            screen.spawn((
+                Text::new("The clock keeps running!"),
+                BackgroundColor(PANEL_COLOR),
+                Node {
+                    padding: UiRect::axes(Val::Px(16.), Val::Px(8.)),
+                    ..default()
+                },
+            ));
+            screen
+                .spawn(button_list(1 + BUTTONS.len(), 16.))
+                .with_children(|list| {
+                    let resume = (MenuButtonAction::Resume, AutoFocus);
+                    spawn_button(list, resume, COMPACT_BUTTON_SIZE, "Resume");
+                    for (action, text) in BUTTONS {
+                        spawn_button(list, action, COMPACT_BUTTON_SIZE, text);
+                    }
+                });
+        });
+}
+
+/// The results take over when the time is up.
+fn close(mut menu_state: ResMut<NextState<MenuState>>) {
+    *menu_state = NextState::PendingIfDifferent(MenuState::Disabled);
+}
+
+fn cover_round(
+    mut commands: Commands,
+    system_state: Res<State<SystemState>>,
+    menu_state: Res<State<MenuState>>,
+    covers: Query<Entity, With<RoundCover>>,
+) {
+    let open = *system_state.get() == SystemState::Game && *menu_state.get() != MenuState::Disabled;
+    if !open {
+        for cover in &covers {
+            commands.entity(cover).despawn();
+        }
+        return;
+    }
+    if !covers.is_empty() {
+        return;
+    }
+
+    commands.spawn((
+        RoundCover,
+        Node {
+            position_type: PositionType::Absolute,
+            height: Val::Vh(100.),
+            width: Val::Vw(100.),
+            ..default()
+        },
+        BackgroundColor(COVER_COLOR),
+        GlobalZIndex(-1),
+    ));
+    commands.spawn((
+        RoundCover,
+        Clock,
+        Text::default(),
+        TextFont {
+            font_size: FontSize::Px(28.),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(10.),
+            right: Val::Px(16.),
+            ..default()
+        },
+        GlobalZIndex(1),
+    ));
+}
+
+fn show_clock(
+    internal_game_state: Res<InternalGameState>,
+    clock: Option<Single<&mut Text, With<Clock>>>,
+) {
+    if let Some(mut clock) = clock {
+        clock.set_if_neq(Text(clock_text(&internal_game_state)));
+    }
+}

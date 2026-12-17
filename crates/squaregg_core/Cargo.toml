@@ -9,7 +9,22 @@ rust-version = "1.97.1"
 dev = ["bevy/dynamic_linking"]
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "bevy_audio", "wav", "bevy_settings"] }
+# The parts of the "2d" and "ui" features that the game uses. Everything else would be downloaded by every
+# player, and some of it takes time in every frame.
+bevy = { version = "0.20.1", default-features = false, features = [
+    "default_app",
+    "default_platform",
+    "ui_api",
+    "ui_bevy_render",
+    "bevy_ui_widgets",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_picking",
+    "ui_picking",
+    "bevy_audio",
+    "wav",
+    "bevy_settings",
+] }
 rand = "0.10"
 ewebsock = "0.8"
 serde = { version = "1", features = ["derive"] }
@@ -18,4 +33,5 @@ swash = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
-web-sys = { version = "0.3", features = ["Location", "MediaQueryList", "Window"] }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["EventTarget", "History", "Location", "MediaQueryList", "Window"] }
