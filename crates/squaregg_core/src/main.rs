@@ -16,6 +16,8 @@ mod sfx;
 mod skin_choice;
 mod skins;
 mod splash;
+#[cfg(target_arch = "wasm32")]
+mod straight_to_screen;
 mod warm_up;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
@@ -56,6 +58,8 @@ fn main() {
         .init_state::<SystemState>()
         .add_systems(Startup, setup)
         .add_plugins((
+            #[cfg(target_arch = "wasm32")]
+            straight_to_screen::straight_to_screen_plugin,
             layout::layout_plugin,
             button::button_plugin,
             eggs::eggs_plugin,
@@ -73,7 +77,12 @@ fn main() {
 fn setup(mut commands: Commands) {
     // everything is made of textures with soft edges already, and on a phone or a laptop with many
     // pixels this is most of the work of drawing them
-    commands.spawn((Camera2d, Msaa::Off));
+    commands.spawn((
+        Camera2d,
+        Msaa::Off,
+        #[cfg(target_arch = "wasm32")]
+        straight_to_screen::render_graph(),
+    ));
 }
 
 // Generic system that takes a component as a parameter, and will despawn all entities with that component
