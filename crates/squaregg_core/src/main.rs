@@ -55,7 +55,7 @@ fn main() {
         .register_type::<appearance::Appearance>()
         .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
-        .add_systems(Startup, setup)
+        .add_systems(Startup, (setup, controls::make_room_for_hint))
         .add_plugins((
             #[cfg(target_arch = "wasm32")]
             straight_to_screen::straight_to_screen_plugin,

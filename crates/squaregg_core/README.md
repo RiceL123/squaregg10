@@ -14,6 +14,7 @@ gamepad:
 | Move | Arrow keys | D-pad |
 | Start a selection, and again to finish it | Space | South (A / Cross) |
 | Cancel the selection | Backspace | East (B / Circle) |
+| Hint in a puzzle | H | North (Y / Triangle) |
 
 Moving off one side of the board comes back on at the other.
 
@@ -48,11 +49,18 @@ in it, so it's about long combos. There are three ways to get one:
 - Random puzzles have a number like the maps, and the same number is the same puzzle for everyone.
 - 24 were picked. They get harder with their number, but all of them can be played from the start.
 
-There is no time limit, and there are no hints. The bar above the board fills up until the puzzle is solved. Every pop can
-be taken back with the key that cancels a selection, or with Undo below the board. Restart is there too, and can be taken
-back as well. The results say how long it took, how often something was taken back, and how hard the puzzle is. The time
-stands still while a menu is open. The best times of the daily and the picked ones are saved. Puzzles aren't saved as
-replays.
+There is no time limit. The bar above the board fills up until the puzzle is solved. Every pop can be taken back with the
+key that cancels a selection, or with Undo below the board. Restart is there too, and can be taken back as well. Eggs
+don't shake here, but there is help below the board for everyone who wants it:
+
+- Hint (H) tells something about the next pop: first its combo, then also how big its area is, and then it shows where it
+  is. Squaregg Bot looks for a way to the goal from where you are, and that's the first pop of it. If there is none any
+  more, the hint is to undo something.
+- Solution has the bot solve the puzzle from the start. It can be paused, and Go back leads to your own board.
+
+The results say how long it took, how often something was taken back, how many hints there were, and how hard the puzzle
+is. The time stands still while a menu is open or the bot shows the solution. The best times of the daily and the picked
+ones are saved, but only without help. Puzzles aren't saved as replays.
 
 Daily and random puzzles aren't stored anywhere:
 [`generator.rs`](../squaregg_rules/src/puzzles/generator.rs) makes them from their number in a few hundredths of a

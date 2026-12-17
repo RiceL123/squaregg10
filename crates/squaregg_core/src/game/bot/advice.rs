@@ -12,6 +12,7 @@ use crate::{
         pointers::{player_color, OtherPointers, BOT},
         replay::{BoardReplaced, Playback},
         session::is_replay,
+        squaregg::Area,
         view::View,
         GameState, InternalGameState,
     },
@@ -196,7 +197,7 @@ struct MoveLabel;
 
 const FRAME_WIDTH: f32 = 4.;
 /// In front of the eggs, and behind the cursors.
-const FRAME_Z: f32 = 300.;
+pub const FRAME_Z: f32 = 300.;
 const LABEL_SIZE: Vec2 = Vec2::new(22., 24.);
 
 /// The first move is selected like a teammate would do it, and the ones after it get numbers.
@@ -218,37 +219,16 @@ fn show_moves(
         pointers.0.insert(BOT, pointer);
     }
     for (index, popped) in moves.iter().take(MOVES).enumerate() {
-        let rect = area_rect(&popped.area, &config);
         let color = player_color(BOT).with_alpha(1. - 0.2 * index as f32);
-        let half = (rect.size() - FRAME_WIDTH) / 2.;
-        let (wide, high) = (
-            Vec2::new(rect.width(), FRAME_WIDTH),
-            Vec2::new(FRAME_WIDTH, rect.height() - 2. * FRAME_WIDTH),
-        );
         // moves often begin in the same corner, so the numbers take turns
         let side = [(-1., 1.), (1., 1.), (-1., -1.), (1., -1.)][index % 4];
-        let corner = rect.size() / 2. * Vec2::from(side);
+        let corner = area_rect(&popped.area, &config).size() / 2. * Vec2::from(side);
 
         // the first ones are in front
         let z = FRAME_Z - 10. * index as f32;
-        commands
-            .spawn((
-                MoveFrame,
-                Visibility::default(),
-                Transform::from_translation(rect.center().extend(z)),
-            ))
+        spawn_frame(&mut commands, &popped.area, color, z, &config)
+            .insert(MoveFrame)
             .with_children(|frame| {
-                for (size, place) in [
-                    (wide, Vec2::Y * half.y),
-                    (wide, Vec2::NEG_Y * half.y),
-                    (high, Vec2::X * half.x),
-                    (high, Vec2::NEG_X * half.x),
-                ] {
-                    frame.spawn((
-                        Sprite::from_color(color, size),
-                        Transform::from_translation(place.extend(0.)),
-                    ));
-                }
                 frame
                     .spawn((
                         MoveLabel,
@@ -263,6 +243,40 @@ fn show_moves(
                     ));
             });
     }
+}
+
+/// Only the edges of an area, so that its eggs can be seen.
+pub fn spawn_frame<'a>(
+    commands: &'a mut Commands,
+    area: &Area,
+    color: Color,
+    z: f32,
+    config: &GameConfig,
+) -> EntityCommands<'a> {
+    let rect = area_rect(area, config);
+    let half = (rect.size() - FRAME_WIDTH) / 2.;
+    let (wide, high) = (
+        Vec2::new(rect.width(), FRAME_WIDTH),
+        Vec2::new(FRAME_WIDTH, rect.height() - 2. * FRAME_WIDTH),
+    );
+    let mut frame = commands.spawn((
+        Visibility::default(),
+        Transform::from_translation(rect.center().extend(z)),
+    ));
+    frame.with_children(|frame| {
+        for (size, place) in [
+            (wide, Vec2::Y * half.y),
+            (wide, Vec2::NEG_Y * half.y),
+            (high, Vec2::X * half.x),
+            (high, Vec2::NEG_X * half.x),
+        ] {
+            frame.spawn((
+                Sprite::from_color(color, size),
+                Transform::from_translation(place.extend(0.)),
+            ));
+        }
+    });
+    frame
 }
 
 fn turn_labels(view: Res<View>, mut labels: Query<&mut Transform, With<MoveLabel>>) {

@@ -16,7 +16,7 @@ use crate::sfx::Sfx;
 
 pub mod conversions;
 pub mod hint;
-mod input;
+pub mod input;
 mod tiles;
 
 pub fn board_plugin(app: &mut App) {

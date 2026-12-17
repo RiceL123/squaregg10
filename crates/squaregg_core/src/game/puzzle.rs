@@ -1,5 +1,6 @@
 //! Puzzles: a board without a clock, which is solved by getting enough points. Every pop can be taken
-//! back, so the bar below the board has keys for that. The boards are in `squaregg_rules`.
+//! back, so the bar below the board has keys for that, and for hints and the solution. The boards are in
+//! `squaregg_rules`.
 
 use std::time::Duration;
 
@@ -12,12 +13,14 @@ use bevy::{
 use crate::{
     controls::{Action, ActionInput},
     icons::Icon,
+    layout::{Arranged, Layout},
     menu::no_menu,
     sfx::Sfx,
 };
 
 use super::{
     bar::{bar, bar_keys, bar_text, spawn_key, BarKey, KEY_HEIGHT},
+    game_ui::board::input::SelectionSystems,
     playing::TilesPoppedEvent,
     replay::BoardReplaced,
     session::{is_puzzle, map_name, random_map, Mode, Session},
@@ -26,9 +29,17 @@ use super::{
     GameState, InternalGameState,
 };
 
+use hints::{GiveHint, Hints};
+use solution::{is_watching, Solution, StopWatching, WatchSolution};
+
+mod hints;
+pub mod solution;
+mod way;
+
 pub fn puzzle_plugin(app: &mut App) {
     app.init_resource::<Attempt>()
-        .add_observer(remember.run_if(is_puzzle))
+        .add_plugins((hints::hints_plugin, solution::solution_plugin))
+        .add_observer(remember.run_if(is_puzzle).run_if(not(is_watching)))
         .add_observer(undo.run_if(is_puzzle))
         .add_observer(start_over.run_if(is_puzzle))
         .add_observer(show_attempt.run_if(is_puzzle))
@@ -40,11 +51,21 @@ pub fn puzzle_plugin(app: &mut App) {
             Update,
             (
                 press_keys.run_if(no_menu),
-                count_time.run_if(no_menu),
-                check.run_if(resource_changed::<Attempt>),
+                count_time.run_if(no_menu).run_if(not(is_watching)),
+                check
+                    .run_if(resource_changed::<Attempt>)
+                    .run_if(not(is_watching)),
+                show_status.run_if(
+                    resource_changed::<Attempt>
+                        .or_else(resource_changed::<Hints>)
+                        .or_else(resource_changed::<Solution>),
+                ),
+                show_keys,
                 finish,
             )
                 .chain()
+                // a key that ends the solution isn't also one for the board
+                .after(SelectionSystems)
                 .run_if(is_puzzle)
                 .run_if(in_state(GameState::Playing)),
         );
@@ -113,33 +134,48 @@ pub fn time_text(seconds: u32) -> String {
 #[derive(Resource, SettingsGroup, Reflect, Clone, PartialEq, Debug, Default)]
 #[reflect(Resource, SettingsGroup, Default)]
 pub struct SolvedPuzzles {
-    /// With the seconds of the fastest time, such as `sparse/3 161`.
+    /// With the seconds of the fastest time, such as `sparse/3 161`. Times with help don't count, so
+    /// without another one it's `sparse/3 helped`.
     best: Vec<String>,
 }
 
 impl SolvedPuzzles {
-    /// In seconds.
-    pub fn best_time(&self, id: PuzzleId) -> Option<u32> {
+    /// What is saved for it, after its path.
+    fn find(&self, id: PuzzleId) -> Option<&str> {
         let path = id.path();
         let mut all = self.best.iter().filter_map(|solved| solved.split_once(' '));
-        let (_, seconds) = all.find(|(other, _)| *other == path)?;
-        seconds.parse().ok()
+        let (_, best) = all.find(|(other, _)| *other == path)?;
+        Some(best)
+    }
+
+    /// In seconds, without help.
+    pub fn best_time(&self, id: PuzzleId) -> Option<u32> {
+        self.find(id)?.parse().ok()
     }
 
     pub fn contains(&self, id: PuzzleId) -> bool {
-        self.best_time(id).is_some()
+        self.find(id).is_some()
     }
 
-    fn add(&mut self, id: PuzzleId, seconds: u32) {
+    /// For the list, if it's solved.
+    pub fn note(&self, id: PuzzleId) -> Option<String> {
+        let best = self.best_time(id).map(time_text);
+        self.contains(id)
+            .then(|| best.unwrap_or_else(|| "solved".to_string()))
+    }
+
+    /// The time is only there if it was solved without help.
+    fn add(&mut self, id: PuzzleId, seconds: Option<u32>) {
         // nobody looks for one of those again, and there can be very many
         if matches!(id, PuzzleId::Random(_)) {
             return;
         }
         let path = id.path();
-        let seconds = self.best_time(id).map_or(seconds, |best| best.min(seconds));
+        let best = self.best_time(id).into_iter().chain(seconds).min();
+        let best = best.map_or_else(|| "helped".to_string(), |best| best.to_string());
         self.best
             .retain(|solved| solved.split(' ').next() != Some(&path));
-        self.best.push(format!("{path} {seconds}"));
+        self.best.push(format!("{path} {best}"));
     }
 
     /// The next one that isn't solved yet. After the last one it looks from the beginning, and once there
@@ -164,6 +200,10 @@ pub struct Attempt {
     given_up: Vec<Vec<TilesPoppedEvent>>,
     /// How often something was taken back.
     undos: u32,
+    /// How many hints there were.
+    hints: u32,
+    /// The bot has shown how it's solved.
+    watched: bool,
     /// Since the board is there. Starting over doesn't set it back, but nothing counts while a menu is
     /// open.
     time: Duration,
@@ -197,17 +237,36 @@ impl Attempt {
         self.time.as_secs() as u32
     }
 
+    /// What it wasn't solved without.
+    fn help(&self) -> Option<String> {
+        match self.hints {
+            _ if self.watched => Some("the bot's solution".to_string()),
+            0 => None,
+            hints => Some(count(hints, "hint")),
+        }
+    }
+
+    /// Such as "2:41 with 3 hints".
+    pub fn time_and_help(&self) -> String {
+        let time = time_text(self.seconds());
+        match self.help() {
+            None => time,
+            Some(help) => format!("{time} with {help}"),
+        }
+    }
+
     /// For the results.
     pub fn summary(&self, best_time: Option<u32>) -> String {
-        let time = time_text(self.seconds());
-        let undos = match self.undos {
-            0 => "without undoing".to_string(),
-            1 => "with 1 undo".to_string(),
-            undos => format!("with {undos} undos"),
+        let time = self.time_and_help();
+        let undos = match (self.undos, self.help()) {
+            (0, None) => " without undoing".to_string(),
+            (0, Some(_)) => String::new(),
+            (undos, None) => format!(" with {}", count(undos, "undo")),
+            (undos, Some(_)) => format!(" and {}", count(undos, "undo")),
         };
         match best_time.filter(|best| *best < self.seconds()) {
-            Some(best) => format!("in {time} {undos}\nYour best time is {}", time_text(best)),
-            None => format!("in {time} {undos}"),
+            Some(best) => format!("in {time}{undos}\nYour best time is {}", time_text(best)),
+            None => format!("in {time}{undos}"),
         }
     }
 
@@ -221,6 +280,12 @@ impl Attempt {
         }
         (game, stats)
     }
+}
+
+/// Such as "1 undo" and "2 undos".
+fn count(number: u32, what: &str) -> String {
+    let s = if number == 1 { "" } else { "s" };
+    format!("{number} {what}{s}")
 }
 
 /// The results only come once the words about the last pop are gone.
@@ -284,39 +349,143 @@ struct StatusText;
 enum PuzzleKey {
     Undo,
     StartOver,
+    Hint,
+    Solution,
+    // the ones while the bot shows that
+    Pause,
+    GoBack,
 }
 
-fn spawn_bar(mut commands: Commands, input: ActionInput) {
-    let undo = BarKey {
-        icon: Icon::Undo,
-        label: "Undo".to_string(),
-        tip: format!("Take back a pop ({})", input.key_name(Action::Cancel)),
+impl PuzzleKey {
+    const ALL: [Self; 6] = [
+        Self::Undo,
+        Self::StartOver,
+        Self::Hint,
+        Self::Solution,
+        Self::Pause,
+        Self::GoBack,
+    ];
+
+    fn is_there(self, solution: &Solution) -> bool {
+        match self {
+            Self::Pause => solution.paused().is_some(),
+            Self::GoBack => matches!(solution, Solution::Shown(_)),
+            _ => !matches!(solution, Solution::Shown(_)),
+        }
+    }
+
+    fn looks(
+        self,
+        hints: &Hints,
+        solution: &Solution,
+        layout: &Layout,
+        input: &ActionInput,
+    ) -> BarKey {
+        let with_key = |tip: &str, action| format!("{tip} ({})", input.key_name(action));
+        let (icon, label, tip) = match self {
+            Self::Undo => {
+                let tip = with_key("Take back a pop", Action::Cancel);
+                (Icon::Undo, "Undo", tip)
+            }
+            Self::StartOver => {
+                // there isn't enough room for all of the labels on a phone held upright
+                let label = if layout.portrait { "" } else { "Restart" };
+                (Icon::Restart, label, "All eggs come back".to_string())
+            }
+            Self::Hint => return hints.key(input),
+            Self::Solution => {
+                let tip = "Watch the bot solve it".to_string();
+                (Icon::Play, "Solution", tip)
+            }
+            Self::Pause => match solution.paused() {
+                Some(true) => (Icon::Play, "", with_key("Play", Action::Select)),
+                _ => (Icon::Pause, "", with_key("Pause", Action::Select)),
+            },
+            Self::GoBack => {
+                let tip = with_key("Back to your own board", Action::Cancel);
+                (Icon::Undo, "Go back", tip)
+            }
+        };
+        BarKey {
+            icon,
+            label: label.to_string(),
+            tip,
+        }
+    }
+}
+
+/// As wide as "Next: 3 combo, area 12", so that the keys beside it stay where they are when the text
+/// changes.
+const STATUS_WIDTH: f32 = 22. * 12.;
+
+/// A phone held upright only has room for it above the keys.
+fn status_place(layout: &Layout) -> Node {
+    let (width, justify_content) = match layout.portrait {
+        true => (Val::Percent(100.), JustifyContent::Center),
+        false => (Val::Auto, JustifyContent::End),
     };
-    let restart = BarKey {
-        icon: Icon::Restart,
-        label: "Restart".to_string(),
-        tip: "All eggs come back".to_string(),
-    };
+    Node {
+        width,
+        min_width: Val::Px(STATUS_WIDTH),
+        justify_content,
+        ..default()
+    }
+}
+
+fn spawn_bar(
+    mut commands: Commands,
+    hints: Res<Hints>,
+    solution: Res<Solution>,
+    layout: Res<Layout>,
+    input: ActionInput,
+) {
     commands
         .spawn((DespawnOnExit(GameState::Playing), bar()))
         .with_children(|bar| {
-            bar.spawn((StatusText, bar_text()));
+            bar.spawn(Arranged::new(status_place))
+                .with_child((StatusText, bar_text()));
             bar.spawn(bar_keys()).with_children(|keys| {
-                spawn_key(keys, PuzzleKey::Undo, undo, KEY_HEIGHT);
-                spawn_key(keys, PuzzleKey::StartOver, restart, KEY_HEIGHT);
+                for key in PuzzleKey::ALL {
+                    let looks = key.looks(&hints, &solution, &layout, &input);
+                    spawn_key(keys, key, looks, KEY_HEIGHT);
+                }
             });
         });
 }
 
 fn press_keys(
     mut commands: Commands,
+    input: ActionInput,
     mut presses: MessageReader<PointerPress>,
     keys: Query<&PuzzleKey>,
+    mut solution: ResMut<Solution>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
-    match presses.read().find_map(|press| keys.get(press.entity).ok()) {
-        Some(PuzzleKey::Undo) => commands.trigger(Undo),
-        Some(PuzzleKey::StartOver) => commands.trigger(StartOver),
-        None => {}
+    let clicked = presses.read().find_map(|press| keys.get(press.entity).ok());
+    let with_key = || {
+        // the board has the one for Undo
+        let all = [
+            (PuzzleKey::Hint, Action::Hint),
+            (PuzzleKey::Pause, Action::Select),
+            (PuzzleKey::GoBack, Action::Cancel),
+        ];
+        let mut there = all.into_iter().filter(|(key, _)| key.is_there(&solution));
+        let (key, _) = there.find(|(_, action)| input.just_pressed(*action))?;
+        Some(key)
+    };
+    let Some(key) = clicked.copied().or_else(with_key) else {
+        return;
+    };
+    match key {
+        PuzzleKey::Undo => commands.trigger(Undo),
+        PuzzleKey::StartOver => commands.trigger(StartOver),
+        PuzzleKey::Hint => commands.trigger(GiveHint),
+        PuzzleKey::Solution => commands.trigger(WatchSolution),
+        PuzzleKey::GoBack => commands.trigger(StopWatching),
+        PuzzleKey::Pause => {
+            solution.pause_or_play();
+            sfx.write(Sfx::Select);
+        }
     }
 }
 
@@ -328,36 +497,71 @@ fn count_time(time: Res<Time>, mut attempt: ResMut<Attempt>) {
     }
 }
 
-/// After every change it looks at whether that was enough, and whether it can go on.
+/// After every change it looks at whether that was enough.
 fn check(
     mut commands: Commands,
     session: Res<Session>,
     state: Res<InternalGameState>,
     mut attempt: ResMut<Attempt>,
     mut solved: ResMut<SolvedPuzzles>,
-    mut text: Single<&mut Text, With<StatusText>>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let Mode::Puzzle(id) = session.mode else {
         return;
     };
-    let missing = id.puzzle().goal - state.0.score;
-    if missing > 0 {
-        let is_stuck = areas_to_pop(&state.0.board).is_empty();
-        text.set_if_neq(Text(status(missing, is_stuck)));
-        return;
-    }
-    text.set_if_neq(Text::new("Solved!"));
-    if attempt.solved.is_none() {
+    if state.0.score >= id.puzzle().goal && attempt.solved.is_none() {
         attempt.solved = Some(Timer::new(LAST_LOOK, TimerMode::Once));
-        solved.add(id, attempt.seconds());
+        let seconds = attempt.help().is_none().then(|| attempt.seconds());
+        solved.add(id, seconds);
         commands.queue(SaveSettingsSync::IfChanged);
         commands.trigger(PuzzleSolved);
         sfx.write(Sfx::Solved);
     }
 }
 
-/// Short enough to be beside the keys on a phone.
+/// What the last hint said, or how it's going.
+fn show_status(
+    session: Res<Session>,
+    state: Res<InternalGameState>,
+    attempt: Res<Attempt>,
+    hints: Res<Hints>,
+    solution: Res<Solution>,
+    mut text: Single<&mut Text, With<StatusText>>,
+) {
+    let Mode::Puzzle(id) = session.mode else {
+        return;
+    };
+    let says = || solution.text().or_else(|| hints.text());
+    let now = match attempt.solved {
+        Some(_) => "Solved!".to_string(),
+        None => says().unwrap_or_else(|| {
+            let missing = id.puzzle().goal - state.0.score;
+            status(missing, areas_to_pop(&state.0.board).is_empty())
+        }),
+    };
+    text.set_if_neq(Text(now));
+}
+
+fn show_keys(
+    hints: Res<Hints>,
+    solution: Res<Solution>,
+    layout: Res<Layout>,
+    input: ActionInput,
+    mut keys: Query<(&PuzzleKey, &mut BarKey, &mut Node)>,
+) {
+    for (key, mut looks, mut node) in &mut keys {
+        looks.set_if_neq(key.looks(&hints, &solution, &layout, &input));
+        let display = match key.is_there(&solution) {
+            true => Display::Flex,
+            false => Display::None,
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+/// Short enough to be beside the keys.
 fn status(missing: i32, is_stuck: bool) -> String {
     let points = if missing == 1 { "point" } else { "points" };
     match is_stuck {
@@ -446,16 +650,16 @@ mod tests {
             id(Kind::Sparse, 2),
             id(Kind::Sparse, 3),
         );
-        solved.add(first, 40);
+        solved.add(first, Some(40));
         assert_eq!(solved.next_after(first), second);
-        solved.add(second, 40);
+        solved.add(second, None);
         assert_eq!(solved.next_after(first), third);
 
         let last = PuzzleId::all_picked().last().unwrap();
-        solved.add(last, 40);
+        solved.add(last, Some(40));
         assert_eq!(solved.next_after(last), third);
         for id in PuzzleId::all_picked() {
-            solved.add(id, 40);
+            solved.add(id, Some(40));
         }
         for id in [third, PuzzleId::Daily(20_804), PuzzleId::Random(7)] {
             assert!(matches!(solved.next_after(id), PuzzleId::Random(_)));
@@ -466,18 +670,35 @@ mod tests {
     fn only_the_best_time_is_saved() {
         let mut solved = SolvedPuzzles::default();
         let (first, tenth) = (id(Kind::Sparse, 1), id(Kind::Sparse, 10));
-        solved.add(tenth, 200);
+        solved.add(tenth, Some(200));
         for seconds in [161, 170, 150] {
-            solved.add(first, seconds);
+            solved.add(first, Some(seconds));
         }
-        solved.add(PuzzleId::Daily(20_804), 30);
-        solved.add(PuzzleId::Random(7), 30);
+        solved.add(PuzzleId::Daily(20_804), Some(30));
+        solved.add(PuzzleId::Random(7), Some(30));
         assert_eq!(
             solved.best,
             ["sparse/10 200", "sparse/1 150", "daily/2026-12-17 30"]
         );
         assert_eq!(solved.best_time(first), Some(150));
         assert_eq!(solved.best_time(id(Kind::Dense, 1)), None);
+    }
+
+    #[test]
+    fn times_with_help_do_not_count() {
+        let mut solved = SolvedPuzzles::default();
+        let first = id(Kind::Sparse, 1);
+        assert_eq!(solved.note(first), None);
+        solved.add(first, None);
+        assert!(solved.contains(first));
+        assert_eq!(solved.best_time(first), None);
+        assert_eq!(solved.note(first).as_deref(), Some("solved"));
+
+        for seconds in [Some(161), None] {
+            solved.add(first, seconds);
+            assert_eq!(solved.best, ["sparse/1 161"]);
+        }
+        assert_eq!(solved.note(first).as_deref(), Some("2:41"));
     }
 
     #[test]
@@ -492,6 +713,11 @@ mod tests {
             attempt.summary(Some(65)),
             "in 2:41 with 4 undos\nYour best time is 1:05"
         );
+        attempt.hints = 1;
+        assert_eq!(attempt.summary(None), "in 2:41 with 1 hint and 4 undos");
+        assert_eq!(attempt.time_and_help(), "2:41 with 1 hint");
+        (attempt.undos, attempt.watched) = (0, true);
+        assert_eq!(attempt.summary(None), "in 2:41 with the bot's solution");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Choosing a puzzle: the one of today, a random one, or one of those that were picked. All of them can
-//! be played from the start, and the solved ones show the best time.
+//! be played from the start, and the solved ones show the best time, if there is one without help.
 
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
@@ -7,7 +7,7 @@ use crate::{
     background::PANEL_COLOR,
     button::{button, spawn_button, InGrid, COMPACT_BUTTON_SIZE},
     game::{
-        puzzle::{kind_name, random_puzzle, short_name, time_text, today, SolvedPuzzles},
+        puzzle::{kind_name, random_puzzle, short_name, today, SolvedPuzzles},
         session::Session,
         squaregg::{Kind, PuzzleId},
     },
@@ -85,9 +85,10 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                 })
                 .with_children(|cards| {
                     for (id, title) in [(daily, "Daily puzzle"), (random, "Random puzzle")] {
-                        let best = solved.best_time(id);
+                        let best = solved.note(id);
+                        let is_solved = best.is_some();
                         let note = match best {
-                            Some(best) => format!("{}, {}", short_name(id), time_text(best)),
+                            Some(best) => format!("{}, {best}", short_name(id)),
                             None => short_name(id),
                         };
                         let card = Card {
@@ -95,7 +96,7 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                             size: WIDE_CARD_SIZE,
                             title: title.to_string(),
                             note,
-                            solved: best.is_some(),
+                            solved: is_solved,
                             selected: selected == id,
                         };
                         card.spawn(cards);
@@ -122,16 +123,15 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                         column.spawn(Text::new(kind_name(kind)));
                         column.spawn(grid()).with_children(|grid| {
                             for (index, id) in PuzzleId::all_picked_of(kind).enumerate() {
-                                let best = solved.best_time(id);
+                                let best = solved.note(id);
+                                let is_solved = best.is_some();
+                                let difficulty = id.puzzle().difficulty.name();
                                 let card = Card {
                                     id,
                                     size: CARD_SIZE,
                                     title: (index + 1).to_string(),
-                                    note: match best {
-                                        Some(best) => time_text(best),
-                                        None => id.puzzle().difficulty.name().to_string(),
-                                    },
-                                    solved: best.is_some(),
+                                    note: best.unwrap_or_else(|| difficulty.to_string()),
+                                    solved: is_solved,
                                     selected: selected == id,
                                 };
                                 card.spawn(grid);

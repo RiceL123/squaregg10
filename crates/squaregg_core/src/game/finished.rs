@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     coop::{Connection, Status},
-    puzzle::{puzzle_name, time_text, Attempt, SolvedPuzzles},
+    puzzle::{puzzle_name, Attempt, SolvedPuzzles},
     replay::{Playback, Recording},
     session::{map_name, random_map, Mode, Session},
     squaregg::PuzzleId,
@@ -265,7 +265,7 @@ fn results_action(
                 Mode::Puzzle(id) => {
                     let (name, path) = (puzzle_name(id), Route::Puzzle(id).path());
                     let difficulty = id.puzzle().difficulty.name();
-                    let time = time_text(attempt.seconds());
+                    let time = attempt.time_and_help();
                     format!(
                         "I solved a Squaregg puzzle in {time}! {name}, {difficulty}. Can you? \
                         {WEBSITE}{path}"

@@ -11,7 +11,7 @@ use crate::{
         coop::Connection,
         playing::SelectionRejected,
         pointers::{OwnPointer, Pointer},
-        puzzle::Undo,
+        puzzle::{solution::is_watching, Undo},
         session::{is_replay, Mode, Session},
         squaregg::{Area, COLS, ROWS},
         view::{Pressing, View},
@@ -42,7 +42,8 @@ pub fn input_plugin(app: &mut App) {
                     // the menu that can be opened on top of the round has its own use for these
                     (select_with_pointer, select_with_keys)
                         .chain()
-                        .run_if(no_menu),
+                        .run_if(no_menu)
+                        .run_if(not(is_watching)),
                     share_pointer,
                     finish_selection,
                 )
@@ -100,7 +101,7 @@ const CLICK_DISTANCE: f32 = 16.;
 const REPEAT_DELAY: Duration = Duration::from_millis(220);
 const REPEAT_INTERVAL: Duration = Duration::from_millis(60);
 
-fn reset_selection(mut selection: ResMut<Selection>, mut cursor: ResMut<Cursor>) {
+pub fn reset_selection(mut selection: ResMut<Selection>, mut cursor: ResMut<Cursor>) {
     *selection = Selection::default();
     // keyboard players keep their cursor when they play again
     cursor.corner = None;

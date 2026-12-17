@@ -15,16 +15,18 @@ pub enum Action {
     Right,
     Select,
     Cancel,
+    Hint,
 }
 
 impl Action {
-    pub const ALL: [Action; 6] = [
+    pub const ALL: [Action; 7] = [
         Action::Up,
         Action::Down,
         Action::Left,
         Action::Right,
         Action::Select,
         Action::Cancel,
+        Action::Hint,
     ];
 
     pub fn label(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Action {
             Action::Right => "Move right",
             Action::Select => "Start / finish selection",
             Action::Cancel => "Cancel selection",
+            Action::Hint => "Hint in a puzzle",
         }
     }
 }
@@ -69,6 +72,7 @@ pub struct Controls {
     right: Binding,
     select: Binding,
     cancel: Binding,
+    hint: Binding,
 }
 
 impl Default for Controls {
@@ -80,6 +84,7 @@ impl Default for Controls {
             right: Binding::new(KeyCode::ArrowRight, GamepadButton::DPadRight),
             select: Binding::new(KeyCode::Space, GamepadButton::South),
             cancel: Binding::new(KeyCode::Backspace, GamepadButton::East),
+            hint: Binding::new(KeyCode::KeyH, GamepadButton::North),
         }
     }
 }
@@ -93,6 +98,7 @@ impl Controls {
             Action::Right => self.right,
             Action::Select => self.select,
             Action::Cancel => self.cancel,
+            Action::Hint => self.hint,
         }
     }
 
@@ -110,6 +116,42 @@ impl Controls {
             Action::Right => &mut self.right,
             Action::Select => &mut self.select,
             Action::Cancel => &mut self.cancel,
+            Action::Hint => &mut self.hint,
+        }
+    }
+
+    /// The hints came later than the others, so in saved controls another action may already have their
+    /// key or their gamepad button. Then they get one that is free.
+    fn make_room_for_hint(&mut self) {
+        // one more than there are other actions
+        const KEYS: [KeyCode; 7] = [
+            KeyCode::KeyH,
+            KeyCode::KeyT,
+            KeyCode::KeyG,
+            KeyCode::KeyY,
+            KeyCode::KeyB,
+            KeyCode::KeyN,
+            KeyCode::KeyV,
+        ];
+        const BUTTONS: [GamepadButton; 7] = [
+            GamepadButton::North,
+            GamepadButton::West,
+            GamepadButton::LeftTrigger,
+            GamepadButton::RightTrigger,
+            GamepadButton::LeftTrigger2,
+            GamepadButton::RightTrigger2,
+            GamepadButton::Select,
+        ];
+        let others = Action::ALL.into_iter().filter(|a| *a != Action::Hint);
+        let others: Vec<_> = others.map(|action| self.get(action)).collect();
+        let Binding { key, button } = self.hint;
+        if others.iter().any(|other| other.key == key) {
+            let is_free = |key: &KeyCode| others.iter().all(|other| other.key != *key);
+            self.hint.key = KEYS.into_iter().find(is_free).unwrap_or(key);
+        }
+        if others.iter().any(|other| other.button == button) {
+            let is_free = |button: &GamepadButton| others.iter().all(|o| o.button != *button);
+            self.hint.button = BUTTONS.into_iter().find(is_free).unwrap_or(button);
         }
     }
 
@@ -134,6 +176,11 @@ impl Controls {
         }
         self.get_mut(action).button = button;
     }
+}
+
+/// Once the saved controls are there.
+pub fn make_room_for_hint(mut controls: ResMut<Controls>) {
+    controls.bypass_change_detection().make_room_for_hint();
 }
 
 /// Exists while the settings screen waits for the new key or button of an action.
@@ -174,6 +221,22 @@ mod tests {
 
         assert_eq!(controls.get(Action::Select).key, KeyCode::Backspace);
         assert_eq!(controls.get(Action::Cancel).key, KeyCode::Space);
+    }
+
+    #[test]
+    fn the_hints_do_not_take_a_key_that_someone_already_uses() {
+        let mut controls = Controls::default();
+        controls.make_room_for_hint();
+        assert_eq!(controls, Controls::default());
+
+        // as it was saved when there were no hints
+        controls.left.key = KeyCode::KeyH;
+        controls.right.key = KeyCode::KeyT;
+        controls.cancel.button = GamepadButton::North;
+        controls.make_room_for_hint();
+        let hint = controls.get(Action::Hint);
+        assert_eq!(hint, Binding::new(KeyCode::KeyG, GamepadButton::West));
+        assert_eq!(controls.get(Action::Left).key, KeyCode::KeyH);
     }
 
     #[test]
