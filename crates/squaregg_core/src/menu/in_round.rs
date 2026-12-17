@@ -96,7 +96,7 @@ fn setup(mut commands: Commands, session: Res<Session>) {
 
 /// The results take over when the time is up.
 fn close(mut menu_state: ResMut<NextState<MenuState>>) {
-    *menu_state = NextState::PendingIfDifferent(MenuState::Disabled);
+    menu_state.set_if_different(MenuState::Disabled);
 }
 
 fn cover_round(
