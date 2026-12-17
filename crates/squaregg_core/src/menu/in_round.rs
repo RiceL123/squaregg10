@@ -7,7 +7,11 @@ use crate::{
     background::PANEL_COLOR,
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
     despawn_screen,
-    game::{clock_text, GameState, InternalGameState},
+    game::{
+        clock_text,
+        session::{Mode, Session},
+        GameState, InternalGameState,
+    },
     SystemState,
 };
 
@@ -38,13 +42,22 @@ struct RoundCover;
 struct Clock;
 
 const COVER_COLOR: Color = Color::srgba(0.07, 0.07, 0.08, 0.72);
+/// Only when playing alone: in co-op it's everyone's round, and a replay has its time bar.
+const NEW_ROUND_BUTTONS: [(MenuButtonAction, &str); 2] = [
+    (MenuButtonAction::Restart, "Restart"),
+    (MenuButtonAction::NewMap, "New map"),
+];
 const BUTTONS: [(MenuButtonAction, &str); 3] = [
     (MenuButtonAction::HowToPlay, "How to play"),
     (MenuButtonAction::Settings, "Settings"),
     (MenuButtonAction::Home, "Home"),
 ];
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, session: Res<Session>) {
+    let buttons: Vec<_> = match session.mode {
+        Mode::Solo => NEW_ROUND_BUTTONS.into_iter().chain(BUTTONS).collect(),
+        Mode::Coop | Mode::Replay => BUTTONS.to_vec(),
+    };
     commands
         .spawn((
             OnInRoundMenu,
@@ -69,11 +82,11 @@ fn setup(mut commands: Commands) {
                 },
             ));
             screen
-                .spawn(button_list(1 + BUTTONS.len(), 16.))
+                .spawn(button_list(1 + buttons.len(), 16.))
                 .with_children(|list| {
                     let resume = (MenuButtonAction::Resume, AutoFocus);
                     spawn_button(list, resume, COMPACT_BUTTON_SIZE, "Resume");
-                    for (action, text) in BUTTONS {
+                    for (action, text) in buttons {
                         spawn_button(list, action, COMPACT_BUTTON_SIZE, text);
                     }
                 });

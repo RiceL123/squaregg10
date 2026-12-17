@@ -7,6 +7,7 @@ use crate::{
     game::{
         coop, go_home,
         session::{random_map, Session},
+        GameState,
     },
     layout::{Arranged, Layout},
     route::{OpenRoute, Route},
@@ -151,6 +152,10 @@ pub enum MenuButtonAction {
     MainMenu,
     /// Closes the menu on top of a round.
     Resume,
+    /// Begins the round again, with the same map.
+    Restart,
+    /// Begins another round instead.
+    NewMap,
     /// Leaves the round.
     Home,
 }
@@ -232,7 +237,8 @@ fn menu_action(
     mut app_exit_events: MessageWriter<AppExit>,
     mut menu_state: ResMut<NextState<MenuState>>,
     system_state: Res<State<SystemState>>,
-    mut game_state: ResMut<NextState<SystemState>>,
+    mut next_system_state: ResMut<NextState<SystemState>>,
+    mut game_state: ResMut<NextState<GameState>>,
     mut session: ResMut<Session>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
@@ -245,7 +251,7 @@ fn menu_action(
         }
         MenuButtonAction::Play => {
             *session = Session::solo(random_map());
-            game_state.set(SystemState::Game);
+            next_system_state.set(SystemState::Game);
             menu_state.set(MenuState::Disabled);
         }
         MenuButtonAction::MainMenu => menu_state.set(match system_state.get() {
@@ -253,6 +259,15 @@ fn menu_action(
             _ => MenuState::Main,
         }),
         MenuButtonAction::Resume => menu_state.set(MenuState::Disabled),
+        MenuButtonAction::Restart | MenuButtonAction::NewMap => {
+            let map = match action {
+                MenuButtonAction::Restart => session.round.map,
+                _ => random_map(),
+            };
+            *session = Session::solo(map);
+            game_state.set(GameState::Starting);
+            menu_state.set(MenuState::Disabled);
+        }
         MenuButtonAction::Home => commands.run_system_cached(go_home),
         MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),
         MenuButtonAction::Maps => menu_state.set(MenuState::Maps),

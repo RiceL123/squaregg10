@@ -19,7 +19,7 @@ Moving off one side of the board comes back on at the other.
 
 All of these can be changed under Settings in the game, and are saved.
 
-Escape, Start on a gamepad, or ☰ beside the score opens a menu with how to play and the settings. The round isn't paused
+Escape, Start on a gamepad, or ☰ beside the score opens a menu to restart, get a new map, see how to play and change the settings. The round isn't paused
 meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home.
 
 On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
