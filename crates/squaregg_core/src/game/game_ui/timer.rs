@@ -25,9 +25,7 @@ pub fn timer_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Playing))
                 .run_if(not(is_scrubbing))
                 .run_if(not(is_paused))
-                .run_if(not(resource_exists::<Advice>))
-                // or it could still end a round that the player just left
-                .run_if(in_state(SystemState::Game)),
+                .run_if(not(resource_exists::<Advice>)),
         )
         .add_systems(
             Update,

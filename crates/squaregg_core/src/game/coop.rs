@@ -339,8 +339,7 @@ fn receive(
     mut session: ResMut<Session>,
     mut team_stats: ResMut<TeamStats>,
     mut teammate: ResMut<Teammate>,
-    system_state: Res<State<SystemState>>,
-    game_state: Res<State<GameState>>,
+    game_state: Option<Res<State<GameState>>>,
     mut next_system_state: ResMut<NextState<SystemState>>,
     mut next_menu_state: ResMut<NextState<MenuState>>,
     mut next_game_state: ResMut<NextState<GameState>>,
@@ -351,9 +350,10 @@ fn receive(
     };
     transport.frame();
 
-    let in_game = *system_state.get() == SystemState::Game;
+    let game_state = game_state.map(|state| *state.get());
+    let in_game = game_state.is_some();
     // What happens in a round has to wait until its board is there.
-    if in_game && matches!(game_state.get(), GameState::Disabled | GameState::Starting) {
+    if game_state == Some(GameState::Starting) {
         return;
     }
 
@@ -425,7 +425,7 @@ fn receive(
         connection.0 = None;
         *teammate = Teammate::default();
         // the results and replays go on without it
-        if in_game && (*game_state.get() == GameState::Finished || session.mode != Mode::Coop) {
+        if in_game && (game_state == Some(GameState::Finished) || session.mode != Mode::Coop) {
             *status = Status::Offline;
             return;
         }

@@ -2,19 +2,13 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::{sfx::Sfx, SystemState};
+use crate::sfx::Sfx;
 
 use super::{session::Session, GameState};
 
 pub fn starting_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Starting), game_starting_setup)
-        .add_systems(
-            Update,
-            countdown
-                .run_if(in_state(GameState::Starting))
-                // or it could still start a round that the player just left
-                .run_if(in_state(SystemState::Game)),
-        );
+        .add_systems(Update, countdown.run_if(in_state(GameState::Starting)));
 }
 
 #[derive(Component)]

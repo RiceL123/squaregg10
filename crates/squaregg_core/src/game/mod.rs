@@ -25,7 +25,7 @@ pub mod view;
 
 pub fn game_plugin(app: &mut App) {
     let session = Session::solo(random_map());
-    app.init_state::<GameState>()
+    app.add_sub_state::<GameState>()
         .insert_resource(InternalGameState(Squaregg::from_round(&session.round)))
         .insert_resource(session)
         .add_plugins((
@@ -39,8 +39,6 @@ pub fn game_plugin(app: &mut App) {
             view::view_plugin,
             team_stats::team_stats_plugin,
         ))
-        .add_systems(OnEnter(SystemState::Game), game_setup)
-        .add_systems(OnExit(SystemState::Game), game_cleanup)
         .add_systems(OnEnter(GameState::Starting), new_round)
         .add_plugins((starting::starting_plugin, finished::finished_plugin))
         .add_systems(
@@ -50,28 +48,21 @@ pub fn game_plugin(app: &mut App) {
         );
 }
 
-#[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
+/// There is none of these in the menu.
+#[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, SubStates)]
+#[source(SystemState = SystemState::Game)]
 pub enum GameState {
+    #[default]
     Starting,
     Playing,
     Finished,
-    #[default]
-    Disabled,
 }
 
 #[derive(Resource)]
 pub struct InternalGameState(Squaregg);
 
-fn game_setup(mut game_state: ResMut<NextState<GameState>>) {
-    game_state.set(GameState::Starting);
-}
-
 pub fn new_round(session: Res<Session>, mut internal_game_state: ResMut<InternalGameState>) {
     internal_game_state.0 = Squaregg::from_round(&session.round);
-}
-
-fn game_cleanup(mut game_state: ResMut<NextState<GameState>>) {
-    game_state.set(GameState::Disabled);
 }
 
 /// With Escape, or with a gamepad's start button.
@@ -79,7 +70,7 @@ fn open_menu(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
-    game_state: Res<State<GameState>>,
+    game_state: Option<Res<State<GameState>>>,
     menu_state: Res<State<MenuState>>,
     mut next_menu_state: ResMut<NextState<MenuState>>,
 ) {
@@ -91,12 +82,14 @@ fn open_menu(
         return;
     }
 
-    match game_state.get() {
-        GameState::Starting | GameState::Playing => next_menu_state.set(match menu_state.get() {
-            MenuState::InRound => MenuState::Disabled,
-            _ => MenuState::InRound,
-        }),
-        GameState::Finished | GameState::Disabled if escape => commands.run_system_cached(go_home),
+    match game_state.as_deref().map(State::get) {
+        Some(GameState::Starting | GameState::Playing) => {
+            next_menu_state.set(match menu_state.get() {
+                MenuState::InRound => MenuState::Disabled,
+                _ => MenuState::InRound,
+            })
+        }
+        Some(GameState::Finished) | None if escape => commands.run_system_cached(go_home),
         _ => {}
     }
 }
