@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2b2c2f">
+<meta name="description" content="Squaregg: clear tiles in a rectangle that add up to 10.">
+<title>Squaregg</title>
+<link rel="icon" type="image/png" href="assets/egg.png">
+<link rel="modulepreload" href="pkg/squaregg.js">
+<link rel="preload" href="pkg/squaregg_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2c2f; color: #ececec; font: 16px/1.5 system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; }
+  #squaregg { display: block; outline: none; }
+  #status { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; padding: 24px; pointer-events: none; }
+  #status img { width: 80px; height: 80px; image-rendering: pixelated; animation: wobble 1.6s ease-in-out infinite; }
+  #status.error img { animation: none; }
+  #status[hidden] { display: none; }
+  @keyframes wobble { 50% { transform: translateX(12px) rotate(8deg); } }
+  @media (prefers-reduced-motion: reduce) { #status img { animation: none; } }
+</style>
+</head>
+<body>
+<div id="game"><canvas id="squaregg"></canvas></div>
+<div id="status" role="status"><img src="assets/egg.png" alt=""><span>Loading Squaregg…</span></div>
+<script type="module">
+import init from "./pkg/squaregg.js";
+
+const status = document.getElementById("status");
+const fail = (message) => {
+  status.hidden = false;
+  status.className = "error";
+  status.querySelector("span").textContent = message;
+};
+
+if (!document.createElement("canvas").getContext("webgl2")) {
+  fail("Squaregg needs WebGL 2, which this browser doesn't support or has turned off.");
+} else {
+  try {
+    await init();
+    status.hidden = true;
+  } catch (error) {
+    // winit throws this on purpose to hand control to the browser's event loop.
+    if (String(error).includes("Using exceptions for control flow")) {
+      status.hidden = true;
+    } else {
+      console.error(error);
+      fail("Squaregg couldn't start. Reload the page to try again.");
+    }
+  }
+}
+</script>
+</body>
+</html>
