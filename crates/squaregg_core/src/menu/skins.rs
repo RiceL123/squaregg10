@@ -4,14 +4,14 @@
 use std::collections::HashMap;
 
 use bevy::{
-    input::mouse::MouseWheel, input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync,
-    ui_widgets::Activate,
+    input::mouse::MouseWheel, input_focus::AutoFocus, platform::time::Instant, prelude::*,
+    settings::SaveSettingsSync, ui_widgets::Activate,
 };
 
 use crate::{
     background::PANEL_COLOR,
     button::{button, spawn_button, BUTTON_SIZE},
-    eggs::{EggImages, EggSource, NUMBERS, SAMPLE_ASPECT},
+    eggs::{sample_image, Egg, EggImages, EggSource, NUMBERS, PAINT_TIME, SAMPLE, SAMPLE_ASPECT},
     layout::{Arranged, Layout},
     skin_choice::{Look, SkinChoice},
     skins::SKINS,
@@ -338,27 +338,40 @@ fn border(look: Look, choice: &SkinChoice) -> BorderColor {
     })
 }
 
-/// At most one in a frame, so that the screen is there at once. They are kept for the next time.
+/// A few eggs in every frame, so that the screen is there at once. The samples are kept for the next
+/// time.
 fn paint_samples(
     mut commands: Commands,
     source: Res<EggSource>,
-    mut painted: Local<HashMap<&'static str, Handle<Image>>>,
+    mut kept: Local<HashMap<&'static str, Handle<Image>>>,
+    mut unfinished: Local<Option<(Entity, Vec<Egg>)>>,
     mut images: ResMut<Assets<Image>>,
     mut samples: Query<(Entity, &Sample, &mut ImageNode)>,
 ) {
+    let start = Instant::now();
     for (entity, Sample(look), mut node) in &mut samples {
-        commands.entity(entity).remove::<Sample>();
         // the player's own one can look different every time
-        let kept = painted
-            .get(look.id())
-            .filter(|_| !matches!(look, Look::Own(_)));
-        if let Some(sample) = kept {
-            node.image = sample.clone();
-            continue;
-        }
-        node.image = images.add(source.paint_sample(*look));
-        painted.insert(look.id(), node.image.clone());
-        return;
+        let sample = kept.get(look.id());
+        let sample = sample.filter(|_| !matches!(look, Look::Own(_)));
+        node.image = match sample {
+            Some(sample) => sample.clone(),
+            None => {
+                let mut eggs = match unfinished.take() {
+                    Some((of, eggs)) if of == entity => eggs,
+                    _ => Vec::new(),
+                };
+                while eggs.len() < SAMPLE.len() {
+                    if start.elapsed() > PAINT_TIME {
+                        *unfinished = Some((entity, eggs));
+                        return;
+                    }
+                    eggs.push(source.paint_for_sample(*look, SAMPLE[eggs.len()]));
+                }
+                images.add(sample_image(&eggs))
+            }
+        };
+        kept.insert(look.id(), node.image.clone());
+        commands.entity(entity).remove::<Sample>();
     }
 }
 

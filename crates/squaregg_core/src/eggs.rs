@@ -50,13 +50,15 @@ const NUMBER_DOWN: f32 = 0.045;
 const MIP_LEVELS: u32 = 4;
 
 /// How long painting may take in a frame, after which it goes on in the next one.
-const PAINT_TIME: Duration = Duration::from_millis(5);
+pub const PAINT_TIME: Duration = Duration::from_millis(5);
 
 #[derive(Resource)]
 pub struct EggSource {
     egg: Handle<Image>,
     /// The egg as big as a cell, once it has loaded.
     pixels: Vec<u8>,
+    /// And as big as it is in the samples.
+    small: Vec<u8>,
 }
 
 /// Exists once `egg.png` has loaded.
@@ -70,7 +72,7 @@ pub struct EggImages {
 }
 
 /// An egg at every size from the biggest to the smallest.
-type Egg = Vec<Vec<u8>>;
+pub type Egg = Vec<Vec<u8>>;
 
 /// The eggs that have been painted so far, until all of them are shown at once.
 #[derive(Resource)]
@@ -119,6 +121,7 @@ fn load_egg(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(EggSource {
         egg: asset_server.load("egg.png"),
         pixels: Vec::new(),
+        small: Vec::new(),
     });
 }
 
@@ -135,6 +138,7 @@ fn start_painting(
             return;
         };
         source.pixels = shrink(&pixels, size, CELL);
+        source.small = shrink(&pixels, size, SAMPLE_CELL);
     }
     commands.insert_resource(Painting {
         look: choice.look(),
@@ -189,7 +193,7 @@ fn paint_eggs(
     });
 }
 
-/// A few eggs of a skin in one small picture.
+/// The eggs that are in a sample of a skin, which is one small picture.
 pub const SAMPLE: [i32; 5] = [1, 3, 5, 7, 9];
 const SAMPLE_CELL: u32 = 96;
 /// An egg is narrower than it is high.
@@ -199,14 +203,14 @@ pub const SAMPLE_ASPECT: f32 =
     (SAMPLE.len() as u32 * (SAMPLE_CROP.end - SAMPLE_CROP.start)) as f32 / SAMPLE_CELL as f32;
 
 impl EggSource {
-    pub fn paint_sample(&self, look: Look) -> Image {
-        let small = shrink(&self.pixels, UVec2::splat(CELL), SAMPLE_CELL);
-        let eggs = SAMPLE.map(|number| {
-            let egg = paint_egg(&small, SAMPLE_CELL, look, number, true);
-            scale_down(&egg, SAMPLE_CELL, 3)
-        });
-        side_by_side(&eggs, SAMPLE_CELL, SAMPLE_CROP)
+    pub fn paint_for_sample(&self, look: Look, number: i32) -> Egg {
+        let egg = paint_egg(&self.small, SAMPLE_CELL, look, number, true);
+        scale_down(&egg, SAMPLE_CELL, 3)
     }
+}
+
+pub fn sample_image(eggs: &[Egg]) -> Image {
+    side_by_side(eggs, SAMPLE_CELL, SAMPLE_CROP)
 }
 
 /// `egg` has `size` pixels on each side.

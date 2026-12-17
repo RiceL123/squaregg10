@@ -19,8 +19,9 @@ Moving off one side of the board comes back on at the other.
 
 All of these can be changed under Settings in the game, and are saved.
 
-Escape, Start on a gamepad, or ☰ beside the score opens a menu with how to play and the settings. The round isn't paused
-meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home.
+Escape, Start on a gamepad, or ☰ beside the score opens a menu with how to play, the skins and the settings. The round
+isn't paused meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes
+home.
 
 On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.
@@ -31,11 +32,20 @@ Every board is a map with a number from 000000 to 999999, which is shown above i
 everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `#/maps/123456`.
 Share copies such a link, and Retry plays the same map again.
 
+## Skins
+
+Skins in the menu changes what the eggs look like, also during a round. It's only for you: in co-op the others keep
+theirs, and maps and replays stay the same. Make your own takes a colour for egg 1, one for egg 9 and a pattern, and the
+eggs in between get the colours in between. The numbers turn dark or light by themselves so that they can always be read.
+
+To add one, write how it paints a pixel in `src/skins/painted.rs` and list it in `src/skins.rs`. The tests check its
+numbers. A skin is saved by its id, so don't change that later.
+
 ## Addresses
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/play/123456`, `#/co-op`, `#/replays`, `#/settings` and `#/about`. Opening `#/play/123456` shows that map, ready to
-start.
+`#/play/123456`, `#/co-op`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings` and `#/about`. Opening `#/play/123456`
+shows that map, ready to start, and `#/skins/galaxy` puts that skin on.
 
 ## Co-op and replays
 
