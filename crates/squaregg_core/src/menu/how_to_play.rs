@@ -47,7 +47,7 @@ fn how_to_play_setup(
             key(Action::Cancel),
         ),
     };
-    let combo: Vec<_> = (1..=7).map(|n| combo_points(n).to_string()).collect();
+    let combo: Vec<_> = (1..=4).map(|n| combo_points(n).to_string()).collect();
 
     let sections: [(&Demo, &str, Color, String); 3] = [
         (
@@ -69,8 +69,8 @@ fn how_to_play_setup(
             "COMBO",
             COMBO_COLOR,
             format!(
-                "The area that popped last stays yellow. Overlap it with the next one for a combo, \
-                and keep going: +{}... A pop that doesn't overlap ends it.",
+                "The area that popped last stays yellow. Overlap it with the next one for a combo. \
+                Each gives 2 x combo: +{}... A pop that doesn't overlap ends it.",
                 combo.join(", +"),
             ),
         ),

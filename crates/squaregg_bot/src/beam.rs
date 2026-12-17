@@ -412,10 +412,7 @@ fn for_each_egg(left: &Left, rect: Rect, mut look_at: impl FnMut(usize, usize)) 
 
 #[inline(always)]
 fn points_for(combo: u16) -> u32 {
-    match combo {
-        0..6 => [0, 1, 2, 5, 8, 11][combo as usize],
-        _ => combo as u32 * 2,
-    }
+    2 * combo as u32
 }
 
 /// Random numbers, so that different eggs have different hashes.

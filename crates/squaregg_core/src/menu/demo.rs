@@ -82,11 +82,11 @@ pub const COMBO: Demo = Demo {
     ],
     moves: &[
         combo_move((1., 0.), (1., 2.), "", 1.5),
-        combo_move((0., 1.), (2., 1.), "COMBO +1", 1.5),
-        combo_move((2., 0.), (2., 2.), "COMBO +2", 2.),
-        combo_move((0., 2.), (3., 2.), "COMBO +5", 2.4),
+        combo_move((0., 1.), (2., 1.), "COMBO +2", 1.5),
+        combo_move((2., 0.), (2., 2.), "COMBO +4", 2.),
+        combo_move((0., 2.), (3., 2.), "COMBO +6", 2.4),
         combo_move((3., 1.), (4., 2.), "COMBO +8", 2.4),
-        combo_move((4., 1.), (5., 0.), "COMBO +11", 2.4),
+        combo_move((4., 1.), (5., 0.), "COMBO +10", 2.4),
     ],
 };
 

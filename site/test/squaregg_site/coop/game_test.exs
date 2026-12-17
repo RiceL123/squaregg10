@@ -62,8 +62,8 @@ defmodule SquareggSite.Coop.GameTest do
     {:ok, {game, _}} = Game.pop(with_bottom_row([4, 3, 7, 6]), cols(1, 2))
     {:ok, {game, popped}} = Game.pop(game, cols(0, 3))
 
-    assert %{tiles: [[0, 0], [0, 3]], area_points: 4, combo: 1, combo_points: 1} = popped
-    assert game.score == 2 + 2 + (2 + 4 + 1)
+    assert %{tiles: [[0, 0], [0, 3]], area_points: 4, combo: 1, combo_points: 2} = popped
+    assert game.score == 2 + 2 + (2 + 4 + 2)
   end
 
   test "an area next to the previous one ends the combo" do
@@ -73,7 +73,7 @@ defmodule SquareggSite.Coop.GameTest do
     assert {:ok, {_, %{combo: 0, combo_points: 0}}} = Game.pop(game, cols(4, 5))
   end
 
-  test "combo points grow faster than the combo up to 5, and then are twice the combo" do
+  test "combo points are twice the combo" do
     points =
       for combo <- 0..6 do
         game = %{with_bottom_row([3, 7]) | combo: combo, prev_area: cols(0, 1)}
@@ -81,7 +81,7 @@ defmodule SquareggSite.Coop.GameTest do
         popped.combo_points
       end
 
-    assert points == [1, 2, 5, 8, 11, 12, 14]
+    assert points == [2, 4, 6, 8, 10, 12, 14]
   end
 
   test "the area only spans the popped tiles, not the whole selection" do

@@ -61,7 +61,7 @@ impl Choice {
     fn value(self, appearance: &Appearance) -> &'static str {
         let (is_on, on) = match self {
             Choice::AreaText => (appearance.area_text, "AREA +6"),
-            Choice::ComboText => (appearance.combo_text, "3 COMBO +5"),
+            Choice::ComboText => (appearance.combo_text, "3 COMBO +6"),
             Choice::WrongSums => match appearance.wrong_sums {
                 WrongSums::Compared => (true, "7 < 10"),
                 WrongSums::Sum => (true, "7"),

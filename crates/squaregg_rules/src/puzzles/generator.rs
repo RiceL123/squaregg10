@@ -37,7 +37,7 @@ const DENSE: [Size; 6] = [
 /// It chooses the best one of this many boards.
 const BOARDS: usize = 6;
 
-/// This must not change, like the maps.
+/// This must not change, like the maps. What a pop is worth is a part of it, too.
 pub fn generate(kind: Kind, number: u32) -> Puzzle {
     let mut random = Random::new(number);
     let size = match kind {
@@ -351,7 +351,7 @@ mod tests {
     fn a_number_is_the_same_puzzle_for_everyone() {
         let ids = [PuzzleId::Daily(20_804), PuzzleId::Random(123_456)];
         let goals = ids.map(|id| (id.puzzle().goal, id.puzzle().difficulty));
-        assert_eq!(goals, [(220, Difficulty::Easy), (225, Difficulty::Hard)]);
+        assert_eq!(goals, [(143, Difficulty::Hard), (339, Difficulty::Hard)]);
 
         // everything about a lot of them, in a single number (FNV)
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -367,7 +367,7 @@ mod tests {
             }
         }
         assert_eq!(
-            hash, 0xe817_9df5_66c1_b415,
+            hash, 0x97c0_52b7_bd18_0fb7,
             "links would lead to other puzzles, and the daily one would change"
         );
     }

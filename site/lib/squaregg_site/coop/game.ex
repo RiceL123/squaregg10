@@ -113,8 +113,7 @@ defmodule SquareggSite.Coop.Game do
     (area.right - area.left + 1) * (area.upper - area.lower + 1)
   end
 
-  defp combo_points(combo) when combo < 6, do: trunc(:math.pow(combo, 1.5))
-  defp combo_points(combo), do: combo * 2
+  defp combo_points(combo), do: 2 * combo
 
   defp intersect?(_area, nil), do: false
 

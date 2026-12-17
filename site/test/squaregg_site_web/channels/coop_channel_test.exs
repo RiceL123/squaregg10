@@ -196,16 +196,16 @@ defmodule SquareggSiteWeb.CoopChannelTest do
     Process.unlink(second.channel_pid)
     assert_reply leave(second), :ok
     send(Room, {:timeout, :sys.get_state(Room).round.timer, :finish})
-    assert_push "finished", %{score: 13, stats: stats}
+    assert_push "finished", %{score: 14, stats: stats}
 
     assert Enum.sort_by(stats, & &1.player) == [
              %{@no_stats | player: 1, points: 4, eggs: 2, area: 2, pops: 1, biggest_area: 2},
              %{
                player: 2,
-               points: 9,
+               points: 10,
                eggs: 4,
                area: 4,
-               combos: 1,
+               combos: 2,
                pops: 2,
                best_combo: 1,
                biggest_area: 2

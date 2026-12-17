@@ -11,7 +11,7 @@ It runs on computers and phones that have WebGL 2, without an account and withou
 - The board has 18 columns and 11 rows of eggs, and a round lasts 200 seconds.
 - A selection is a rectangle. It pops if the eggs in it add up to exactly 10. Squares without an egg count as nothing.
 - A pop is worth 1 point for every egg, plus 1 point for every square of the smallest rectangle around those eggs, also the empty ones. So eggs that are far apart are worth more.
-- A pop that overlaps the area of the one before it is a combo. The first five combos in a row add 1, 2, 5, 8 and 11 points, and from the sixth on each adds twice its number. A pop that doesn't overlap ends the chain.
+- A pop that overlaps the area of the one before it is a combo. It adds twice its number in points: 2 for the first combo in a row, then 4, 6, 8 and so on. A pop that doesn't overlap ends the chain.
 - Eggs don't move or come back after a pop. There is no luck in a round, and nothing is hidden.
 
 ### Ways to play

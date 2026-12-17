@@ -140,7 +140,7 @@ A pop gives the sum of:
 * **Eggs:** 1 point for each of them.
 * **Area:** the width times the height of the smallest rectangle around them, also counting the empty squares.
 * **Combo:** if that rectangle overlaps the one that popped before it, the combo goes up by 1, and otherwise back to 0.
-  Combo 1 to 5 give 1, 2, 5, 8 and 11 points. From 6 on it's twice the combo.
+  It gives twice the combo: 2 points for the first one, then 4, 6, 8 and so on.
 
 ## An example
 

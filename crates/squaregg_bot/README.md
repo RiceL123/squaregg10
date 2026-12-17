@@ -5,9 +5,9 @@ Three bots that play Squaregg. They are one program, which the game talks to wit
 
 | | | Points on average | Longest combo |
 |---|---|---|---|
-| Squaregg Bot | The strongest. It plans the whole round, and first clears the way for long combos | 2040 | 32 |
-| Combo Bot | Goes for the longest combo from here, and when that's over for the next one. It never prepares anything | 1353 | 24 |
-| Area Bot | Always pops the biggest area there is, and never looks ahead | 332 | 4 |
+| Squaregg Bot | The strongest. It plans the whole round, and first clears the way for long combos | 2150 | 33 |
+| Combo Bot | Goes for the longest combo from here, and when that's over for the next one. It never prepares anything | 1371 | 24 |
+| Area Bot | Always pops the biggest area there is, and never looks ahead | 355 | 4 |
 
 That was on 112 maps with 2 seconds to think, with `examples/maps.rs`.
 

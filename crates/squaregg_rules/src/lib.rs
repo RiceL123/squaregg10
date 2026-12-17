@@ -247,12 +247,10 @@ fn area_multiplier(area: &Area) -> i32 {
     height * width
 }
 
-/// What the n-th pop in a row that touches the one before it earns.
+/// What the n-th pop in a row that touches the one before it earns. The puzzles have to change
+/// along with this, as their goals are in points.
 pub fn combo_points(combo: i32) -> i32 {
-    match combo {
-        0..6 => (combo as f32).powf(1.5) as i32,
-        _ => combo * 2,
-    }
+    2 * combo
 }
 
 #[cfg(test)]
@@ -291,9 +289,9 @@ mod tests {
 
         assert_eq!(
             (popped.area_points, popped.combo, popped.combo_points),
-            (4, 1, 1)
+            (4, 1, 2)
         );
-        assert_eq!(game.score, (2 + 2) + (2 + 4 + 1));
+        assert_eq!(game.score, (2 + 2) + (2 + 4 + 2));
     }
 
     #[test]
@@ -314,7 +312,7 @@ mod tests {
     #[test]
     fn combos_are_worth_more_and_more() {
         let points: Vec<_> = (0..=8).map(combo_points).collect();
-        assert_eq!(points, [0, 1, 2, 5, 8, 11, 12, 14, 16]);
+        assert_eq!(points, [0, 2, 4, 6, 8, 10, 12, 14, 16]);
     }
 
     #[test]
@@ -346,8 +344,9 @@ mod tests {
         numbers.iter().fold(0xcbf2_9ce4_8422_2325, step)
     }
 
-    /// The checksums here are from before the rules had a crate of their own: saved replays and the
-    /// maps that people know depend on all of this.
+    /// Saved replays and the maps that people know depend on all of this. The first checksum is from
+    /// before the rules had a crate of their own. The second one only changed when every combo became
+    /// worth twice its number.
     #[test]
     fn thousands_of_maps_and_whole_rounds_never_change() {
         let maps = (0..MAPS).step_by(1009).flat_map(generate_board);
@@ -374,7 +373,7 @@ mod tests {
                 game.apply(pop);
             }
         }
-        assert_eq!(checksum(&log), 0x13e3_cbbe_e3da_d56d);
+        assert_eq!(checksum(&log), 0xce05_97c4_8a59_1289);
     }
 
     /// For every selection there is, so the same pop can be in it more than once.
