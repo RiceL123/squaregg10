@@ -28,6 +28,9 @@ squaregg_site-*.tar
 # Ignore assets that are produced by build tools.
 /priv/static/assets/
 
+# The browser version of the game, which scripts/host.sh copies here.
+/priv/static/play/
+
 # Ignore digested assets cache.
 /priv/static/cache_manifest.json
 

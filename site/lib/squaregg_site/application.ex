@@ -12,8 +12,7 @@ defmodule SquareggSite.Application do
       SquareggSite.Repo,
       {DNSCluster, query: Application.get_env(:squaregg_site, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: SquareggSite.PubSub},
-      # Start a worker by calling: SquareggSite.Worker.start_link(arg)
-      # {SquareggSite.Worker, arg},
+      SquareggSite.Coop.Room,
       # Start to serve requests, typically the last entry
       SquareggSiteWeb.Endpoint
     ]

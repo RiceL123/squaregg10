@@ -19,6 +19,7 @@ defmodule SquareggSiteWeb.Router do
 
     # get "/", PageController, :home
     live "/", LandingPage
+    get "/play", PlayController, :index
   end
 
   # Other scopes may use custom stacks.

@@ -72,10 +72,17 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
+  url =
+    if System.get_env("PHX_LAN") in ~w(true 1) do
+      [host: host, port: String.to_integer(System.get_env("PORT", "4000")), scheme: "http"]
+    else
+      [host: host, port: 443, scheme: "https"]
+    end
+
   config :squaregg_site, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :squaregg_site, SquareggSiteWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
+    url: url,
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
