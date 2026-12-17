@@ -11,6 +11,7 @@ use bevy::{
 use crate::{
     background::PANEL_COLOR,
     button::{button, spawn_button, BUTTON_SIZE},
+    despawn_screen,
     eggs::{sample_image, Egg, EggImages, EggSource, NUMBERS, PAINT_TIME, SAMPLE, SAMPLE_ASPECT},
     layout::{Arranged, Layout},
     skin_choice::{Look, SkinChoice},
@@ -21,10 +22,7 @@ use super::{MenuButtonAction, MenuState};
 
 pub fn skins_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Skins), open)
-        .add_systems(
-            OnExit(MenuState::Skins),
-            crate::despawn_screen::<OnSkinsScreen>,
-        )
+        .add_systems(OnExit(MenuState::Skins), despawn_screen::<OnSkinsScreen>)
         .add_systems(
             Update,
             (
@@ -272,14 +270,18 @@ fn card_width(layout: &Layout) -> f32 {
     ((room - (columns - 1.) * GAP) / columns).floor()
 }
 
-fn sample_node(layout: &Layout) -> Node {
-    let widest = card_width(layout) - 2. * CARD_BORDER - 6.;
+fn sample_height(layout: &Layout) -> f32 {
     let highest = match layout.is_phone() {
         true if layout.portrait && layout.ui_size.y < 900. => 38.,
         true => 44.,
         false => 54.,
     };
-    let height = (widest / SAMPLE_ASPECT).min(highest);
+    let widest = card_width(layout) - 2. * CARD_BORDER - 6.;
+    (widest / SAMPLE_ASPECT).min(highest)
+}
+
+fn sample_node(layout: &Layout) -> Node {
+    let height = sample_height(layout);
     Node {
         width: Val::Px(height * SAMPLE_ASPECT),
         height: Val::Px(height),
@@ -288,13 +290,10 @@ fn sample_node(layout: &Layout) -> Node {
 }
 
 fn card_node(layout: &Layout) -> Node {
-    let Val::Px(sample) = sample_node(layout).height else {
-        unreachable!("it's in pixels")
-    };
     Node {
         width: Val::Px(card_width(layout)),
         // a long name takes two lines
-        min_height: Val::Px(sample + 1.2 * LABEL_SIZE + 2. * CARD_BORDER + 2.),
+        min_height: Val::Px(sample_height(layout) + 1.2 * LABEL_SIZE + 2. * CARD_BORDER + 2.),
         border: UiRect::all(Val::Px(CARD_BORDER)),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,

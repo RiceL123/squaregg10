@@ -16,6 +16,7 @@ use crate::{
         button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE, COMPACT_BUTTON_SIZE,
         NORMAL_BUTTON,
     },
+    despawn_screen,
     eggs::{EggImages, NUMBERS},
     layout::{Arranged, Layout},
     sfx::Sfx,
@@ -34,7 +35,7 @@ pub fn own_skin_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::OwnSkin), (put_on, setup).chain())
         .add_systems(
             OnExit(MenuState::OwnSkin),
-            crate::despawn_screen::<OnOwnSkinScreen>,
+            despawn_screen::<OnOwnSkinScreen>,
         )
         .add_systems(
             Update,

@@ -154,25 +154,28 @@ fn paint_eggs(
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
+    // the last one is without a number, and the natural one of those is there already
+    let is_natural = painting.look.id() == SKINS[0].id;
+    let count = NUMBERS + !is_natural as i32;
     let start = Instant::now();
-    while painting.eggs.len() < NUMBERS as usize {
+    while painting.eggs.len() < count as usize {
         // the game waits for the first ones, so those are painted without a break
         if shown.is_some() && start.elapsed() > PAINT_TIME {
             return;
         }
         let number = painting.eggs.len() as i32 + 1;
-        let egg = paint_egg(&source.pixels, CELL, painting.look, number, true);
+        let egg = match number <= NUMBERS {
+            true => paint_egg(&source.pixels, CELL, painting.look, number, true),
+            false => paint_egg(&source.pixels, CELL, painting.look, DEFAULT_NUMBER, false),
+        };
         painting.eggs.push(scale_down(&egg, CELL, MIP_LEVELS));
     }
     commands.remove_resource::<Painting>();
 
-    let egg = match painting.look.id() == SKINS[0].id {
+    let without_number = painting.eggs.split_off(NUMBERS as usize);
+    let egg = match is_natural {
         true => source.egg.clone(),
-        false => {
-            let egg = paint_egg(&source.pixels, CELL, painting.look, DEFAULT_NUMBER, false);
-            let egg = scale_down(&egg, CELL, MIP_LEVELS);
-            images.add(side_by_side(&[egg], CELL, 0..CELL))
-        }
+        false => images.add(side_by_side(&without_number, CELL, 0..CELL)),
     };
     let sheet = side_by_side(&painting.eggs, CELL, 0..CELL);
     if let Some(mut shown) = shown {
