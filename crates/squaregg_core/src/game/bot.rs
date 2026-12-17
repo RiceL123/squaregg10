@@ -1,0 +1,404 @@
+//! Bots that play Squaregg. They run outside of the game, and the two talk as it's written down in
+//! `docs/bot-protocol.md`. There is one at a time, and whoever needs it starts it with a position.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+
+use protocol::{FromBot, Suggestion, ToBot, VERSION};
+
+use super::squaregg::Squaregg;
+
+mod protocol;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "bot/program.rs"]
+mod link;
+#[cfg(target_arch = "wasm32")]
+#[path = "bot/worker.rs"]
+mod link;
+
+pub fn bot_plugin(app: &mut App) {
+    app.init_non_send::<Bot>()
+        .add_plugins(link::link_plugin)
+        // what it says is known before anything asks for it
+        .add_systems(PreUpdate, (link::open_link, listen).chain());
+}
+
+/// What a bot is connected with.
+trait Link {
+    fn say(&mut self, message: &ToBot);
+    fn hear(&mut self) -> Option<Heard>;
+}
+
+enum Heard {
+    Message(String),
+    /// It ended, or never began.
+    Gone,
+}
+
+/// Loading one takes a while on a slow connection.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How much later than it should a bot may answer.
+const GRACE: Duration = Duration::from_secs(5);
+/// A page in the background or a phone that is locked has no frames, and that isn't the bot's fault.
+const LONGEST_FRAME: Duration = Duration::from_millis(250);
+
+const NOT_LOADED: &str = "The bot couldn't be loaded.";
+const SILENT: &str = "The bot doesn't answer.";
+const CRASHED: &str = "The bot crashed.";
+const BROKEN: &str = "What the bot answers makes no sense.";
+const OTHER_VERSION: &str = "The bot needs another version of the game.";
+const OTHER_RULES: &str = "The bot doesn't know these rules.";
+const IMPOSSIBLE: &str = "The bot's moves aren't possible.";
+
+/// Not a resource, as what a browser connects with has to stay on one thread.
+#[derive(Default)]
+pub struct Bot {
+    awake: bool,
+    link: Option<Box<dyn Link>>,
+    /// It knows the rules.
+    ready: bool,
+    /// What it's told once it's ready.
+    later: Vec<ToBot>,
+    position: u32,
+    /// How much longer to wait for what it should say next, if it should.
+    patience: Option<Duration>,
+    answer: Option<Suggestion>,
+    trouble: Option<String>,
+}
+
+impl Bot {
+    /// Loads it, unless it's there already.
+    pub fn wake(&mut self) {
+        self.trouble = None;
+        if !self.awake {
+            self.awake = true;
+            self.patience = Some(PATIENCE);
+        }
+    }
+
+    /// Makes it think about this position. It makes a move about every `pace`.
+    pub fn start(&mut self, game: &Squaregg, pace: Duration) {
+        self.wake();
+        self.forget();
+        self.position += 1;
+        self.say(ToBot::start(self.position, game, pace));
+    }
+
+    pub fn suggest(&mut self, think: Duration) {
+        self.say(ToBot::Suggest {
+            position: self.position,
+            think_ms: think.as_millis() as u64,
+        });
+    }
+
+    /// Something popped, and now the game looks like this.
+    pub fn popped(&mut self, game: &Squaregg, own: bool) {
+        self.answer = None;
+        self.position += 1;
+        self.say(ToBot::popped(self.position, game, own));
+    }
+
+    pub fn stop(&mut self) {
+        self.forget();
+        self.say(ToBot::Stop);
+    }
+
+    /// What it suggests for the current position, once.
+    pub fn answer(&mut self) -> Option<Suggestion> {
+        self.answer.take()
+    }
+
+    /// Why there is no bot, for the player.
+    pub fn trouble(&self) -> Option<&str> {
+        self.trouble.as_deref()
+    }
+
+    /// None of the moves that it suggested can be popped.
+    pub fn give_up_impossible(&mut self) {
+        self.give_up(IMPOSSIBLE);
+    }
+
+    /// The next one that needs a bot gets a new one.
+    fn give_up(&mut self, trouble: &str) {
+        *self = Self {
+            trouble: Some(trouble.to_string()),
+            position: self.position,
+            ..default()
+        };
+    }
+
+    /// What it was asked before doesn't matter any more.
+    fn forget(&mut self) {
+        self.answer = None;
+        self.later.clear();
+        if self.ready {
+            self.patience = None;
+        }
+    }
+
+    fn say(&mut self, message: ToBot) {
+        if !self.ready {
+            if self.awake {
+                self.later.push(message);
+            }
+            return;
+        }
+        if let ToBot::Suggest { think_ms, .. } = message {
+            self.patience = Some(Duration::from_millis(think_ms) + GRACE);
+        }
+        if let Some(link) = &mut self.link {
+            link.say(&message);
+        }
+    }
+
+    /// Once per frame, with how long that took.
+    fn listen(&mut self, delta: Duration) {
+        while let Some(heard) = self.link.as_mut().and_then(|link| link.hear()) {
+            let message = match heard {
+                Heard::Message(text) => FromBot::read(&text),
+                Heard::Gone if self.ready => return self.give_up(CRASHED),
+                Heard::Gone => return self.give_up(NOT_LOADED),
+            };
+            match message {
+                Ok(Some(FromBot::Info { protocol: VERSION })) => {
+                    if let Some(link) = &mut self.link {
+                        link.say(&ToBot::rules());
+                    }
+                }
+                Ok(Some(FromBot::Info { .. })) => return self.give_up(OTHER_VERSION),
+                Ok(Some(FromBot::Ready)) if !self.ready => {
+                    self.ready = true;
+                    self.patience = None;
+                    for message in std::mem::take(&mut self.later) {
+                        self.say(message);
+                    }
+                }
+                Ok(Some(FromBot::Suggestion(answer))) if answer.position == self.position => {
+                    self.patience = None;
+                    self.answer = Some(answer);
+                }
+                Ok(Some(FromBot::Error { reason })) => {
+                    return match reason.as_str() {
+                        "unsupported_rules" => self.give_up(OTHER_RULES),
+                        _ => {
+                            let reason: String = reason.chars().take(80).collect();
+                            self.give_up(&format!("The bot says: {reason}"));
+                        }
+                    };
+                }
+                Ok(_) => {}
+                Err(_) => return self.give_up(BROKEN),
+            }
+        }
+
+        if let Some(patience) = &mut self.patience {
+            *patience = patience.saturating_sub(delta.min(LONGEST_FRAME));
+            if patience.is_zero() {
+                self.give_up(SILENT);
+            }
+        }
+    }
+}
+
+fn listen(mut bot: NonSendMut<Bot>, time: Res<Time<Real>>) {
+    bot.listen(time.delta());
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+    use super::*;
+    use crate::game::{session::Round, squaregg::Area};
+
+    /// What was said to it, and what it's going to say.
+    #[derive(Default, Clone)]
+    struct FakeLink {
+        heard: Rc<RefCell<Vec<ToBot>>>,
+        says: Rc<RefCell<VecDeque<Heard>>>,
+    }
+
+    impl Link for FakeLink {
+        fn say(&mut self, message: &ToBot) {
+            self.heard.borrow_mut().push(message.clone());
+        }
+
+        fn hear(&mut self) -> Option<Heard> {
+            self.says.borrow_mut().pop_front()
+        }
+    }
+
+    struct Talk {
+        bot: Bot,
+        link: FakeLink,
+    }
+
+    impl Talk {
+        fn new() -> Self {
+            let mut bot = Bot::default();
+            let link = FakeLink::default();
+            bot.wake();
+            bot.link = Some(Box::new(link.clone()));
+            Self { bot, link }
+        }
+
+        fn ready() -> Self {
+            let mut talk = Self::new();
+            talk.hears(r#"{"type":"info","protocol":1}"#);
+            talk.hears(r#"{"type":"ready"}"#);
+            talk
+        }
+
+        fn hears(&mut self, text: &str) {
+            let heard = Heard::Message(text.to_string());
+            self.link.says.borrow_mut().push_back(heard);
+            self.bot.listen(Duration::ZERO);
+        }
+
+        fn wait(&mut self, seconds: f32) {
+            for _ in 0..(seconds / 0.05) as usize {
+                self.bot.listen(Duration::from_millis(50));
+            }
+        }
+
+        /// The types of everything that was said.
+        fn said(&self) -> Vec<String> {
+            let heard = self.link.heard.borrow();
+            let text = heard.iter().map(|m| serde_json::to_value(m).unwrap());
+            text.map(|m| m["type"].as_str().unwrap().to_string())
+                .collect()
+        }
+
+        fn suggests(&mut self, position: u32) {
+            let moves = r#"[{"left":0,"right":1,"lower":0,"upper":0}]"#;
+            self.hears(&format!(
+                r#"{{"type":"suggestion","position":{position},"moves":{moves}}}"#
+            ));
+        }
+    }
+
+    fn game() -> Squaregg {
+        Squaregg::from_round(&Round::new(7))
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn a_bot_gets_to_know_the_rules_before_anything_else() {
+        let mut talk = Talk::new();
+        talk.bot.start(&game(), SECOND);
+        talk.bot.suggest(SECOND);
+        assert!(talk.said().is_empty());
+        talk.hears(r#"{"type":"info","name":"Egg","protocol":1}"#);
+        assert_eq!(talk.said(), ["rules"]);
+        talk.hears(r#"{"type":"ready"}"#);
+        assert_eq!(talk.said(), ["rules", "start", "suggest"]);
+
+        talk.suggests(1);
+        let answer = talk.bot.answer().unwrap();
+        assert_eq!(
+            answer.moves,
+            [Area {
+                upper: 0,
+                lower: 0,
+                left: 0,
+                right: 1
+            }]
+        );
+        assert_eq!(talk.bot.answer(), None);
+    }
+
+    #[test]
+    fn only_the_last_position_before_it_is_ready_matters() {
+        let mut talk = Talk::new();
+        for _ in 0..3 {
+            talk.bot.start(&game(), SECOND);
+            talk.bot.suggest(SECOND);
+        }
+        talk.hears(r#"{"type":"info","protocol":1}"#);
+        talk.hears(r#"{"type":"ready"}"#);
+        assert_eq!(talk.said(), ["rules", "start", "suggest"]);
+        talk.suggests(3);
+        assert!(talk.bot.answer().is_some());
+    }
+
+    #[test]
+    fn suggestions_for_another_position_are_ignored() {
+        let mut talk = Talk::ready();
+        talk.bot.start(&game(), SECOND);
+        talk.bot.suggest(SECOND);
+        talk.bot.popped(&game(), false);
+        talk.suggests(1);
+        assert!(talk.bot.answer().is_none());
+        talk.bot.suggest(SECOND);
+        talk.suggests(2);
+        assert!(talk.bot.answer().is_some());
+        // it also isn't there any more once something popped
+        talk.suggests(2);
+        talk.bot.popped(&game(), true);
+        assert!(talk.bot.answer().is_none());
+        assert_eq!(talk.bot.trouble(), None);
+    }
+
+    #[test]
+    fn a_silent_bot_is_given_up() {
+        let mut never_loads = Talk::new();
+        never_loads.wait(19.);
+        assert_eq!(never_loads.bot.trouble(), None);
+        never_loads.wait(2.);
+        assert_eq!(never_loads.bot.trouble(), Some(SILENT));
+
+        let mut never_answers = Talk::ready();
+        never_answers.bot.start(&game(), SECOND);
+        never_answers.wait(60.);
+        assert_eq!(never_answers.bot.trouble(), None);
+        never_answers.bot.suggest(SECOND);
+        // the page was in the background for long
+        never_answers.bot.listen(Duration::from_secs(1000));
+        never_answers.wait(5.);
+        assert_eq!(never_answers.bot.trouble(), None);
+        never_answers.wait(2.);
+        assert_eq!(never_answers.bot.trouble(), Some(SILENT));
+        assert!(never_answers.bot.link.is_none());
+
+        // the next one gets another chance
+        never_answers.bot.start(&game(), SECOND);
+        assert_eq!(never_answers.bot.trouble(), None);
+        assert!(never_answers.bot.awake);
+    }
+
+    #[test]
+    fn broken_bots_are_given_up() {
+        let trouble = |says: &str| {
+            let mut talk = Talk::ready();
+            talk.hears(says);
+            talk.bot.trouble().map(str::to_string)
+        };
+        assert_eq!(trouble("[1,2"), Some(BROKEN.to_string()));
+        assert_eq!(
+            trouble(r#"{"type":"suggestion","moves":"all"}"#),
+            Some(BROKEN.to_string())
+        );
+        assert_eq!(
+            trouble(r#"{"type":"error","reason":"unsupported_rules"}"#),
+            Some(OTHER_RULES.to_string())
+        );
+        assert_eq!(
+            trouble(r#"{"type":"error","reason":"no memory"}"#),
+            Some("The bot says: no memory".to_string())
+        );
+        assert_eq!(trouble(r#"{"type":"joke"}"#), None);
+
+        let mut newer = Talk::new();
+        newer.hears(r#"{"type":"info","protocol":2}"#);
+        assert_eq!(newer.bot.trouble(), Some(OTHER_VERSION));
+
+        for (mut talk, why) in [(Talk::new(), NOT_LOADED), (Talk::ready(), CRASHED)] {
+            talk.link.says.borrow_mut().push_back(Heard::Gone);
+            talk.bot.listen(Duration::ZERO);
+            assert_eq!(talk.bot.trouble(), Some(why));
+        }
+    }
+}

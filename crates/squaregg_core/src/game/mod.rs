@@ -8,6 +8,7 @@ pub use game_ui::timer::clock_text;
 
 pub mod squaregg; // internal game board state
 
+pub mod bot;
 pub mod game_ui; // board with tiles - requires InternalGameState
 
 pub mod coop;
@@ -27,6 +28,7 @@ pub fn game_plugin(app: &mut App) {
         .insert_resource(InternalGameState(Squaregg::from_round(&session.round)))
         .insert_resource(session)
         .add_plugins((
+            bot::bot_plugin,
             game_ui::game_ui_plugin,
             pointers::pointers_plugin,
             replay::replay_plugin,
