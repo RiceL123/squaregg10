@@ -1,11 +1,16 @@
 use std::time::Duration;
 
-use bevy::{clipboard::Clipboard, input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
+use bevy::{
+    clipboard::Clipboard,
+    input_focus::AutoFocus,
+    prelude::*,
+    ui_widgets::{Activate, ActivateOnPress},
+};
 
 use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
     despawn_screen,
-    layout::{Arranged, Layout},
+    layout::{Arranged, Layout, Touchscreen},
     SystemState,
 };
 
@@ -17,9 +22,16 @@ use super::{
 };
 
 pub fn finished_plugin(app: &mut App) {
-    app.add_systems(OnEnter(GameState::Finished), game_finished_setup)
-        .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
-        .add_observer(results_action);
+    app.add_systems(
+        OnEnter(GameState::Finished),
+        (
+            game_finished_setup,
+            share_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+        )
+            .chain(),
+    )
+    .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
+    .add_observer(results_action);
 }
 
 // recurisvely despawn onFinished elements on exit
@@ -70,6 +82,15 @@ fn game_finished_setup(
                 }
             });
         });
+}
+
+/// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
+fn share_when_lifted(mut commands: Commands, buttons: Query<(Entity, &ReultsButtonAction)>) {
+    for (button, action) in &buttons {
+        if matches!(action, ReultsButtonAction::Share) {
+            commands.entity(button).remove::<ActivateOnPress>();
+        }
+    }
 }
 
 const GAP: f32 = 14.;
