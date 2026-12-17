@@ -82,6 +82,7 @@ These files in [`web`](web) are for search engines and for the apps in which a l
 | `index.html` | The title, the description, the tags for link previews, and what the game is in words. Those are inside of the canvas, where screen readers find them too |
 | `preview.png` | The picture of a shared link. It's made from [`art/preview.html`](art/preview.html) |
 | `sitemap.xml` | The address of the game. There is only one, as the screens only differ after the `#` |
+| `google9e2e2b5604e9d68a.html` | Shows Google that the site is ours, for its [Search Console](https://search.google.com/search-console). It has to stay there |
 | `llms.txt` | What the game is, for [language models](https://llmstxt.org) |
 | `robots.txt` | Everything may be read. Search engines only look for it at the root of a domain, so on GitHub Pages it only counts with a domain of its own |
 
