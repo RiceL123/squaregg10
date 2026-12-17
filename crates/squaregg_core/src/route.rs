@@ -115,7 +115,7 @@ fn show_route(
             Mode::Replay => Route::Replay,
         },
         SystemState::Menu => match menu_state.get() {
-            MenuState::Loading | MenuState::IntroSequence | MenuState::Main => Route::Menu,
+            MenuState::Main => Route::Menu,
             MenuState::HowToPlay => Route::HowToPlay,
             MenuState::Maps => Route::Maps(number.iter().find_map(MapNumber::map)),
             MenuState::Coop => Route::Coop,
@@ -158,7 +158,7 @@ fn follow_address(mut commands: Commands, mut shown: ResMut<Shown>, mut open: Re
 mod address {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+    use web_sys::wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
     use super::Route;
 

@@ -43,7 +43,7 @@ pub fn coop_plugin(app: &mut App) {
             ),
         )
         .add_systems(OnExit(MenuState::Coop), despawn_screen::<OnLobby>)
-        .add_systems(OnEnter(MenuState::Loading), disconnect)
+        .add_systems(OnEnter(MenuState::Main), disconnect)
         .add_systems(
             Update,
             (
