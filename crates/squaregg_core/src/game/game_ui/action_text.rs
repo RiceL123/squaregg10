@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     appearance::{Appearance, WrongSums},
     game::{
-        playing::{SelectionRejected, TilesPoppedEvent},
+        playing::{EggsShuffledEvent, SelectionRejected, TilesPoppedEvent},
         puzzle::PuzzleSolved,
         replay::BoardReplaced,
         session::Session,
@@ -22,6 +22,7 @@ use super::board::conversions::area_rect;
 
 pub fn action_text_plugin(app: &mut App) {
     app.add_observer(show_pop)
+        .add_observer(show_shuffle)
         .add_observer(show_rejected)
         .add_observer(show_solved)
         .add_observer(clear)
@@ -104,25 +105,12 @@ fn show_pop(
     popped: On<TilesPoppedEvent>,
     mut commands: Commands,
     config: Res<GameConfig>,
-    view: Res<View>,
     appearance: Res<Appearance>,
 ) {
     if popped.late {
         return;
     }
     let center = area_rect(&popped.area, &config).center();
-    if !popped.shuffled.is_empty() {
-        let above = away_from(center, &view);
-        let text = "SHUFFLE!".to_string();
-        spawn(
-            &mut commands,
-            text,
-            SHUFFLE_COLOR,
-            SHUFFLE_SIZE,
-            Vec2::ZERO,
-            above,
-        );
-    }
 
     // bigger areas and longer combos get bigger words
     let size = 32. + popped.area_points.min(20) as f32;
@@ -140,6 +128,18 @@ fn show_pop(
         };
         spawn(&mut commands, text, COMBO_COLOR, combo_size, center, above);
     }
+}
+
+fn show_shuffle(_: On<EggsShuffledEvent>, mut commands: Commands) {
+    let text = "SHUFFLE!".to_string();
+    spawn(
+        &mut commands,
+        text,
+        SHUFFLE_COLOR,
+        SHUFFLE_SIZE,
+        Vec2::ZERO,
+        0.,
+    );
 }
 
 fn rejected_text(sum: i32, wrong_sums: WrongSums) -> Option<String> {

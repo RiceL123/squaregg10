@@ -4,7 +4,7 @@ use input::CursorSprite;
 
 use crate::appearance::Appearance;
 use crate::game::coop::CoopPlayers;
-use crate::game::playing::{BoardCorrectedEvent, TilesPoppedEvent};
+use crate::game::playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent};
 use crate::game::pointers::player_color;
 use crate::game::replay::BoardReplaced;
 use crate::game::session::{Mode, Session};
@@ -30,6 +30,7 @@ pub fn board_plugin(app: &mut App) {
         )
         .add_plugins((input::input_plugin, hint::hint_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
+        .add_observer(shuffle_eggs)
         .add_observer(correct_board)
         .add_observer(show_popped_area)
         .add_observer(show_last_area);
@@ -118,9 +119,15 @@ fn pop_tiles(
     if popped.combo > 0 {
         sfx.write(Sfx::Combo(popped.combo));
     }
-    if !popped.shuffled.is_empty() {
-        sfx.write(Sfx::Move);
-    }
+}
+
+fn shuffle_eggs(
+    shuffled: On<EggsShuffledEvent>,
+    mut internal_game_state: ResMut<InternalGameState>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    internal_game_state.0.shuffle(&shuffled);
+    sfx.write(Sfx::Move);
 }
 
 /// A teammate was faster, so some eggs come back.

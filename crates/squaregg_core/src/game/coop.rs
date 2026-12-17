@@ -24,7 +24,7 @@ use crate::{
 
 use super::{
     bot::{list::bot_after, Bot},
-    playing::{BoardCorrectedEvent, TilesPoppedEvent},
+    playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
     pointers::{player_name, OtherPointers, OwnPointer, Pointer, BOT},
     session::{Mode, Round, Session},
     squaregg::Area,
@@ -190,6 +190,7 @@ enum Message {
     },
     Round(Round),
     Popped(TilesPoppedEvent),
+    Shuffled(EggsShuffledEvent),
     Corrected(BoardCorrectedEvent),
     /// Who did what so far. Comes after everything that changes it.
     Stats(TeamStats),
@@ -208,6 +209,8 @@ trait Transport {
     fn next_message(&mut self) -> Option<(Instant, Message)>;
     fn start(&mut self, map: Option<u32>);
     fn pop(&mut self, area: &Area);
+    /// For everyone, unless there is something to pop after all.
+    fn shuffle(&mut self);
     fn point(&mut self, pointer: Pointer);
 
     // the server doesn't know bots
@@ -235,6 +238,12 @@ impl Connection {
     pub fn pop(&mut self, area: &Area) {
         if let Some(transport) = &mut self.0 {
             transport.pop(area);
+        }
+    }
+
+    pub fn shuffle(&mut self) {
+        if let Some(transport) = &mut self.0 {
+            transport.shuffle();
         }
     }
 }
@@ -389,6 +398,7 @@ fn receive(
                 let late = popped.late || received.elapsed() > LATE;
                 commands.trigger(TilesPoppedEvent { late, ..popped });
             }
+            Message::Shuffled(shuffled) => commands.trigger(shuffled),
             Message::Corrected(corrected) => commands.trigger(corrected),
             Message::Stats(stats) => *team_stats = stats,
             Message::Refused => {

@@ -3,7 +3,7 @@ use core::{fmt, time::Duration};
 use bevy::prelude::*;
 
 use super::{
-    playing::{BoardCorrectedEvent, TilesPoppedEvent},
+    playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
     session::Round,
 };
 
@@ -20,7 +20,7 @@ pub struct Squaregg {
     #[deref]
     pub rules: squaregg_rules::Game,
     pub timer: Timer,
-    /// Whether the eggs that are left shuffle when nothing adds up any more.
+    /// Whether the eggs that are left can shuffle when nothing adds up any more.
     shuffles: bool,
 }
 
@@ -67,14 +67,6 @@ impl Squaregg {
     /// What popping this part of the board does, if its tiles add up to [`SUM_TARGET`].
     pub fn try_pop(&self, selection: &Area) -> Option<TilesPoppedEvent> {
         let pop = self.rules.try_pop(selection)?;
-        let shuffled = match self.shuffles {
-            true => {
-                let mut after = self.rules.clone();
-                after.apply(&pop);
-                shuffle(&after.board)
-            }
-            false => Vec::new(),
-        };
         Some(TilesPoppedEvent {
             tiles: pop.tiles,
             area: pop.area,
@@ -82,7 +74,7 @@ impl Squaregg {
             combo: pop.combo,
             combo_points: pop.combo_points,
             score: pop.score,
-            shuffled,
+            shuffled: Vec::new(),
             late: false,
         })
     }
@@ -91,10 +83,22 @@ impl Squaregg {
         for tile in &popped.tiles {
             self.board[tile.row][tile.col] = None;
         }
-        move_eggs(&mut self.board, &popped.shuffled);
         self.score = popped.score;
         self.combo = popped.combo;
         self.prev_area = popped.area.clone();
+    }
+
+    /// Where the eggs go when nothing adds up any more, if that helps.
+    pub fn try_shuffle(&self) -> Option<EggsShuffledEvent> {
+        let moves = match self.shuffles {
+            true => shuffle(&self.board),
+            false => Vec::new(),
+        };
+        (!moves.is_empty()).then_some(EggsShuffledEvent { moves })
+    }
+
+    pub fn shuffle(&mut self, shuffled: &EggsShuffledEvent) {
+        move_eggs(&mut self.board, &shuffled.moves);
     }
 
     pub fn correct(&mut self, corrected: &BoardCorrectedEvent) {
@@ -122,17 +126,20 @@ mod tests {
             round.board[4][col] = Some(number);
         }
         let fives = Area::between((0, 4), (1, 4));
-        let popped = Squaregg::from_round(&round).try_pop(&fives).unwrap();
-        assert!(!popped.shuffled.is_empty());
         let mut game = Squaregg::from_round(&round);
+        assert_eq!(game.try_shuffle(), None);
+        let popped = game.try_pop(&fives).unwrap();
         game.apply(&popped);
+        assert!(areas_to_pop(&game.board).is_empty());
+        game.shuffle(&game.try_shuffle().unwrap());
         assert!(!areas_to_pop(&game.board).is_empty());
         // the next pop can still be a combo
         assert_eq!((game.score, &game.prev_area), (popped.score, &fives));
 
         round.is_puzzle = true;
-        let popped = Squaregg::from_round(&round).try_pop(&fives).unwrap();
-        assert!(popped.shuffled.is_empty());
+        let mut game = Squaregg::from_round(&round);
+        game.apply(&popped);
+        assert_eq!(game.try_shuffle(), None);
     }
 
     #[test]

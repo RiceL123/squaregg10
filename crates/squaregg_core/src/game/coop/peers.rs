@@ -166,6 +166,10 @@ impl Transport for Peers {
         self.change(|room| room.pop(area, Instant::now()));
     }
 
+    fn shuffle(&mut self) {
+        self.change(|room| room.shuffle(Instant::now()));
+    }
+
     fn point(&mut self, pointer: Pointer) {
         self.change(|room| room.point(pointer));
     }

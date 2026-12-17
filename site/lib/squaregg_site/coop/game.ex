@@ -46,8 +46,6 @@ defmodule SquareggSite.Coop.Game do
 
   @doc """
   Pops the tiles in the area if they add up to 10, and otherwise changes nothing.
-
-  If nothing adds up any more after that, the other tiles shuffle.
   """
   def pop(%Game{} = game, %{left: left, right: right, lower: lower, upper: upper})
       when 0 <= left and left <= right and right < @cols and
@@ -66,6 +64,22 @@ defmodule SquareggSite.Coop.Game do
 
   def pop(%Game{}, _area), do: :error
 
+  @doc """
+  Shuffles the tiles that are left if nothing adds up any more, and otherwise changes nothing.
+
+  Returns from where to where they go, too.
+  """
+  def shuffle(%Game{} = game) do
+    case Shuffle.shuffle(game.board) do
+      [] ->
+        :error
+
+      moves ->
+        game = %{game | board: Shuffle.move_eggs(game.board, moves)}
+        {:ok, {game, for({from, to} <- moves, do: [Tuple.to_list(from), Tuple.to_list(to)])}}
+    end
+  end
+
   defp pop_tiles(game, tiles) do
     area = bounds(tiles)
     area_points = area_points(area)
@@ -77,12 +91,9 @@ defmodule SquareggSite.Coop.Game do
         {0, 0}
       end
 
-    board = Map.drop(game.board, tiles)
-    shuffled = Shuffle.shuffle(board)
-
     game = %{
       game
-      | board: Shuffle.move_eggs(board, shuffled),
+      | board: Map.drop(game.board, tiles),
         prev_area: area,
         combo: combo,
         score: game.score + length(tiles) + area_points + combo_points
@@ -94,8 +105,7 @@ defmodule SquareggSite.Coop.Game do
       area_points: area_points,
       combo: combo,
       combo_points: combo_points,
-      score: game.score,
-      shuffled: for({from, to} <- shuffled, do: [Tuple.to_list(from), Tuple.to_list(to)])
+      score: game.score
     }
 
     {game, popped}

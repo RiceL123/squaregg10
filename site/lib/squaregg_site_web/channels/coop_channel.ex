@@ -37,6 +37,12 @@ defmodule SquareggSiteWeb.CoopChannel do
   end
 
   def handle_in("pop", _payload, socket), do: {:reply, :error, socket}
+
+  def handle_in("shuffle", _payload, socket) do
+    Room.shuffle()
+    {:noreply, socket}
+  end
+
   def handle_in(_event, _payload, socket), do: {:noreply, socket}
 
   @impl true

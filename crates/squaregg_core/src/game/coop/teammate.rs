@@ -10,7 +10,7 @@ use crate::{
     game::{
         bot::{hand, list::ListedBot, Bot},
         new_round,
-        playing::{BoardCorrectedEvent, TilesPoppedEvent},
+        playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
         pointers::Pointer,
         squaregg::Area,
         GameState, InternalGameState,
@@ -44,6 +44,7 @@ pub fn teammate_plugin(app: &mut App) {
                 .run_if(is_here),
         )
         .add_observer(notice_pop)
+        .add_observer(notice_shuffle)
         .add_observer(notice_correction);
 }
 
@@ -145,7 +146,10 @@ fn notice_pop(popped: On<TilesPoppedEvent>, mut teammate: ResMut<Teammate>) {
         turn.popped = None;
     }
     turn.pops.push(own);
-    turn.corrected |= !popped.shuffled.is_empty();
+}
+
+fn notice_shuffle(_: On<EggsShuffledEvent>, mut teammate: ResMut<Teammate>) {
+    teammate.turn.corrected = true;
 }
 
 fn notice_correction(_: On<BoardCorrectedEvent>, mut teammate: ResMut<Teammate>) {

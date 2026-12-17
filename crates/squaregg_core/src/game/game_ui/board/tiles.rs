@@ -19,7 +19,7 @@ use bevy::{
 use crate::{
     eggs::{relative_size, use_new_sheet, EggImages, PaintEggs},
     game::{
-        playing::{BoardCorrectedEvent, TilesPoppedEvent},
+        playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
         pointers::{OtherPointers, Pointer},
         replay::BoardReplaced,
         squaregg::{Position, COLS, ROWS},
@@ -54,6 +54,7 @@ pub fn tiles_plugin(app: &mut App) {
                 .before(PaintEggs),
         )
         .add_observer(let_tiles_fly)
+        .add_observer(let_tiles_slide)
         .add_observer(correct_tiles)
         .add_observer(replace_tiles);
 }
@@ -303,7 +304,6 @@ fn replace_tiles(
 fn let_tiles_fly(
     popped: On<TilesPoppedEvent>,
     time: Res<Time>,
-    config: Res<GameConfig>,
     tiles: Query<&Mesh2d, With<Tiles>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -316,17 +316,22 @@ fn let_tiles_fly(
         return;
     };
 
-    let now = time.elapsed_secs_wrapped();
-    fly(flights, &popped.tiles, now);
-    if !popped.shuffled.is_empty() {
-        slide(&mut mesh, &popped.shuffled, now, &config);
-    }
+    fly(flights, &popped.tiles, time.elapsed_secs_wrapped());
 }
 
-/// The popped eggs are out of the way by then.
-const BEFORE_SLIDE: f32 = 0.35;
-/// The shader's clock starts again at 0 after this many seconds.
-const CLOCK_WRAPS: f32 = 3600.;
+fn let_tiles_slide(
+    shuffled: On<EggsShuffledEvent>,
+    time: Res<Time>,
+    config: Res<GameConfig>,
+    tiles: Query<&Mesh2d, With<Tiles>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    // both of them have the same mesh
+    if let Some(mut mesh) = tiles.iter().next().and_then(|mesh| meshes.get_mut(&mesh.0)) {
+        let now = time.elapsed_secs_wrapped();
+        slide(&mut mesh, &shuffled.moves, now, &config);
+    }
+}
 
 /// The eggs go from one place to another. They look the same there.
 fn slide(mesh: &mut Mesh, moves: &[(Position, Position)], now: f32, config: &GameConfig) {
@@ -354,11 +359,10 @@ fn slide(mesh: &mut Mesh, moves: &[(Position, Position)], now: f32, config: &Gam
         }
     }
     if let Some(VertexAttributeValues::Float32x3(flights)) = mesh.attribute_mut(ATTRIBUTE_FLIGHT) {
-        let start = (now + BEFORE_SLIDE) % CLOCK_WRAPS;
         for ((from, to), (_, first)) in moves.iter().zip(&firsts) {
             let [from, to] = [from, to].map(|at| cell_center(at.col as i32, at.row as i32, config));
             let way = from - to;
-            flights[*first..first + 4].fill([way.x, way.y, -2. - start]);
+            flights[*first..first + 4].fill([way.x, way.y, -2. - now]);
         }
     }
     if let Some(Indices::U32(indices)) = mesh.indices_mut() {

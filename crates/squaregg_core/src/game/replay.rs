@@ -24,9 +24,9 @@ use super::{
         hand,
         list::{strongest, ListedBot},
     },
-    game_ui::timer::run_timer,
+    game_ui::{board::hint::PATIENCE, timer::run_timer},
     go_home,
-    playing::{BoardCorrectedEvent, TilesPoppedEvent},
+    playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
     puzzle::{effort::Effort, solution::PACE, Attempt, PuzzleSolved},
     replay_bar::Paused,
@@ -45,6 +45,7 @@ pub fn replay_plugin(app: &mut App) {
             opened_from: OpenedFrom::Replays,
         })
         .add_observer(record_pop.run_if(is_recorded))
+        .add_observer(record_shuffle.run_if(is_recorded))
         .add_observer(record_correction.run_if(is_recorded))
         .add_observer(save_solve)
         .add_observer(go_to)
@@ -79,6 +80,7 @@ enum Event {
     Pointer(i32, f32, f32, Option<[f32; 4]>),
     Left(i32),
     Popped(TilesPoppedEvent),
+    Shuffled(EggsShuffledEvent),
     Corrected(BoardCorrectedEvent),
     /// Who in the team did what so far, as a pop doesn't say whose it is.
     Stats(TeamStats),
@@ -149,8 +151,9 @@ impl Recording {
             starts_in_ms: 0,
             ..Round::new(map)
         };
+        let game = Squaregg::from_round(&start);
         let mut recording = Self::new(start, BOT);
-        recording.go_on_with_bot(bot, 0, pops, config);
+        recording.go_on_with_bot(bot, 0, game, pops, config);
         recording
     }
 
@@ -167,6 +170,8 @@ impl Recording {
             path: id.path(),
             effort,
         });
+        // puzzles don't shuffle
+        let pops = pops.into_iter().map(Event::Popped).collect();
         recording.go_on_with(ALONE, 0, pops, PACE, config);
         recording
     }
@@ -188,18 +193,46 @@ impl Recording {
         round
     }
 
-    /// From this moment on it's the bot that pops, and as far apart as there is time for.
+    /// The eggs used to shuffle together with the last pop.
+    fn split_shuffles(&mut self) {
+        for (at, mut event) in std::mem::take(&mut self.events) {
+            let moves = match &mut event {
+                Event::Popped(popped) => std::mem::take(&mut popped.shuffled),
+                _ => Vec::new(),
+            };
+            self.events.push((at, event));
+            if !moves.is_empty() {
+                let shuffled = EggsShuffledEvent { moves };
+                self.events.push((at, Event::Shuffled(shuffled)));
+            }
+        }
+    }
+
+    /// From this moment on it's the bot that pops, and as far apart as there is time for. `game` is what
+    /// the board is like then.
     fn go_on_with_bot(
         &mut self,
         bot: &'static ListedBot,
         from: u32,
+        mut game: Squaregg,
         pops: Vec<TilesPoppedEvent>,
         config: &GameConfig,
     ) {
         self.bot = Some((bot, from));
-        let left = DURATION.saturating_sub(Duration::from_millis(from as u64));
-        let pause = (left / (pops.len() as u32 + 1)).min(LONGEST_PAUSE);
-        self.go_on_with(BOT, from, pops, pause, config);
+        let mut left = DURATION.saturating_sub(Duration::from_millis(from as u64));
+        let count = pops.len() as u32;
+        let mut moves = Vec::new();
+        for popped in pops {
+            if let Some(shuffled) = game.try_shuffle() {
+                game.shuffle(&shuffled);
+                left = left.saturating_sub(PATIENCE);
+                moves.push(Event::Shuffled(shuffled));
+            }
+            game.apply(&popped);
+            moves.push(Event::Popped(popped));
+        }
+        let pause = (left / (count + 1)).min(LONGEST_PAUSE);
+        self.go_on_with(BOT, from, moves, pause, config);
         self.end_ms = full_round().min(self.end_ms);
     }
 
@@ -224,7 +257,7 @@ impl Recording {
         &mut self,
         player: i32,
         from: u32,
-        pops: Vec<TilesPoppedEvent>,
+        moves: Vec<Event>,
         pause: Duration,
         config: &GameConfig,
     ) {
@@ -235,7 +268,12 @@ impl Recording {
 
         let mut at = from;
         let mut place = Vec2::ZERO;
-        for popped in pops {
+        for what in moves {
+            let Event::Popped(popped) = what else {
+                at += PATIENCE.as_millis() as u32;
+                self.events.push((at, what));
+                continue;
+            };
             at += pause.as_millis() as u32;
             let mut pointer = Pointer::new(place, None);
             for since in (0..=reach).step_by(POINTER_INTERVAL_MS as usize) {
@@ -287,6 +325,10 @@ fn load(saved: &[String]) -> Vec<Recording> {
     let saved = saved.iter();
     saved
         .filter_map(|json| serde_json::from_str(json).ok())
+        .map(|mut recording: Recording| {
+            recording.split_shuffles();
+            recording
+        })
         .collect()
 }
 
@@ -445,6 +487,7 @@ impl Playback {
 
     /// From now on the bot that was asked plays instead of everyone who did.
     fn let_bot_play(&mut self, now: Duration, pops: Vec<TilesPoppedEvent>, config: &GameConfig) {
+        let (game, _) = self.go_to(now);
         let mut with_bot = self.recording.clone();
         let at = now.as_millis() as u32;
         with_bot.events.truncate(self.next);
@@ -458,7 +501,7 @@ impl Playback {
             .collect();
         let leave = players.into_iter().map(|player| (at, Event::Left(player)));
         with_bot.events.extend(leave);
-        with_bot.go_on_with_bot(strongest(), at, pops, config);
+        with_bot.go_on_with_bot(strongest(), at, game, pops, config);
         let before = std::mem::replace(&mut self.recording, with_bot);
         self.before_bot = Some((before, now));
     }
@@ -486,6 +529,7 @@ impl Playback {
                     pointers.remove(player);
                 }
                 Event::Popped(popped) => round.apply(popped),
+                Event::Shuffled(shuffled) => round.shuffle(shuffled),
                 Event::Corrected(corrected) => round.correct(corrected),
                 Event::Stats(_) => {}
             }
@@ -626,6 +670,15 @@ fn record_pop(
     recording.events.push((now(&state), event));
 }
 
+fn record_shuffle(
+    shuffled: On<EggsShuffledEvent>,
+    mut recording: ResMut<Recording>,
+    state: Res<InternalGameState>,
+) {
+    let event = Event::Shuffled(shuffled.clone());
+    recording.events.push((now(&state), event));
+}
+
 fn record_correction(
     corrected: On<BoardCorrectedEvent>,
     mut recording: ResMut<Recording>,
@@ -760,6 +813,7 @@ fn play(
                 pointers.0.remove(&player);
             }
             Event::Popped(popped) => commands.trigger(popped),
+            Event::Shuffled(shuffled) => commands.trigger(shuffled),
             Event::Corrected(corrected) => commands.trigger(corrected),
             Event::Stats(_) => {}
         }
@@ -938,6 +992,21 @@ mod tests {
         (0..count).map(|_| next()).collect()
     }
 
+    /// Everything there is on a map, also after the eggs have shuffled.
+    fn until_the_end(map: u32) -> (Squaregg, Vec<TilesPoppedEvent>) {
+        let mut game = Squaregg::from_round(&Round::new(map));
+        let mut pops = Vec::new();
+        loop {
+            while !areas_to_pop(&game.board).is_empty() {
+                pops.extend(some_pops(&mut game, 1));
+            }
+            match game.try_shuffle() {
+                Some(shuffled) => game.shuffle(&shuffled),
+                None => return (game, pops),
+            }
+        }
+    }
+
     fn playback(recording: Recording) -> Playback {
         Playback {
             recording,
@@ -949,16 +1018,49 @@ mod tests {
 
     #[test]
     fn the_eggs_shuffle_in_replays_too() {
-        let mut game = Squaregg::from_round(&Round::new(7));
-        let mut pops = Vec::new();
-        while !areas_to_pop(&game.board).is_empty() {
-            pops.extend(some_pops(&mut game, 1));
-        }
-        assert!(pops.iter().any(|popped| !popped.shuffled.is_empty()));
+        let (game, pops) = until_the_end(7);
         let recording = Recording::by_bot(strongest(), 7, pops, &GameConfig::default());
         let json = serde_json::to_string(&recording).unwrap();
         let mut replay = playback(serde_json::from_str(&json).unwrap());
         let (end, _) = replay.go_to(DURATION);
+        assert_eq!((&end.board, end.score), (&game.board, game.score));
+
+        // not before anyone would get a hint
+        let events = &replay.recording.events;
+        let mut last_pop = 0;
+        let mut shuffles = 0;
+        for (at, event) in events {
+            match event {
+                Event::Popped(_) => last_pop = *at,
+                Event::Shuffled(_) => {
+                    shuffles += 1;
+                    assert_eq!((*at - last_pop) as u128, PATIENCE.as_millis());
+                }
+                _ => {}
+            }
+        }
+        assert!(shuffles > 0);
+        assert!(events.is_sorted_by_key(|(at, _)| *at));
+    }
+
+    #[test]
+    fn recordings_from_when_the_eggs_shuffled_at_once_still_work() {
+        let (game, pops) = until_the_end(7);
+        let mut before = Squaregg::from_round(&Round::new(7));
+        let mut recording = Recording::new(Round::new(7), 1);
+        for (index, popped) in pops.into_iter().enumerate() {
+            before.apply(&popped);
+            let mut event = serde_json::to_value(Event::Popped(popped)).unwrap();
+            if let Some(shuffled) = before.try_shuffle() {
+                before.shuffle(&shuffled);
+                event["Popped"]["shuffled"] = serde_json::to_value(&shuffled.moves).unwrap();
+            }
+            let event: Event = serde_json::from_value(event).unwrap();
+            recording.events.push((index as u32 * 100, event));
+        }
+        // it isn't written any more, so this is what loading one does
+        recording.split_shuffles();
+        let (end, _) = playback(recording).go_to(DURATION);
         assert_eq!((&end.board, end.score), (&game.board, game.score));
     }
 

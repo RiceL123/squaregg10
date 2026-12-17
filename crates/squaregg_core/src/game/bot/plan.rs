@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::game::{
+    game_ui::board::hint::PATIENCE,
     playing::TilesPoppedEvent,
     squaregg::{areas_to_pop, Area, Squaregg},
 };
@@ -65,18 +66,23 @@ impl Plan {
         for popped in &pops {
             play(&mut game, popped);
         }
+        let shuffled = game.try_shuffle();
+        if let Some(shuffled) = &shuffled {
+            // it has to wait for that like everyone else
+            game.shuffle(shuffled);
+            game.timer.tick(PATIENCE);
+        }
         let is_over = game.timer.remaining() < PACE || areas_to_pop(&game.board).is_empty();
         let count = pops.len();
-        let has_shuffled = pops.last().is_some_and(|last| !last.shuffled.is_empty());
         self.pops.extend(pops);
-        if is_over || count == 0 {
+        if is_over || (count == 0 && shuffled.is_none()) {
             return true;
         }
 
         // this wasn't everything yet
         match count {
             // it doesn't know where the eggs went
-            1 if !has_shuffled => bot.popped(&game, true),
+            1 if shuffled.is_none() => bot.popped(&game, true),
             _ => bot.start(self.who, &game, PACE),
         }
         bot.suggest(THINK_AGAIN);

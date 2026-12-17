@@ -89,8 +89,8 @@ A move was made, by the bot or by a teammate. The bot goes on from the new posit
 | `own` | Whether it was a move of this bot |
 | `combo`, `score`, `left_ms` | As in `start`, after the move |
 
-If the board changes in another way, the game sends a new `start`. That happens when nothing adds up to 10 any more, as the
-eggs that are left shuffle then.
+If the board changes in another way, the game sends a new `start`. That happens some time after nothing
+adds up to 10 any more, as the eggs that are left shuffle then.
 
 ### `stop`
 

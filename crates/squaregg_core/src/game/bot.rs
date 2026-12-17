@@ -474,14 +474,20 @@ mod tests {
         }
     }
 
-    /// Pairs of eggs beside each other, until there are none left.
-    fn line(game: &mut Squaregg) -> Vec<Area> {
-        let mut line = Vec::new();
-        while let Some((area, _)) = areas_to_pop(&game.board).first() {
-            game.apply(&game.try_pop(area).unwrap());
-            line.push(area.clone());
+    /// What can be popped until nothing adds up, and then the same after every shuffle.
+    fn lines(mut game: Squaregg) -> Vec<Vec<Area>> {
+        let mut lines = vec![Vec::new()];
+        loop {
+            if let Some((area, _)) = areas_to_pop(&game.board).first() {
+                game.apply(&game.try_pop(area).unwrap());
+                lines.last_mut().unwrap().push(area.clone());
+            } else if let Some(shuffled) = game.try_shuffle() {
+                game.shuffle(&shuffled);
+                lines.push(Vec::new());
+            } else {
+                return lines;
+            }
         }
-        line
     }
 
     fn suggestion(position: u32, moves: &[Area], line: Option<&[Area]>) -> String {
@@ -497,13 +503,20 @@ mod tests {
 
     #[test]
     fn a_whole_line_is_taken_as_it_is_and_can_get_better() {
-        let (mut talk, line) = (Talk::ready(), line(&mut game()));
+        let (mut talk, lines) = (Talk::ready(), lines(game()));
+        assert!(lines.len() > 1);
         let mut plan = talk.plan();
         assert!(!plan.go_on(&mut talk.bot));
+        let mut position = 0;
         for _ in 0..2 {
-            talk.hears(&suggestion(1, &line[..1], Some(&line)));
-            assert!(plan.go_on(&mut talk.bot));
-            assert_eq!(areas(&plan), line);
+            for (index, line) in lines.iter().enumerate() {
+                // every shuffle is another position
+                position += 1;
+                talk.hears(&suggestion(position, &line[..1], Some(line)));
+                let is_last = index == lines.len() - 1;
+                assert_eq!(plan.go_on(&mut talk.bot), is_last);
+            }
+            assert_eq!(areas(&plan), lines.concat());
             plan.pops.clear();
             plan.think_longer(&mut talk.bot, &game(), SECOND);
         }
@@ -511,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_bot_is_asked_again_until_there_is_nothing_left() {
-        let (mut talk, line) = (Talk::ready(), line(&mut game()));
+        let (mut talk, line) = (Talk::ready(), lines(game()).concat());
         let mut plan = talk.plan();
         let (first, rest) = line.split_at(5);
         talk.hears(&suggestion(1, &first[..1], Some(first)));
@@ -523,6 +536,23 @@ mod tests {
         }
         assert!(plan.go_on(&mut talk.bot));
         assert_eq!(areas(&plan), line);
+    }
+
+    #[test]
+    fn a_bot_goes_on_when_there_is_nothing_to_pop_before_the_eggs_shuffle() {
+        let (mut talk, lines) = (Talk::ready(), lines(game()));
+        let mut stuck = game();
+        for area in &lines[0] {
+            stuck.apply(&stuck.try_pop(area).unwrap());
+        }
+        let mut plan = Plan::new(&mut talk.bot, strongest(), &stuck, SECOND);
+        talk.hears(&suggestion(1, &[], None));
+        assert!(!plan.go_on(&mut talk.bot));
+        for (index, line) in lines[1..].iter().enumerate() {
+            talk.hears(&suggestion(index as u32 + 2, &line[..1], Some(line)));
+            assert_eq!(plan.go_on(&mut talk.bot), index == lines.len() - 2);
+        }
+        assert_eq!(areas(&plan), lines[1..].concat());
     }
 
     #[test]

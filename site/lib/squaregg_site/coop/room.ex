@@ -41,6 +41,14 @@ defmodule SquareggSite.Coop.Room do
     GenServer.call(__MODULE__, {:pop, area})
   end
 
+  @doc """
+  Shuffles the tiles that are left for everyone. Players ask for that when they found nothing to pop for a while.
+  It only happens if there really is nothing.
+  """
+  def shuffle do
+    GenServer.cast(__MODULE__, :shuffle)
+  end
+
   @impl true
   def init(_arg) do
     {:ok, %{players: %{}, round: nil}}
@@ -95,6 +103,17 @@ defmodule SquareggSite.Coop.Room do
   end
 
   def handle_cast({:start_round, _map}, state), do: {:noreply, state}
+
+  def handle_cast(:shuffle, state) do
+    with true <- playing?(state.round),
+         {:ok, {game, moves}} <- Game.shuffle(state.round.game) do
+      state = put_in(state.round.game, game)
+      broadcast(state, "shuffled", %{moves: moves})
+      {:noreply, state}
+    else
+      _ -> {:noreply, state}
+    end
+  end
 
   @impl true
   def handle_info({:timeout, timer, :finish}, %{round: %{timer: timer} = round} = state) do

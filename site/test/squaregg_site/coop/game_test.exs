@@ -50,8 +50,7 @@ defmodule SquareggSite.Coop.GameTest do
              area_points: 2,
              combo: 0,
              combo_points: 0,
-             score: 2 + 2,
-             shuffled: []
+             score: 2 + 2
            }
 
     assert game.score == 4
@@ -94,28 +93,33 @@ defmodule SquareggSite.Coop.GameTest do
     assert popped.area_points == 9
   end
 
-  test "the tiles shuffle when nothing adds up any more, and the score and last area stay" do
+  test "the tiles can shuffle when nothing adds up any more, and the score and last area stay" do
     stuck = %{{4, 0} => 5, {4, 1} => 9, {4, 2} => 5}
     game = %{Game.new(0) | board: Map.merge(stuck, %{{0, 0} => 3, {0, 1} => 7})}
-    {:ok, {game, popped}} = Game.pop(game, cols(0, 1))
+    assert Game.shuffle(game) == :error
 
-    assert popped.shuffled != []
+    {:ok, {game, _}} = Game.pop(game, cols(0, 1))
+    assert game.board == stuck
+    {:ok, {game, moves}} = Game.shuffle(game)
+
+    assert moves != []
     assert {game.score, game.prev_area} == {4, cols(0, 1)}
     assert game.board |> Map.values() |> Enum.sort() == [5, 5, 9]
 
-    moved = for [from, to] <- popped.shuffled, into: %{}, do: {to, from}
+    moved = for [from, to] <- moves, into: %{}, do: {to, from}
 
     for {{row, col}, number} <- game.board do
       [from_row, from_col] = Map.get(moved, [row, col], [row, col])
       assert stuck[{from_row, from_col}] == number
     end
+
+    # there is something to pop again
+    assert Game.shuffle(game) == :error
   end
 
   test "five 9s stay where they are" do
     nines = for col <- 0..4, into: %{}, do: {{4, col}, 9}
-    game = %{Game.new(0) | board: Map.merge(nines, %{{0, 0} => 3, {0, 1} => 7})}
-
-    assert {:ok, {%{board: ^nines}, %{shuffled: []}}} = Game.pop(game, cols(0, 1))
+    assert Game.shuffle(%{Game.new(0) | board: nines}) == :error
   end
 
   test "other sums and popped tiles can't be popped" do

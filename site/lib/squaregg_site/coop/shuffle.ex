@@ -1,6 +1,6 @@
 defmodule SquareggSite.Coop.Shuffle do
   @moduledoc """
-  When nothing on the board adds up to 10 any more, the eggs that are left shuffle.
+  When nothing on the board adds up to 10 any more, the eggs that are left can shuffle.
 
   This has to move the same eggs to the same places as `crates/squaregg_rules/src/shuffle.rs`, so change both
   together. The board is the one of `SquareggSite.Coop.Game`.

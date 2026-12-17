@@ -1,7 +1,7 @@
 //! A co-op room without a server: every player has one of these, and they keep each other up to date.
 //!
-//! Nobody is in charge. Everyone collects the pops of everyone, and they all have the same place in
-//! the same order, whenever they arrive. So the same pops make the same board for everyone, and it
+//! Nobody is in charge. Everyone collects the moves of everyone, and they all have the same place in
+//! the same order, whenever they arrive. So the same moves make the same board for everyone, and it
 //! doesn't matter who leaves or whose phone is locked. When two players go for the same eggs, the
 //! one whose pop comes later in that order doesn't get them, and has that board corrected.
 
@@ -26,7 +26,7 @@ use crate::game::{
 use super::{bot_of, Message, Player, RoomName};
 
 /// Changes when the players of two versions wouldn't understand each other.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 const COUNTDOWN: Duration = Duration::from_secs(3);
 /// Pops from just before the end may still be on their way when the time is up.
@@ -35,7 +35,7 @@ const LAST_POPS: Duration = Duration::from_millis(400);
 const MISSED: Duration = Duration::from_secs(1);
 
 /// More than fit on a board. They come from others, so there has to be an end to it.
-const MAX_POPS: usize = 400;
+const MAX_MOVES: usize = 400;
 /// From [`BOT`] on they are those of bots.
 const MAX_NUMBER: i32 = 2 * BOT - 1;
 /// Well outside the board, but not so far that it can't be drawn.
@@ -58,6 +58,14 @@ struct RoundKey {
     id: u32,
 }
 
+/// What changes the board. All of them have their place in the same order.
+#[derive(Clone, Serialize, Deserialize)]
+enum Move {
+    Pop(Area),
+    /// The player found nothing to pop for a while.
+    Shuffle,
+}
+
 /// What the players say to each other, as JSON.
 #[derive(Serialize, Deserialize)]
 enum Say {
@@ -76,7 +84,7 @@ enum Say {
         map: u32,
         /// Since the countdown began.
         passed_ms: u64,
-        pops: Vec<(Turn, Area)>,
+        moves: Vec<(Turn, Move)>,
         /// The random numbers and the numbers of the players, also of those who left.
         #[serde(default)]
         names: Vec<(u32, i32)>,
@@ -89,6 +97,10 @@ enum Say {
         #[serde(default)]
         number: i32,
     },
+    Shuffle {
+        round: u32,
+        turn: Turn,
+    },
     Pointer(Pointer),
     /// Of the bot that this player brought. Older versions don't know this, and don't show it.
     BotPointer(Pointer),
@@ -99,8 +111,8 @@ struct Shared {
     map: u32,
     /// How far the round was at some moment.
     clock: (Duration, Instant),
-    pops: BTreeMap<Turn, Area>,
-    /// What the pops come down to.
+    moves: BTreeMap<Turn, Move>,
+    /// What the moves come down to.
     game: Squaregg,
     /// What the player has been shown so far.
     shown: Squaregg,
@@ -114,7 +126,7 @@ impl Shared {
             key,
             map,
             clock: (passed, now),
-            pops: BTreeMap::new(),
+            moves: BTreeMap::new(),
             shown: Squaregg::from_round(&Round::new(map)),
             game,
             finished: false,
@@ -134,7 +146,7 @@ impl Shared {
             key: self.key,
             map: self.map,
             passed_ms: self.passed(now).as_millis() as u64,
-            pops: self.pops.iter().map(|(t, a)| (*t, a.clone())).collect(),
+            moves: self.moves.iter().map(|(t, m)| (*t, m.clone())).collect(),
             names,
         }
     }
@@ -151,36 +163,52 @@ impl Shared {
     }
 
     /// Adds the ones that are new, and returns those.
-    fn add(&mut self, pops: Vec<(Turn, Area)>) -> Vec<(Turn, Area)> {
-        let mut new = pops;
-        new.retain(|(turn, area)| {
-            let is_new = self.pops.len() < MAX_POPS && on_board(area);
-            is_new && !self.pops.contains_key(turn) && {
-                self.pops.insert(*turn, area.clone());
+    fn add(&mut self, moves: Vec<(Turn, Move)>) -> Vec<(Turn, Move)> {
+        let mut new = moves;
+        new.retain(|(turn, what)| {
+            let is_possible = match what {
+                Move::Pop(area) => on_board(area),
+                Move::Shuffle => true,
+            };
+            let is_new = self.moves.len() < MAX_MOVES && !self.moves.contains_key(turn);
+            is_possible && is_new && {
+                self.moves.insert(*turn, what.clone());
                 true
             }
         });
         new
     }
 
-    /// Goes through all pops again, and says what that changes for the player.
-    fn replay(&mut self, new: &[(Turn, Area)]) -> Vec<Message> {
+    /// Goes through all moves again, and says what that changes for the player.
+    fn replay(&mut self, new: &[(Turn, Move)]) -> Vec<Message> {
         let mut messages = Vec::new();
         self.game = Squaregg::from_round(&Round::new(self.map));
-        for (turn, area) in &self.pops {
+        for (turn, what) in &self.moves {
+            let is_new = new.iter().any(|(new, _)| new == turn);
+            let area = match what {
+                Move::Pop(area) => area,
+                Move::Shuffle => {
+                    // someone else may have been faster with that, too
+                    let Some(shuffled) = self.game.try_shuffle() else {
+                        continue;
+                    };
+                    // where the player sees the eggs in other places, that's corrected below
+                    if is_new && self.shown.board == self.game.board {
+                        self.shown.shuffle(&shuffled);
+                        messages.push(Message::Shuffled(shuffled.clone()));
+                    }
+                    self.game.shuffle(&shuffled);
+                    continue;
+                }
+            };
             let Some(mut popped) = self.game.try_pop(area) else {
                 continue;
             };
-            let is_shown = self.shown.board == self.game.board;
             self.game.apply(&popped);
-            // the eggs that shuffle aren't where the player sees them, so that's corrected below
-            if !is_shown {
-                popped.shuffled.clear();
-            }
 
             let board = &self.shown.board;
             popped.tiles.retain(|t| board[t.row][t.col].is_some());
-            if new.iter().any(|(new, _)| new == turn) && !popped.tiles.is_empty() {
+            if is_new && !popped.tiles.is_empty() {
                 // many at once aren't from now
                 popped.late = new.len() > 2;
                 self.shown.apply(&popped);
@@ -192,6 +220,18 @@ impl Shared {
             messages.push(Message::Corrected(corrected));
         }
         messages
+    }
+}
+
+fn to_say(round: u32, turn: Turn, what: Move, number: i32) -> Say {
+    match what {
+        Move::Pop(area) => Say::Pop {
+            round,
+            turn,
+            area,
+            number,
+        },
+        Move::Shuffle => Say::Shuffle { round, turn },
     }
 }
 
@@ -378,7 +418,7 @@ impl Room {
 
     fn learn(&mut self, player: u32, number: i32) {
         let is_known = self.names.contains_key(&player);
-        if (1..=MAX_NUMBER).contains(&number) && (is_known || self.names.len() < MAX_POPS) {
+        if (1..=MAX_NUMBER).contains(&number) && (is_known || self.names.len() < MAX_MOVES) {
             self.names.insert(player, number);
         }
     }
@@ -408,12 +448,21 @@ impl Room {
         }
         if let Some(round) = &self.round {
             let mut game = Squaregg::from_round(&Round::new(round.map));
-            for ((_, player), area) in &round.pops {
-                if let Some(popped) = game.try_pop(area) {
-                    game.apply(&popped);
-                    let mut stats = PlayerStats::new(self.name(*player));
-                    stats.count(&popped);
-                    players.push(stats);
+            for ((_, player), what) in &round.moves {
+                match what {
+                    Move::Pop(area) => {
+                        if let Some(popped) = game.try_pop(area) {
+                            game.apply(&popped);
+                            let mut stats = PlayerStats::new(self.name(*player));
+                            stats.count(&popped);
+                            players.push(stats);
+                        }
+                    }
+                    Move::Shuffle => {
+                        if let Some(shuffled) = game.try_shuffle() {
+                            game.shuffle(&shuffled);
+                        }
+                    }
                 }
             }
         }
@@ -459,40 +508,43 @@ impl Room {
     }
 
     pub fn pop(&mut self, area: &Area, now: Instant) {
-        if !self.pop_as(self.since.1, self.number, area, now) {
+        if !self.play(self.since.1, self.number, Move::Pop(area.clone()), now) {
             self.tell(Message::Refused, now);
         }
     }
 
+    /// Nothing happens if a teammate was faster with that.
+    pub fn shuffle(&mut self, now: Instant) {
+        self.play(self.since.1, self.number, Move::Shuffle, now);
+    }
+
     pub fn pop_as_bot(&mut self, area: &Area, now: Instant) {
         if let Some(bot) = self.bot {
-            self.pop_as(bot, self.number + BOT, area, now);
+            self.play(bot, self.number + BOT, Move::Pop(area.clone()), now);
         }
     }
 
     /// Says whether that's possible.
-    fn pop_as(&mut self, player: u32, number: i32, area: &Area, now: Instant) -> bool {
+    fn play(&mut self, player: u32, number: i32, what: Move, now: Instant) -> bool {
         let playing = COUNTDOWN..COUNTDOWN + DURATION;
         let round = self.round.as_mut().filter(|round| {
-            playing.contains(&round.passed(now)) && round.game.try_pop(area).is_some()
+            playing.contains(&round.passed(now))
+                && match &what {
+                    Move::Pop(area) => round.game.try_pop(area).is_some(),
+                    Move::Shuffle => round.game.try_shuffle().is_some(),
+                }
         });
         let Some(round) = round else {
             return false;
         };
 
-        let last = round.pops.last_key_value().map_or(0, |(turn, _)| turn.0);
+        let last = round.moves.last_key_value().map_or(0, |(turn, _)| turn.0);
         let turn = (last.saturating_add(1), player);
-        let new = round.add(vec![(turn, area.clone())]);
+        let new = round.add(vec![(turn, what)]);
         let messages = round.replay(&new);
         let round = round.key.id;
-        for (turn, area) in new {
-            let pop = Say::Pop {
-                round,
-                turn,
-                area,
-                number,
-            };
-            self.say(self.everyone(), &pop);
+        for (turn, what) in new {
+            self.say(self.everyone(), &to_say(round, turn, what, number));
         }
         for message in messages {
             self.tell(message, now);
@@ -526,14 +578,14 @@ impl Room {
                 key,
                 map,
                 passed_ms,
-                pops,
+                moves,
                 names,
             }) if map < MAPS => {
                 for (player, number) in names {
                     self.learn(player, number);
                 }
                 let passed = Duration::from_millis(passed_ms);
-                self.hear_round(from, Shared::new(key, map, passed, now), pops, now);
+                self.hear_round(from, Shared::new(key, map, passed, now), moves, now);
             }
             Ok(Say::Pop {
                 round,
@@ -542,14 +594,10 @@ impl Room {
                 number,
             }) => {
                 self.learn(turn.1, number);
-                match &self.round {
-                    Some(current) if current.key.id == round => {
-                        self.hear_pops(from, vec![(turn, area)], now);
-                    }
-                    // of a round that this player hasn't heard of yet
-                    _ if !self.finished.contains(&round) => self.say(vec![from.into()], &Say::Ask),
-                    _ => {}
-                }
+                self.hear_move(from, round, turn, Move::Pop(area), now);
+            }
+            Ok(Say::Shuffle { round, turn }) => {
+                self.hear_move(from, round, turn, Move::Shuffle, now);
             }
             Ok(Say::Pointer(pointer)) if is_near(&pointer) => {
                 self.hear_pointer(from.to_string(), pointer, now);
@@ -592,7 +640,18 @@ impl Room {
         self.tell_players(now);
     }
 
-    fn hear_round(&mut self, from: &str, heard: Shared, pops: Vec<(Turn, Area)>, now: Instant) {
+    fn hear_move(&mut self, from: &str, round: u32, turn: Turn, what: Move, now: Instant) {
+        match &self.round {
+            Some(current) if current.key.id == round => {
+                self.hear_moves(from, vec![(turn, what)], now);
+            }
+            // of a round that this player hasn't heard of yet
+            _ if !self.finished.contains(&round) => self.say(vec![from.into()], &Say::Ask),
+            _ => {}
+        }
+    }
+
+    fn hear_round(&mut self, from: &str, heard: Shared, moves: Vec<(Turn, Move)>, now: Instant) {
         self.rounds = self.rounds.max(heard.key.count);
         if heard.is_over(now) || self.finished.contains(&heard.key.id) {
             return;
@@ -605,19 +664,19 @@ impl Room {
                 let ahead = heard.passed(now).saturating_sub(round.passed(now));
                 round.clock.0 += ahead;
                 if ahead > MISSED {
-                    let new = round.add(pops);
+                    let new = round.add(moves);
                     round.replay(&new);
                     let message = round.show(now);
                     self.tell(message, now);
                     self.tell_stats(now);
                 } else {
-                    self.hear_pops(from, pops, now);
+                    self.hear_moves(from, moves, now);
                 }
             }
             Some(round) if !round.finished && round.key > heard.key => self.say_round(from, now),
             _ => {
                 let mut round = heard;
-                let new = round.add(pops);
+                let new = round.add(moves);
                 round.replay(&new);
                 self.pass_on(from, &round.to_say(self.names(), now));
                 self.tell(round.show(now), now);
@@ -627,25 +686,19 @@ impl Room {
         }
     }
 
-    fn hear_pops(&mut self, from: &str, pops: Vec<(Turn, Area)>, now: Instant) {
+    fn hear_moves(&mut self, from: &str, moves: Vec<(Turn, Move)>, now: Instant) {
         let Some(round) = self.round.as_mut().filter(|round| !round.finished) else {
             return;
         };
-        let new = round.add(pops);
+        let new = round.add(moves);
         if new.is_empty() {
             return;
         }
         let messages = round.replay(&new);
         let round = round.key.id;
-        for (turn, area) in new {
+        for (turn, what) in new {
             let number = self.name(turn.1);
-            let pop = Say::Pop {
-                round,
-                turn,
-                area,
-                number,
-            };
-            self.pass_on(from, &pop);
+            self.pass_on(from, &to_say(round, turn, what, number));
         }
         for message in messages {
             self.tell(message, now);
@@ -668,7 +721,7 @@ mod tests {
     use rand::{rngs::StdRng, RngExt, SeedableRng};
 
     use super::*;
-    use crate::game::squaregg::{areas_to_pop, shuffle};
+    use crate::game::squaregg::areas_to_pop;
 
     fn secs(secs: f32) -> Duration {
         Duration::from_secs_f32(secs)
@@ -696,6 +749,7 @@ mod tests {
         pointing: BTreeMap<String, Pointer>,
         live_stats: TeamStats,
         refused: usize,
+        shuffles: usize,
         left: bool,
         /// Nothing happens there until then.
         frozen: Option<Instant>,
@@ -731,6 +785,7 @@ mod tests {
                 pointing: BTreeMap::new(),
                 live_stats: TeamStats::default(),
                 refused: 0,
+                shuffles: 0,
                 left: false,
                 frozen: None,
             });
@@ -837,6 +892,13 @@ mod tests {
             self.deliver(player);
         }
 
+        /// This player found nothing for a while.
+        fn shuffle(&mut self, player: usize) {
+            self.players[player].room.shuffle(self.now);
+            self.players[player].look();
+            self.deliver(player);
+        }
+
         fn bring_bot(&mut self, player: usize, here: bool) {
             self.players[player].room.bring_bot(here, self.now);
             self.players[player].look();
@@ -898,6 +960,10 @@ mod tests {
                         self.screen = Some(Squaregg::from_round(&round));
                     }
                     Message::Popped(popped) => self.screen.as_mut().unwrap().apply(&popped),
+                    Message::Shuffled(shuffled) => {
+                        self.shuffles += 1;
+                        self.screen.as_mut().unwrap().shuffle(&shuffled);
+                    }
                     Message::Corrected(corrected) => {
                         self.screen.as_mut().unwrap().correct(&corrected);
                     }
@@ -1013,7 +1079,7 @@ mod tests {
         net.pop_area(1, b);
         net.run(1.);
         net.assert_same();
-        assert_eq!(net.players[0].room.round.as_ref().unwrap().pops.len(), 2);
+        assert_eq!(net.players[0].room.round.as_ref().unwrap().moves.len(), 2);
     }
 
     #[test]
@@ -1192,12 +1258,11 @@ mod tests {
                     let screen = net.players[player].screen.as_ref().unwrap();
                     let areas = areas_to_pop(&screen.board);
                     let area = areas.get(net.random.random_range(0..areas.len().max(1)));
-                    let Some((area, _)) = area else {
-                        continue;
-                    };
-                    let popped = screen.try_pop(area).unwrap();
-                    shuffles += !popped.shuffled.is_empty() as usize;
-                    net.pop_area(player, area);
+                    match area {
+                        Some((area, _)) => net.pop_area(player, area),
+                        // often more than one of them says so, and only the first one counts
+                        None => net.shuffle(player),
+                    }
                     net.run(0.02);
                 }
             }
@@ -1205,7 +1270,8 @@ mod tests {
             net.assert_same();
             let end = net.players[0].screen.as_ref().unwrap();
             // whatever could still be popped after a shuffle was popped
-            assert!(areas_to_pop(&end.board).is_empty() && shuffle(&end.board).is_empty());
+            assert!(areas_to_pop(&end.board).is_empty() && end.try_shuffle().is_none());
+            shuffles += net.players[0].shuffles;
             for player in &net.players {
                 assert_eq!(player.live_stats.total(), end.score);
             }
@@ -1448,8 +1514,8 @@ mod tests {
             r#"{"Pointer":{"x":1e300,"y":0,"selection":null}}"#.into(),
             r#"{"Pointer":{"x":0,"y":0,"selection":[0,0,1e30,0]}}"#.into(),
             r#"{"Hello":{"number":-2147483648,"since":[0,0]}}"#.into(),
-            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":4000000000,"passed_ms":0,"pops":[]}}"#.into(),
-            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":1,"passed_ms":18446744073709551615,"pops":[]}}"#.into(),
+            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":4000000000,"passed_ms":0,"moves":[]}}"#.into(),
+            r#"{"Round":{"key":{"count":9,"started":0,"id":5},"map":1,"passed_ms":18446744073709551615,"moves":[]}}"#.into(),
         ];
         let real = serde_json::to_string(&round.to_say(Vec::new(), net.now)).unwrap();
         for _ in 0..300 {
@@ -1478,7 +1544,7 @@ mod tests {
             let text = serde_json::to_string(&say).unwrap();
             net.players[1].room.receive("0", &text, net.now);
         }
-        let pops = &net.players[1].room.round.as_ref().unwrap().pops;
-        assert_eq!(pops.len(), MAX_POPS);
+        let moves = &net.players[1].room.round.as_ref().unwrap().moves;
+        assert_eq!(moves.len(), MAX_MOVES);
     }
 }

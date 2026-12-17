@@ -1,5 +1,6 @@
 //! Shakes eggs that add up to 10 when the player hasn't done anything for a while. `tiles.wesl` does
-//! the shaking, and here it's decided which eggs and when.
+//! the shaking, and here it's decided which eggs and when. If there are none at that moment, the eggs
+//! that are left shuffle instead.
 
 use std::{cmp::Reverse, time::Duration};
 
@@ -8,8 +9,9 @@ use bevy::{prelude::*, render::render_resource::ShaderType};
 use crate::{
     appearance::Appearance,
     game::{
-        playing::TilesPoppedEvent,
-        session::{is_puzzle, is_replay},
+        coop::Connection,
+        playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
+        session::{is_puzzle, is_replay, Mode, Session},
         squaregg::{areas_to_pop, Area, Squaregg},
         GameState, InternalGameState,
     },
@@ -33,14 +35,15 @@ pub fn hint_plugin(app: &mut App) {
                 .run_if(in_state(MenuState::Disabled))
                 .run_if(not(is_replay))
                 // what is easy to spot is often not what solves it
-                .run_if(not(is_puzzle))
-                .run_if(|appearance: Res<Appearance>| appearance.hints),
+                .run_if(not(is_puzzle)),
         )
-        .add_observer(drop_popped);
+        .add_observer(drop_popped)
+        .add_observer(|_: On<BoardCorrectedEvent>, mut hint: ResMut<Hint>| hint.is_new_board = true)
+        .add_observer(|_: On<EggsShuffledEvent>, hint: ResMut<Hint>| interrupt(hint));
 }
 
-/// How long the player has to do nothing for the first hint.
-const PATIENCE: Duration = Duration::from_secs(8);
+/// How long the player has to do nothing for the first hint, or for the eggs to shuffle.
+pub const PATIENCE: Duration = Duration::from_secs(8);
 /// From one shake to the next.
 const INTERVAL: Duration = Duration::from_millis(3600);
 /// After this many shakes it's the turn of other eggs.
@@ -75,6 +78,8 @@ pub struct Hint {
     wait: Timer,
     /// The selection and the keyboard's cell, to notice when the player does something.
     seen: (Option<Rect>, IVec2),
+    /// Whether eggs are gone since the last look at the board, also because of teammates.
+    is_new_board: bool,
 }
 
 impl Default for Hint {
@@ -91,6 +96,7 @@ impl Default for Hint {
             given: Vec::new(),
             wait: Timer::new(PATIENCE, TimerMode::Once),
             seen: default(),
+            is_new_board: false,
         }
     }
 }
@@ -111,13 +117,24 @@ impl Hint {
         self.wait = Timer::new(PATIENCE, TimerMode::Once);
     }
 
-    /// The area to shake now, if it's time for that and there is one.
-    fn next(&mut self, delta: Duration, game: &Squaregg) -> Option<&Area> {
-        if !self.wait.tick(delta).is_finished() {
-            return None;
+    /// When a teammate popped the last eggs that added up, everyone gets to see that before they shuffle.
+    fn look_at(&mut self, game: &Squaregg) {
+        if std::mem::take(&mut self.is_new_board) && game.try_shuffle().is_some() {
+            self.start_over();
         }
-        self.wait = Timer::new(INTERVAL, TimerMode::Once);
+    }
 
+    /// Whether it's time for a hint.
+    fn is_due(&mut self, delta: Duration) -> bool {
+        let is_due = self.wait.tick(delta).is_finished();
+        if is_due {
+            self.wait = Timer::new(INTERVAL, TimerMode::Once);
+        }
+        is_due
+    }
+
+    /// The area to shake then, if there is one.
+    fn next(&mut self, game: &Squaregg) -> Option<&Area> {
         if self.area.is_none() || self.shakes == SHAKES {
             let area = easiest(game, &self.given)?;
             if self.given.contains(&area) {
@@ -142,7 +159,11 @@ fn interrupt(mut hint: ResMut<Hint>) {
 }
 
 pub fn give_hints(
+    mut commands: Commands,
     time: Res<Time>,
+    appearance: Res<Appearance>,
+    session: Res<Session>,
+    mut coop: NonSendMut<Connection>,
     selection: Res<Selection>,
     cursor: Res<Cursor>,
     game: Res<InternalGameState>,
@@ -157,7 +178,23 @@ pub fn give_hints(
         return;
     }
 
-    if let Some(area) = hint.next(time.delta(), &game.0) {
+    hint.look_at(&game.0);
+    if !hint.is_due(time.delta()) {
+        return;
+    }
+    if let Some(shuffled) = game.0.try_shuffle() {
+        match session.mode {
+            // everyone's board has to be the same one afterwards
+            Mode::Coop => coop.shuffle(),
+            _ => commands.trigger(shuffled),
+        }
+        return;
+    }
+    // also without hints the eggs shuffle
+    if !appearance.hints {
+        return;
+    }
+    if let Some(area) = hint.next(&game.0) {
         let rect = area_rect(area, &config);
         hint.shake = Shake {
             area: Vec4::new(rect.min.x, rect.min.y, rect.max.x, rect.max.y),
@@ -170,6 +207,7 @@ pub fn give_hints(
 
 /// A teammate was faster.
 fn drop_popped(popped: On<TilesPoppedEvent>, mut hint: ResMut<Hint>) {
+    hint.is_new_board = true;
     let hinted = |area: &Area| popped.tiles.iter().any(|t| area.contains(t.row, t.col));
     if hint.area.as_ref().is_some_and(hinted) {
         hint.drop_area();
@@ -291,11 +329,8 @@ mod tests {
     #[test]
     fn there_is_no_hint_without_anything_to_pop() {
         let mut hint = Hint::default();
-        assert_eq!(
-            hint.next(PATIENCE, &game(&[(0, 0, 4), (1, 0, 5), (3, 3, 9)])),
-            None
-        );
-        assert_eq!(hint.next(PATIENCE, &game(&[])), None);
+        assert_eq!(hint.next(&game(&[(0, 0, 4), (1, 0, 5), (3, 3, 9)])), None);
+        assert_eq!(hint.next(&game(&[])), None);
     }
 
     #[test]
@@ -304,13 +339,15 @@ mod tests {
         let (first, second) = (area(0, 0, 1, 0), area(5, 2, 8, 2));
         let mut hint = Hint::default();
 
-        assert_eq!(hint.next(PATIENCE / 2, &game), None);
+        assert!(!hint.is_due(PATIENCE / 2));
         hint.start_over();
-        assert_eq!(hint.next(PATIENCE / 2, &game), None);
-        assert_eq!(hint.next(PATIENCE / 2, &game), Some(&first));
-        assert_eq!(hint.next(INTERVAL / 2, &game), None);
+        assert!(!hint.is_due(PATIENCE / 2));
+        assert!(hint.is_due(PATIENCE / 2));
+        assert_eq!(hint.next(&game), Some(&first));
+        assert!(!hint.is_due(INTERVAL / 2));
         for expected in [&first, &first, &second, &second, &second, &first] {
-            assert_eq!(hint.next(INTERVAL, &game), Some(expected));
+            assert!(hint.is_due(INTERVAL));
+            assert_eq!(hint.next(&game), Some(expected));
         }
     }
 
@@ -318,14 +355,35 @@ mod tests {
     fn a_shake_that_is_cut_short_fades() {
         let game = game(&[(0, 0, 4), (1, 0, 6)]);
         let mut hint = Hint::default();
-        assert!(hint.next(PATIENCE, &game).is_some());
+        assert!(hint.is_due(PATIENCE) && hint.next(&game).is_some());
         hint.shake.length = SHAKE_LENGTH;
 
-        assert_eq!(hint.next(Duration::from_millis(300), &game), None);
+        assert!(!hint.is_due(Duration::from_millis(300)));
         hint.start_over();
         assert!((hint.shake.length - 0.3 - FADE).abs() < 0.001);
         // only the first time
         hint.start_over();
         assert!((hint.shake.length - 0.3 - FADE).abs() < 0.001);
+    }
+
+    #[test]
+    fn eggs_never_shuffle_right_after_the_last_pop_of_a_teammate() {
+        let stuck = game(&[(0, 0, 5), (4, 4, 9), (9, 9, 5)]);
+        assert!(stuck.try_shuffle().is_some());
+        let mut hint = Hint::default();
+        hint.look_at(&stuck);
+        assert!(!hint.is_due(PATIENCE - INTERVAL / 2));
+        hint.is_new_board = true;
+        hint.look_at(&stuck);
+        assert!(!hint.is_due(PATIENCE / 2));
+        hint.look_at(&stuck);
+        assert!(hint.is_due(PATIENCE / 2));
+
+        // as long as there is something to pop, teammates don't keep the hints away
+        let mut hint = Hint::default();
+        assert!(!hint.is_due(PATIENCE / 2));
+        hint.is_new_board = true;
+        hint.look_at(&game(&[(0, 0, 5), (1, 0, 5)]));
+        assert!(hint.is_due(PATIENCE / 2));
     }
 }

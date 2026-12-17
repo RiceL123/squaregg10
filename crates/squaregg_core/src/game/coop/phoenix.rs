@@ -228,6 +228,11 @@ impl Socket {
                     stats.map(Message::Stats).map(&mut tell);
                 }
             }
+            "shuffled" => {
+                if let Ok(shuffled) = serde_json::from_value(payload) {
+                    tell(Message::Shuffled(shuffled));
+                }
+            }
             "finished" => {
                 tell(Message::Finished(stats_in(&payload).unwrap_or_default()));
             }
@@ -269,6 +274,10 @@ impl Transport for Socket {
     fn pop(&mut self, area: &Area) {
         let reference = self.push("pop", json!(area));
         self.pops.insert(reference);
+    }
+
+    fn shuffle(&mut self) {
+        self.push("shuffle", json!({}));
     }
 
     fn point(&mut self, pointer: Pointer) {

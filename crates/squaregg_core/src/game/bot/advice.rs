@@ -204,6 +204,7 @@ const LABEL_SIZE: Vec2 = Vec2::new(22., 24.);
 fn show_moves(
     mut commands: Commands,
     advice: Res<Advice>,
+    state: Res<InternalGameState>,
     config: Res<GameConfig>,
     mut pointers: ResMut<OtherPointers>,
     frames: Query<Entity, With<MoveFrame>>,
@@ -213,12 +214,22 @@ fn show_moves(
     }
     pointers.0.remove(&BOT);
 
-    let moves = advice.best.as_deref().unwrap_or_default();
+    // the eggs are in other places once they have shuffled
+    let mut game = state.0.clone();
+    let best = advice.best.as_deref().unwrap_or_default().iter();
+    let moves: Vec<_> = best
+        .take(MOVES)
+        .map_while(|next| {
+            let popped = game.try_pop(&next.area)?;
+            game.apply(&popped);
+            Some(popped)
+        })
+        .collect();
     if let Some(first) = moves.first() {
         let pointer = hand::point(Vec2::ZERO, &first.area, 1., &config);
         pointers.0.insert(BOT, pointer);
     }
-    for (index, popped) in moves.iter().take(MOVES).enumerate() {
+    for (index, popped) in moves.iter().enumerate() {
         let color = player_color(BOT).with_alpha(1. - 0.2 * index as f32);
         // moves often begin in the same corner, so the numbers take turns
         let side = [(-1., 1.), (1., 1.), (-1., -1.), (1., -1.)][index % 4];

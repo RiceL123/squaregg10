@@ -126,7 +126,6 @@ defmodule SquareggSiteWeb.CoopChannelTest do
                combo: 0,
                combo_points: 0,
                score: 4,
-               shuffled: [],
                stats: [
                  %{@no_stats | player: 1, points: 4, eggs: 2, area: 2, pops: 1, biggest_area: 2},
                  %{@no_stats | player: 2}
@@ -144,20 +143,27 @@ defmodule SquareggSiteWeb.CoopChannelTest do
 
   test "everyone hears how the eggs shuffle, also late players" do
     {_, socket} = join_room()
-    join_room()
+    {_, other_socket} = join_room()
     start_playing(socket, [])
 
     board = %{{0, 0} => 3, {0, 1} => 7, {4, 0} => 5, {4, 1} => 9, {4, 2} => 5}
     :sys.replace_state(Room, &put_in(&1, [:round, :game, Access.key(:board)], board))
+    # not while there is something to pop
+    push(socket, "shuffle", %{})
     assert_reply push(socket, "pop", %{left: 0, right: 1, lower: 0, upper: 0}), :ok
+    refute_push "shuffled", _
 
-    assert_push "popped", %{shuffled: [[[_, _], [_, _]] | _] = shuffled}
-    assert_push "popped", %{shuffled: ^shuffled}
+    # both of them found nothing for a while, but it only happens once
+    push(socket, "shuffle", %{})
+    push(other_socket, "shuffle", %{})
+    assert_push "shuffled", %{moves: [[[_, _], [_, _]] | _] = moves}
+    assert_push "shuffled", %{moves: ^moves}
+    refute_push "shuffled", _
 
     assert {%{round: round}, _} = join_room()
     assert round.board == Game.rows(:sys.get_state(Room).round.game)
 
-    for [[row, col], [to_row, to_col]] <- shuffled do
+    for [[row, col], [to_row, to_col]] <- moves do
       assert round.board |> Enum.at(to_row) |> Enum.at(to_col) == board[{row, col}]
     end
   end
