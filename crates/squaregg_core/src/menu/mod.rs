@@ -1,13 +1,14 @@
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{spawn_button, COMPACT_BUTTON_SIZE},
+    button::{button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
     despawn_screen,
     eggs::EggImages,
     game::{
         coop,
         session::{random_map, Session},
     },
+    layout::{Arranged, Layout},
     SystemState,
 };
 
@@ -150,18 +151,27 @@ struct BackgroundImage;
 #[derive(Component)]
 struct ButtonContainer;
 
+const BUTTON_COUNT: usize = 7 + CAN_QUIT as usize;
+const BUTTON_GAP: f32 = 16.;
+
+/// The width of the art, divided by its height.
+const ART_ASPECT: f32 = 2045. / 1909.;
+
 fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>) {
     commands
-        .spawn((OnMainMenuScreen, background()))
+        .spawn((OnMainMenuScreen, Arranged::new(background)))
         .with_children(|background| {
             background
-                .spawn(menu_art_container())
+                .spawn(Arranged::new(menu_art_container))
                 .with_children(|art_container| {
-                    let squarea_chan = cover_image(menu_res);
-                    art_container.spawn((BackgroundImage, squarea_chan));
+                    art_container.spawn((
+                        BackgroundImage,
+                        ImageNode::new(menu_res.squarea_chan.clone()),
+                        Arranged::new(cover_image),
+                    ));
                 });
             background
-                .spawn((ButtonContainer, buttons_container()))
+                .spawn((ButtonContainer, button_list(BUTTON_COUNT, BUTTON_GAP)))
                 .with_children(|button_container| {
                     let play = (MenuButtonAction::Play, AutoFocus);
                     spawn_button(button_container, play, COMPACT_BUTTON_SIZE, "Play");
@@ -230,13 +240,16 @@ fn menu_action(
     }
 }
 
-fn background() -> Node {
+fn background(layout: &Layout) -> Node {
     Node {
         display: Display::Flex,
-        flex_direction: FlexDirection::Row,
+        flex_direction: match layout.portrait {
+            true => FlexDirection::Column,
+            false => FlexDirection::Row,
+        },
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        column_gap: Val::Px(40.),
+        column_gap: Val::Px(if layout.is_low() { 24. } else { 40. }),
         // not percentages: those would let the cover image's full size stretch the whole menu
         height: Val::Vh(100.),
         width: Val::Vw(100.),
@@ -244,38 +257,50 @@ fn background() -> Node {
     }
 }
 
-fn menu_art_container() -> Node {
+fn menu_art_container(layout: &Layout) -> Node {
+    if layout.portrait {
+        return Node::default();
+    }
     Node {
         display: Display::Flex,
-        align_items: AlignItems::Center,
+        // on a phone the art doesn't always fill the height, but it's cut off at the bottom
+        align_items: match layout.is_low() {
+            true => AlignItems::FlexEnd,
+            false => AlignItems::Center,
+        },
         justify_content: JustifyContent::Center,
         column_gap: Val::Px(40.),
         height: Val::Percent(100.),
-        width: Val::Percent(40.),
+        width: match layout.is_low() {
+            true => Val::Auto,
+            false => Val::Percent(40.),
+        },
         ..Default::default()
     }
 }
 
-fn cover_image(images: Res<MenuImages>) -> (ImageNode, Node) {
-    (
-        ImageNode::new(images.squarea_chan.clone()),
-        Node {
+fn cover_image(layout: &Layout) -> Node {
+    if !layout.portrait && !layout.is_low() {
+        return Node {
             height: Val::Percent(100.),
             ..default()
-        },
-    )
-}
+        };
+    }
 
-fn buttons_container() -> Node {
+    // as big as the buttons leave room for
+    let button = button_size(COMPACT_BUTTON_SIZE, layout);
+    let room = match layout.portrait {
+        true => {
+            let buttons = BUTTON_COUNT as f32 * (button.y + BUTTON_GAP);
+            layout.ui_size - Vec2::new(40., buttons + 30.)
+        }
+        false => layout.ui_size - Vec2::new(2. * button.x + 80., 20.),
+    };
+    let width = room.x.min(room.y * ART_ASPECT).max(0.);
     Node {
-        display: Display::Flex,
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        row_gap: Val::Px(16.),
-        height: Val::Percent(100.),
-        width: Val::Auto,
-        ..Default::default()
+        width: Val::Px(width),
+        height: Val::Px(width / ART_ASPECT),
+        ..default()
     }
 }
 

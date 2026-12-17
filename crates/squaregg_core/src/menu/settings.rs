@@ -2,7 +2,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_wi
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_button, BUTTON_SIZE},
     controls::{Action, Controls, Rebinding},
     despawn_screen,
 };
@@ -53,6 +53,7 @@ impl Default for GameConfig {
 }
 
 const ROW_SIZE: Vec2 = Vec2::new(620., 48.);
+const GAP: f32 = 10.;
 
 fn settings_setup(mut commands: Commands) {
     commands
@@ -62,17 +63,22 @@ fn settings_setup(mut commands: Commands) {
             spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
             parent.spawn((
                 Text::new("Pick a control, then press the new key or gamepad button for it"),
+                TextLayout::justify(Justify::Center),
                 BackgroundColor(PANEL_COLOR),
                 Node {
                     padding: UiRect::axes(Val::Px(20.), Val::Px(10.)),
                     ..default()
                 },
             ));
-            for action in Action::ALL {
-                // show_bindings fills in the text
-                spawn_button(parent, RebindButton(action), ROW_SIZE, "");
-            }
-            spawn_button(parent, ResetButton, ROW_SIZE, "Reset controls");
+            parent
+                .spawn(button_list(Action::ALL.len() + 1, GAP))
+                .with_children(|list| {
+                    for action in Action::ALL {
+                        // show_bindings fills in the text
+                        spawn_button(list, RebindButton(action), ROW_SIZE, "");
+                    }
+                    spawn_button(list, ResetButton, ROW_SIZE, "Reset controls");
+                });
         });
 }
 
@@ -82,7 +88,8 @@ fn background() -> Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        row_gap: Val::Px(10.),
+        row_gap: Val::Px(GAP),
+        padding: UiRect::horizontal(Val::Px(20.)),
         height: Val::Percent(100.),
         width: Val::Percent(100.),
         ..default()

@@ -2,7 +2,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::{button_list, spawn_button, BUTTON_SIZE},
     despawn_screen,
     game::{
         replay::{Playback, SavedReplays},
@@ -30,6 +30,7 @@ struct OnReplaysScreen;
 struct ReplayButton(usize);
 
 const ROW_SIZE: Vec2 = Vec2::new(440., 62.);
+const GAP: f32 = 15.;
 
 fn replays_setup(mut commands: Commands, saved: Res<SavedReplays>) {
     let replays = saved.load();
@@ -40,7 +41,8 @@ fn replays_setup(mut commands: Commands, saved: Res<SavedReplays>) {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                row_gap: Val::Px(15.),
+                row_gap: Val::Px(GAP),
+                padding: UiRect::horizontal(Val::Px(20.)),
                 height: Val::Percent(100.),
                 width: Val::Percent(100.),
                 ..default()
@@ -54,17 +56,25 @@ fn replays_setup(mut commands: Commands, saved: Res<SavedReplays>) {
                     true => "Every round you finish is saved here",
                     false => "Your last rounds, newest first",
                 }),
+                TextLayout::justify(Justify::Center),
                 BackgroundColor(PANEL_COLOR),
                 Node {
                     padding: UiRect::axes(Val::Px(20.), Val::Px(10.)),
                     ..default()
                 },
             ));
-            for (index, replay) in replays.iter().enumerate() {
-                let map = map_name(replay.start.map);
-                let text = format!("Score: {} on map {map}", replay.score);
-                spawn_button(parent, ReplayButton(index), ROW_SIZE, text);
+            if replays.is_empty() {
+                return;
             }
+            parent
+                .spawn(button_list(replays.len(), GAP))
+                .with_children(|list| {
+                    for (index, replay) in replays.iter().enumerate() {
+                        let map = map_name(replay.start.map);
+                        let text = format!("Score: {} on map {map}", replay.score);
+                        spawn_button(list, ReplayButton(index), ROW_SIZE, text);
+                    }
+                });
         });
 }
 

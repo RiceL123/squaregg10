@@ -38,9 +38,10 @@ fn about_setup(mut commands: Commands) {
                 ))
                 .with_children(|credits| {
                     for thing in ["Game", "Art", "Music"] {
-                        credits.spawn(Text::new(format!(
-                            "{thing} by RiceL123!!! WHoooo!! the goat!!"
-                        )));
+                        credits.spawn((
+                            Text::new(format!("{thing} by RiceL123!!! WHoooo!! the goat!!")),
+                            TextLayout::justify(Justify::Center),
+                        ));
                     }
                 });
         });
@@ -54,6 +55,7 @@ fn background() -> (Node, ZIndex, BackgroundColor) {
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             row_gap: Val::Px(20.),
+            padding: UiRect::horizontal(Val::Px(20.)),
             height: Val::Percent(100.),
             width: Val::Percent(100.),
 

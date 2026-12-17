@@ -3,13 +3,18 @@
 //! selected button gets an egg on each side.
 
 use bevy::{
-    input_focus::{AutoFocus, FocusCause, InputFocus},
+    input_focus::{tab_navigation::TabIndex, AutoFocus, FocusCause, InputFocus},
     picking::hover::Hovered,
     prelude::*,
     ui_widgets::{Activate, ActivateOnPress, Button},
 };
 
-use crate::{controls::Rebinding, eggs::EggImages, sfx::Sfx};
+use crate::{
+    controls::Rebinding,
+    eggs::EggImages,
+    layout::{Arranged, Layout, Touchscreen},
+    sfx::Sfx,
+};
 
 pub fn button_plugin(app: &mut App) {
     app.add_systems(
@@ -20,7 +25,7 @@ pub fn button_plugin(app: &mut App) {
                 .chain()
                 .run_if(not(resource_exists::<Rebinding>)),
             mark_selected,
-            bob_eggs,
+            place_eggs,
         )
             .chain(),
     )
@@ -29,12 +34,16 @@ pub fn button_plugin(app: &mut App) {
     });
 }
 
-const NORMAL_BUTTON: Color = Color::srgb(0.15, 0.15, 0.15);
-const SELECTED_BUTTON: Color = Color::srgb(0.25, 0.25, 0.25);
+pub const NORMAL_BUTTON: Color = Color::srgb(0.15, 0.15, 0.15);
+pub const SELECTED_BUTTON: Color = Color::srgb(0.25, 0.25, 0.25);
 
 const EGG_SIZE: f32 = 80.;
 /// Between an egg and the inside of the button's border.
 const EGG_GAP: f32 = 65.;
+/// How far the eggs move to either side.
+const EGG_BOB: f32 = 15.;
+/// Where they would have to be smaller than this, they are left out.
+const SMALLEST_EGG: f32 = 36.;
 
 pub const BUTTON_SIZE: Vec2 = Vec2::new(300., 80.);
 /// For the screens with many buttons.
@@ -43,6 +52,36 @@ pub const COMPACT_BUTTON_SIZE: Vec2 = Vec2::new(300., 62.);
 /// An egg beside the selected button, on the left (-1) or the right (1).
 #[derive(Component)]
 struct SideEgg(f32);
+
+/// On a phone every button is as high as a finger needs, and no wider than there is room for.
+pub fn button_size(size: Vec2, layout: &Layout) -> Vec2 {
+    if !layout.is_phone() {
+        return size;
+    }
+    let width = match layout.portrait {
+        true => size.x.min(layout.ui_size.x - 40.),
+        // two have to fit beside each other
+        false => (0.8 * size.x).min(layout.ui_size.x / 2. - 30.),
+    };
+    Vec2::new(width, COMPACT_BUTTON_SIZE.y)
+}
+
+/// What to put many buttons in: they are below each other, or in two columns on a phone on its
+/// side.
+pub fn button_list(count: usize, gap: f32) -> Arranged {
+    Arranged::new(move |layout| {
+        let columns = if layout.is_low() { 2 } else { 1 };
+        Node {
+            display: Display::Grid,
+            // the second column goes on where the first one ends, like the arrow keys do
+            grid_auto_flow: GridAutoFlow::Column,
+            grid_template_rows: RepeatedGridTrack::auto(count.div_ceil(columns) as u16),
+            row_gap: Val::Px(gap),
+            column_gap: Val::Px(16.),
+            ..default()
+        }
+    })
+}
 
 /// `action` is what tells the buttons apart when one is activated. Add `AutoFocus` to it to make
 /// the button the one that starts out selected.
@@ -58,19 +97,24 @@ pub fn spawn_button(
             Button,
             ActivateOnPress,
             Hovered::default(),
-            Node {
-                width: Val::Px(size.x),
-                height: Val::Px(size.y),
-                border: UiRect::all(Val::Px(5.)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border_radius: BorderRadius::all(Val::Px(10.)),
-                ..default()
-            },
+            // a finger doesn't hover, so pressing a button selects it too
+            TabIndex(0),
+            Arranged::new(move |layout| {
+                let size = button_size(size, layout);
+                Node {
+                    width: Val::Px(size.x),
+                    height: Val::Px(size.y),
+                    border: UiRect::all(Val::Px(5.)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border_radius: BorderRadius::all(Val::Px(10.)),
+                    ..default()
+                }
+            }),
             BackgroundColor(NORMAL_BUTTON),
             BorderColor::all(Color::BLACK),
         ))
-        .with_child(Text::new(text));
+        .with_child((Text::new(text), TextLayout::justify(Justify::Center)));
 }
 
 fn select_hovered(
@@ -91,16 +135,18 @@ fn select_with_keys(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     first: Query<Entity, (With<Button>, With<AutoFocus>)>,
-    buttons: Query<&ChildOf, With<Button>>,
+    buttons: Query<&UiGlobalTransform, With<Button>>,
+    parents: Query<&ChildOf>,
     children: Query<&Children>,
     mut focus: ResMut<InputFocus>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let pressed = |button| gamepads.iter().any(|pad| pad.just_pressed(button));
-    let up =
-        keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]) || pressed(GamepadButton::DPadUp);
-    let down = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS])
-        || pressed(GamepadButton::DPadDown);
+    let moved = |arrow, letter, button| keys.any_just_pressed([arrow, letter]) || pressed(button);
+    let up = moved(KeyCode::ArrowUp, KeyCode::KeyW, GamepadButton::DPadUp);
+    let down = moved(KeyCode::ArrowDown, KeyCode::KeyS, GamepadButton::DPadDown);
+    let left = moved(KeyCode::ArrowLeft, KeyCode::KeyA, GamepadButton::DPadLeft);
+    let right = moved(KeyCode::ArrowRight, KeyCode::KeyD, GamepadButton::DPadRight);
 
     let Some(selected) = focus.get().filter(|entity| buttons.contains(*entity)) else {
         // clicking beside the buttons takes the focus away from them
@@ -115,25 +161,34 @@ fn select_with_keys(
         commands.trigger(Activate { entity: selected });
         return;
     }
-    if up == down {
-        return;
-    }
 
-    let Ok(siblings) = buttons
-        .get(selected)
-        .and_then(|child_of| children.get(child_of.parent()))
-    else {
-        return;
+    let screen = parents.root_ancestor(selected);
+    let all: Vec<Entity> = children
+        .iter_descendants_depth_first(screen)
+        .filter(|entity| buttons.contains(*entity))
+        .collect();
+
+    let next = if up != down {
+        let step = if down { 1 } else { all.len() - 1 };
+        let index = all.iter().position(|button| *button == selected);
+        index.map(|index| all[(index + step) % all.len()])
+    } else if left != right {
+        // to the other column, if there is one
+        let offset = |button| {
+            let [from, to] = buttons.get_many([selected, button]).ok()?;
+            Some(to.translation - from.translation)
+        };
+        all.iter().copied().find(|button| {
+            offset(*button).is_some_and(|offset| {
+                offset.y.abs() < 1. && if right { offset.x > 0. } else { offset.x < 0. }
+            })
+        })
+    } else {
+        None
     };
-
-    let column: Vec<Entity> = siblings.iter().filter(|e| buttons.contains(*e)).collect();
-    if let Some(index) = column.iter().position(|e| *e == selected) {
-        let step = if down { 1 } else { column.len() - 1 };
-        let next = column[(index + step) % column.len()];
-        if next != selected {
-            focus.set(next, FocusCause::Navigated);
-            sfx.write(Sfx::Move);
-        }
+    if let Some(next) = next.filter(|next| *next != selected) {
+        focus.set(next, FocusCause::Navigated);
+        sfx.write(Sfx::Move);
     }
 }
 
@@ -163,38 +218,106 @@ fn mark_selected(
         color.set_if_neq(BackgroundColor(SELECTED_BUTTON));
         commands.entity(button).with_children(|parent| {
             for side in [-1., 1.] {
-                // just outside the button, halfway down
-                let mut node = Node {
-                    position_type: PositionType::Absolute,
-                    top: Val::Percent(50.),
-                    margin: UiRect {
-                        top: Val::Px(-EGG_SIZE / 2.),
-                        ..UiRect::horizontal(Val::Px(EGG_GAP))
-                    },
-                    width: Val::Px(EGG_SIZE),
-                    height: Val::Px(EGG_SIZE),
-                    ..default()
-                };
-                if side < 0. {
-                    node.right = Val::Percent(100.);
-                } else {
-                    node.left = Val::Percent(100.);
-                }
-
                 parent.spawn((
                     SideEgg(side),
                     ImageNode::new(images.egg.clone()),
                     Pickable::IGNORE,
-                    node,
+                    egg_node(side, 0., 0.),
                 ));
             }
         });
     }
 }
 
-fn bob_eggs(time: Res<Time>, mut eggs: Query<(&mut UiTransform, &SideEgg)>) {
-    let offset = 15. * f32::sin(time.elapsed_secs() * 4.);
-    for (mut transform, SideEgg(side)) in &mut eggs {
+/// Just outside the button, halfway down.
+fn egg_node(side: f32, size: f32, gap: f32) -> Node {
+    let mut node = Node {
+        display: match size < SMALLEST_EGG {
+            true => Display::None,
+            false => Display::Flex,
+        },
+        position_type: PositionType::Absolute,
+        top: Val::Percent(50.),
+        margin: UiRect {
+            top: Val::Px(-size / 2.),
+            ..UiRect::horizontal(Val::Px(gap))
+        },
+        width: Val::Px(size),
+        height: Val::Px(size),
+        ..default()
+    };
+    if side < 0. {
+        node.right = Val::Percent(100.);
+    } else {
+        node.left = Val::Percent(100.);
+    }
+    node
+}
+
+fn place_eggs(
+    time: Res<Time>,
+    layout: Res<Layout>,
+    touchscreen: Res<Touchscreen>,
+    buttons: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Button>>,
+    mut eggs: Query<(&ChildOf, &SideEgg, &mut Node, &mut UiTransform)>,
+) {
+    const ROOM: f32 = EGG_SIZE + EGG_GAP + EGG_BOB;
+    for (child_of, SideEgg(side), mut node, mut transform) in &mut eggs {
+        // a monitor always has room
+        let room = match touchscreen.0 || layout.portrait || layout.is_low() {
+            true => room_beside(child_of.parent(), &layout, &buttons),
+            false => ROOM,
+        };
+        // where it's tight they are smaller, and closer to the button
+        let size = EGG_SIZE.min(0.62 * room);
+        let looseness = ((room - size) / (ROOM - EGG_SIZE)).min(1.);
+        node.set_if_neq(egg_node(*side, size, looseness * EGG_GAP));
+
+        let offset = looseness * EGG_BOB * f32::sin(time.elapsed_secs() * 4.);
         transform.translation = Val2::px(side * offset, 0.);
+    }
+}
+
+/// From a button to the edge of the screen or the next column, on the side where that is closer.
+fn room_beside(
+    button: Entity,
+    layout: &Layout,
+    buttons: &Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Button>>,
+) -> f32 {
+    let place = |node: &ComputedNode, transform: &UiGlobalTransform| {
+        let scale = node.inverse_scale_factor();
+        Rect::from_center_size(transform.translation * scale, node.size() * scale)
+    };
+    let Ok((_, node, transform)) = buttons.get(button) else {
+        return 0.;
+    };
+    let own = place(node, transform);
+
+    buttons
+        .iter()
+        .filter(|(entity, ..)| *entity != button)
+        .map(|(_, node, transform)| place(node, transform))
+        .flat_map(|other| [own.min.x - other.max.x, other.min.x - own.max.x])
+        .filter(|gap| *gap > 0.)
+        .chain([own.min.x, layout.ui_size.x - own.max.x])
+        .fold(f32::INFINITY, f32::min)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_buttons_fit_beside_each_other_on_a_phone_on_its_side() {
+        let sideways = Layout {
+            portrait: false,
+            ui_size: Vec2::new(900., 500.),
+        };
+        let widest = button_size(Vec2::new(620., 48.), &sideways);
+        assert!(2. * widest.x + 16. < sideways.ui_size.x);
+        assert_eq!(widest.y, 62.);
+
+        let monitor = Layout::default();
+        assert_eq!(button_size(BUTTON_SIZE, &monitor), BUTTON_SIZE);
     }
 }
