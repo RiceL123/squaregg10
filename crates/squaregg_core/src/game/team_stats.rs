@@ -192,6 +192,13 @@ impl TeamStats {
         }
     }
 
+    /// The place of someone with so many points. The same points are the same place, and without any
+    /// there is none.
+    fn rank(&self, points: i32) -> Option<usize> {
+        let better = self.players.iter().filter(|stats| stats.points > points);
+        (points > 0).then(|| better.count() + 1)
+    }
+
     /// The best ones and this player, as there isn't room for a big team.
     pub fn rows(&self) -> Vec<&PlayerStats> {
         let mut rows: Vec<_> = self.players.iter().take(MOST_ROWS).collect();
@@ -208,10 +215,29 @@ impl TeamStats {
 /// Percent of the points, from where on it isn't teamwork any more.
 const CARRIED: i32 = 60;
 pub const MOST_ROWS: usize = 4;
-const COLUMN_GAP: f32 = 10.;
+/// With this, the table is just narrow enough for a phone held upright.
+const COLUMN_GAP: f32 = 8.;
 const BAR_HEIGHT: f32 = 12.;
 const HEADER_COLOR: Color = Color::srgb(0.7, 0.7, 0.72);
 const BEST_COLOR: Color = AREA_COLOR;
+/// Gold, silver and bronze.
+const MEDALS: [Color; 3] = [
+    Color::srgb(1., 0.82, 0.25),
+    Color::srgb(0.8, 0.84, 0.9),
+    Color::srgb(0.87, 0.58, 0.36),
+];
+
+/// Such as "1st", "2nd", "3rd" and "11th".
+fn ordinal(number: usize) -> String {
+    let ending = match (number % 10, number % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{number}{ending}")
+}
 
 pub fn spawn_team_stats(parent: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
     parent
@@ -274,13 +300,20 @@ fn spawn_comparison(panel: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
         shares.map(|stats| (stats.points, player_color(stats.player))),
     );
 
-    let columns = COLUMNS.len() as u16 + 1;
+    // the place and the name come first
+    let columns = COLUMNS.len() as u16 + 2;
     panel.spawn(table(columns)).with_children(|table| {
-        spawn_cell(table, "", HEADER_COLOR);
+        for title in ["", ""] {
+            spawn_cell(table, title, HEADER_COLOR);
+        }
         for (title, _) in COLUMNS {
             spawn_cell(table, title, HEADER_COLOR);
         }
         for stats in team.rows() {
+            let rank = team.rank(stats.points);
+            let medal = rank.and_then(|rank| MEDALS.get(rank - 1));
+            let place = rank.map_or_else(|| "-".to_string(), ordinal);
+            spawn_cell(table, place, *medal.unwrap_or(&HEADER_COLOR));
             spawn_cell(table, team.name(stats.player), player_color(stats.player));
             for (_, column) in COLUMNS {
                 let value = column(stats);
@@ -290,6 +323,7 @@ fn spawn_comparison(panel: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
                 spawn_cell(table, value.to_string(), color);
             }
         }
+        spawn_cell(table, "", HEADER_COLOR);
         spawn_cell(table, "All", HEADER_COLOR);
         let everyone = team.everyone();
         for (_, column) in COLUMNS {
@@ -366,6 +400,18 @@ mod tests {
         assert_eq!(says(&[(1, 55), (2, 45)]), "You got the most with 55%!!");
         assert_eq!(says(&[(1, 30), (2, 30)]), "You and P2 tied with 50%!!");
         assert_eq!(says(&[(1, 0), (2, 0)]), "Nobody popped anything");
+    }
+
+    #[test]
+    fn everyone_gets_a_place() {
+        let team = team(1, &[(1, 30), (2, 60), (3, 30), (4, 10), (5, 0)]);
+        let ranks: Vec<_> = team.players.iter().map(|s| team.rank(s.points)).collect();
+        assert_eq!(ranks, [Some(1), Some(2), Some(2), Some(4), None]);
+        let places = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111].map(ordinal);
+        assert_eq!(
+            places.join(" "),
+            "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 111th"
+        );
     }
 
     #[test]
