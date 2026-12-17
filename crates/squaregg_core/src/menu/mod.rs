@@ -79,6 +79,11 @@ pub enum MenuState {
     Disabled,
 }
 
+/// Not in the frame in which a menu closes either, as what closed it was a click or a key as well.
+pub fn no_menu(menu_state: Res<State<MenuState>>) -> bool {
+    *menu_state.get() == MenuState::Disabled && !menu_state.is_changed()
+}
+
 fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(MenuImages {
         squarea_chan: asset_server.load("squaregg-chan.png"),
@@ -147,11 +152,7 @@ const BUTTON_GAP: f32 = 16.;
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 2045. / 1909.;
 
-fn main_menu_setup(
-    mut commands: Commands,
-    menu_res: Res<MenuImages>,
-    layout: Res<Layout>,
-) {
+fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Res<Layout>) {
     let button_slide = |index| button_slide(index, &layout);
 
     commands

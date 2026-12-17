@@ -16,7 +16,7 @@ use crate::{
         view::{Pressing, View},
         GameState, InternalGameState,
     },
-    menu::{settings::GameConfig, MenuState},
+    menu::{no_menu, settings::GameConfig, MenuState},
     sfx::Sfx,
 };
 
@@ -41,7 +41,7 @@ pub fn input_plugin(app: &mut App) {
                     // the menu that can be opened on top of the round has its own use for these
                     (select_with_pointer, select_with_keys)
                         .chain()
-                        .run_if(in_state(MenuState::Disabled)),
+                        .run_if(no_menu),
                     share_pointer,
                     finish_selection,
                 )
