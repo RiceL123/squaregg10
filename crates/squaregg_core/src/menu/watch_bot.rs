@@ -9,7 +9,7 @@ use crate::{
     button::{spawn_button, BUTTON_SIZE},
     game::{
         bot::{list::ListedBot, plan::Plan, Bot},
-        replay::{Playback, Recording},
+        replay::{OpenedFrom, Playback, Recording},
         session::{map_name, Round, Session},
         squaregg::Squaregg,
     },
@@ -145,7 +145,8 @@ fn think(
 ) {
     if thinking.plan.go_on(&mut bot) {
         let (BotRound { map, bot }, pops) = (*round, thinking.plan.pops.clone());
-        playback.watch(Recording::by_bot(bot, map, pops, &config), &mut session);
+        let recording = Recording::by_bot(bot, map, pops, &config);
+        playback.watch(recording, OpenedFrom::Bots, &mut session);
         map_to_show.0 = None;
         menu_state.set(MenuState::Disabled);
         system_state.set(SystemState::Game);

@@ -5,7 +5,7 @@ use crate::{
     button::{spawn_button, spawn_row, BUTTON_SIZE},
     game::{
         puzzle::{puzzle_name, time_text},
-        replay::{Playback, Recording, SavedReplays},
+        replay::{OpenedFrom, Playback, Recording, SavedReplays},
         session::{map_name, Session},
     },
     layout::{Arranged, Layout},
@@ -157,7 +157,7 @@ fn watch_replay(
         ReplayButton::Puzzle(index) => nth(saved.puzzles(), index),
     };
     if let Some(recording) = recording {
-        playback.watch(recording, &mut session);
+        playback.watch(recording, OpenedFrom::Replays, &mut session);
         menu_state.set(MenuState::Disabled);
         system_state.set(SystemState::Game);
     }

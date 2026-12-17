@@ -8,12 +8,13 @@ use bevy::{
 };
 
 use crate::{
-    button::{button, button_columns, button_node, button_size, BUTTON_SIZE, COLUMN_GAP},
+    button::{button, button_columns, button_node, COLUMN_GAP},
     eggs::EggImages,
     game::{
         bot::list::strongest,
         coop, go_home,
         puzzle::StartOver,
+        replay::LeaveReplay,
         session::{random_map, Mode, Session},
         GameState,
     },
@@ -155,6 +156,7 @@ fn menu_setup(
     mut puzzle: ResMut<puzzles::PuzzleToShow>,
     mut room: ResMut<coop::NextRoom>,
     mut skin: ResMut<SkinChoice>,
+    bot_round: Option<Res<watch_bot::BotRound>>,
     mut menu_state: ResMut<NextState<MenuState>>,
 ) {
     let route = open.0.take();
@@ -176,7 +178,9 @@ fn menu_setup(
             MenuState::Maps
         }
         Route::Bots(map) => {
-            let bot = strongest();
+            // coming back from one of them, that's the one that is selected
+            let before = bot_round.filter(|round| round.map == map);
+            let bot = before.map_or_else(strongest, |round| round.bot);
             commands.insert_resource(watch_bot::BotRound { map, bot });
             MenuState::Bots
         }
@@ -238,6 +242,8 @@ pub enum MenuButtonAction {
     EndRound,
     /// Begins another round instead.
     NewMap,
+    /// To where the replay was opened.
+    LeaveReplay,
     /// Leaves the round.
     Home,
 }
@@ -245,14 +251,28 @@ pub enum MenuButtonAction {
 // Quitting in the browser would only leave a frozen canvas behind.
 const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 
-/// What most players are here for, so it's the biggest one.
-const PLAY_HEIGHT: f32 = 72.;
-const PLAY_TEXT: f32 = 28.;
-/// All the others.
-const BUTTON_COUNT: usize = 8 + CAN_QUIT as usize;
-/// A bit lower than elsewhere.
-const BUTTON_HEIGHT: f32 = 56.;
+/// What most players are here for.
+const MAIN_BUTTONS: [(MenuButtonAction, &str); 3] = [
+    (MenuButtonAction::Play, "Play"),
+    (MenuButtonAction::Puzzles, "Puzzles"),
+    (MenuButtonAction::Coop, "Co-op"),
+];
+const MAIN_HEIGHT: f32 = 72.;
+const MAIN_TEXT: f32 = 28.;
+/// Everything else is smaller, and in two columns below those.
+const OTHER_BUTTONS: [(MenuButtonAction, &str); 6] = [
+    (MenuButtonAction::HowToPlay, "How to play"),
+    (MenuButtonAction::Maps, "Maps"),
+    (MenuButtonAction::Replays, "Replays"),
+    (MenuButtonAction::Skins, "Skins"),
+    (MenuButtonAction::Settings, "Settings"),
+    (MenuButtonAction::About, "About"),
+];
+const OTHER_ROWS: usize = (OTHER_BUTTONS.len() + CAN_QUIT as usize).div_ceil(2);
+const OTHER_TEXT: f32 = 18.;
 const BUTTON_GAP: f32 = 8.;
+/// Between the two kinds.
+const KINDS_GAP: f32 = 16.;
 
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 1714. / 1600.;
@@ -271,42 +291,43 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
                         SlideIn::new(-off_screen(&layout), 0., 6.),
                     ));
                 });
-            let buttons = Node {
+            let kinds = Node {
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(BUTTON_GAP),
+                row_gap: Val::Px(KINDS_GAP),
                 ..default()
             };
-            background.spawn(buttons).with_children(|buttons| {
-                let play = (MenuButtonAction::Play, AutoFocus, button_slide(0., &layout));
-                buttons
-                    .spawn((play, button(play_node)))
-                    .with_child((Text::new("Play"), TextFont::from_font_size(PLAY_TEXT)));
-                let others = button_columns(BUTTON_COUNT, BUTTON_GAP, columns);
-                buttons.spawn(others).with_children(|list| {
+            background.spawn(kinds).with_children(|kinds| {
+                let count = MAIN_BUTTONS.len();
+                let main = button_columns(count, BUTTON_GAP, |_| 1);
+                kinds.spawn(main).with_children(|list| {
+                    for (index, (action, text)) in MAIN_BUTTONS.into_iter().enumerate() {
+                        let mut button = list.spawn((
+                            action,
+                            button_slide(index as f32, &layout),
+                            button(|layout| {
+                                button_node(Vec2::new(menu_width(layout), MAIN_HEIGHT))
+                            }),
+                        ));
+                        button.with_child((Text::new(text), TextFont::from_font_size(MAIN_TEXT)));
+                        if index == 0 {
+                            button.insert(AutoFocus);
+                        }
+                    }
+                });
+                let others = button_columns(2 * OTHER_ROWS, BUTTON_GAP, |_| 2);
+                kinds.spawn(others).with_children(|list| {
                     let quit = CAN_QUIT.then_some((MenuButtonAction::Quit, "Quit"));
-                    for (index, (action, text)) in [
-                        (MenuButtonAction::HowToPlay, "How to play"),
-                        (MenuButtonAction::Maps, "Maps"),
-                        (MenuButtonAction::Puzzles, "Puzzles"),
-                        (MenuButtonAction::Coop, "Co-op"),
-                        (MenuButtonAction::Replays, "Replays"),
-                        (MenuButtonAction::Skins, "Skins"),
-                        (MenuButtonAction::Settings, "Settings"),
-                        (MenuButtonAction::About, "About"),
-                    ]
-                    .into_iter()
-                    .chain(quit)
-                    .enumerate()
-                    {
-                        let rows = rows(&layout);
-                        // a second column is so close behind the first that they don't run into each other
-                        let turn = 1. + (index % rows) as f32 + 0.4 * (index / rows) as f32;
+                    let others = OTHER_BUTTONS.into_iter().chain(quit);
+                    for (index, (action, text)) in others.enumerate() {
+                        let (column, row) = (index / OTHER_ROWS, index % OTHER_ROWS);
+                        // the second column is so close behind the first that they don't run into each other
+                        let turn = (count + row) as f32 + 0.4 * column as f32;
                         list.spawn((
                             action,
                             button_slide(turn, &layout),
-                            button(|layout| button_node(main_button_size(layout))),
+                            button(|layout| button_node(other_button_size(layout))),
                         ))
-                        .with_child(Text::new(text));
+                        .with_child((Text::new(text), TextFont::from_font_size(OTHER_TEXT)));
                     }
                 });
             });
@@ -323,39 +344,26 @@ fn button_slide(turn: f32, layout: &Layout) -> SlideIn {
     SlideIn::new(off_screen(layout), 0.3 + 0.07 * turn, 9.)
 }
 
-/// Below each other they would leave no room for the art on a small phone.
-fn columns(layout: &Layout) -> usize {
-    if layout.is_phone() {
-        2
-    } else {
-        1
+/// How wide the big buttons are, and two of the small ones together.
+fn menu_width(layout: &Layout) -> f32 {
+    match (layout.is_phone(), layout.portrait) {
+        (true, true) => layout.ui_size.x - 40.,
+        (true, false) => 0.45 * layout.ui_size.x,
+        (false, _) => 340.,
     }
 }
 
-fn rows(layout: &Layout) -> usize {
-    BUTTON_COUNT.div_ceil(columns(layout))
+fn other_button_size(layout: &Layout) -> Vec2 {
+    // a finger needs more room than the mouse
+    let height = if layout.is_phone() { 54. } else { 48. };
+    Vec2::new((menu_width(layout) - COLUMN_GAP) / 2., height)
 }
 
-fn play_node(layout: &Layout) -> Node {
-    let columns = columns(layout) as f32;
-    let width = columns * (main_button_size(layout).x + COLUMN_GAP) - COLUMN_GAP;
-    button_node(Vec2::new(width, PLAY_HEIGHT))
-}
-
-/// Of every button but the first one.
-fn main_button_size(layout: &Layout) -> Vec2 {
-    if !layout.is_phone() {
-        // in a low window they are a bit lower still, so that all of them fit
-        let room = layout.ui_size.y - PLAY_HEIGHT - 20.;
-        let height = room / rows(layout) as f32 - BUTTON_GAP;
-        return Vec2::new(BUTTON_SIZE.x, height.min(BUTTON_HEIGHT));
-    }
-    let size = button_size(BUTTON_SIZE, layout);
-    if !layout.portrait {
-        return size;
-    }
-    let both = layout.ui_size.x - 40. - COLUMN_GAP;
-    Vec2::new((both / 2.).min(size.x), size.y)
+/// Of all the buttons, with the gaps between them.
+fn menu_height(layout: &Layout) -> f32 {
+    let main = MAIN_BUTTONS.len() as f32 * (MAIN_HEIGHT + BUTTON_GAP);
+    let others = OTHER_ROWS as f32 * (other_button_size(layout).y + BUTTON_GAP);
+    main + others + KINDS_GAP - 2. * BUTTON_GAP
 }
 
 fn menu_action(
@@ -407,6 +415,7 @@ fn menu_action(
             sfx.write(Sfx::TimeUp);
             game_state.set(GameState::Finished);
         }
+        MenuButtonAction::LeaveReplay => commands.trigger(LeaveReplay),
         MenuButtonAction::Home => commands.run_system_cached(go_home),
         MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),
         MenuButtonAction::Maps => menu_state.set(MenuState::Maps),
@@ -480,13 +489,9 @@ fn cover_image(layout: &Layout) -> Node {
     }
 
     // as big as the buttons leave room for
-    let button = main_button_size(layout);
     let room = match layout.portrait {
-        true => {
-            let buttons = PLAY_HEIGHT + rows(layout) as f32 * (button.y + BUTTON_GAP);
-            layout.ui_size - Vec2::new(40., buttons + 30.)
-        }
-        false => layout.ui_size - Vec2::new(2. * button.x + 80., 20.),
+        true => layout.ui_size - Vec2::new(40., menu_height(layout) + 30.),
+        false => layout.ui_size - Vec2::new(menu_width(layout) + 80., 20.),
     };
     let width = room.x.min(room.y * ART_ASPECT).max(0.);
     Node {
@@ -514,15 +519,13 @@ mod tests {
                 portrait: height > width,
                 ui_size: Vec2::new(width, height),
             };
-            let button = main_button_size(&layout);
-            let buttons = PLAY_HEIGHT + rows(&layout) as f32 * (button.y + BUTTON_GAP);
-            assert!(buttons < height, "{width}x{height}");
-            assert!(button.y >= 44., "{width}x{height}");
+            assert!(menu_height(&layout) < height, "{width}x{height}");
             if layout.is_phone() {
                 let Val::Px(art) = cover_image(&layout).height else {
                     panic!("it isn't measured");
                 };
-                assert!(art > 300., "{width}x{height}");
+                // Quit takes another row, but not in a browser
+                assert!(art > 280., "{width}x{height}");
             }
         }
     }

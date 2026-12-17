@@ -4,14 +4,15 @@ use crate::{
     appearance::Appearance,
     game::{
         puzzle::short_name,
-        session::{map_name, Session},
+        session::{map_name, Mode, Session},
         view::HudPosition,
         InternalGameState,
     },
+    layout::Layout,
     SystemState,
 };
 
-use super::{hud_buttons, HUD_HEIGHT};
+use super::{hud_buttons::BesideButtons, HUD_HEIGHT};
 
 pub fn score_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), score_setup)
@@ -35,6 +36,7 @@ const CLOCK_WIDTH: f32 = 90.;
 fn score_setup(mut commands: Commands) {
     commands.spawn((
         ScoreText,
+        BesideButtons,
         Text2d::default(),
         TextFont {
             font_size: FontSize::Px(28.),
@@ -43,7 +45,7 @@ fn score_setup(mut commands: Commands) {
         Anchor::CENTER_LEFT,
         HudPosition {
             side: -1.,
-            offset: Vec2::new(hud_buttons::WIDTH, HUD_HEIGHT),
+            offset: Vec2::new(0., HUD_HEIGHT),
             stretch: None,
         },
     ));
@@ -64,13 +66,22 @@ fn score_setup(mut commands: Commands) {
     ));
 }
 
-fn show_map(session: Res<Session>, text: Single<(&mut Text2d, &mut HudPosition), With<MapText>>) {
+fn show_map(
+    session: Res<Session>,
+    layout: Res<Layout>,
+    text: Single<(&mut Text2d, &mut HudPosition), With<MapText>>,
+) {
     let (mut text, mut position) = text.into_inner();
-    if session.is_changed() || text.is_added() {
+    if session.is_changed() || layout.is_changed() || text.is_added() {
+        let map = map_name(session.round.map);
         (text.0, position.offset.x) = match session.mode.puzzle() {
             // there is no clock
             Some(id) => (short_name(id), 0.),
-            None => (format!("Map {}", map_name(session.round.map)), -CLOCK_WIDTH),
+            // a replay has one more button, and a phone held upright no more room
+            None if layout.portrait && matches!(session.mode, Mode::Replay(_)) => {
+                (map, -CLOCK_WIDTH)
+            }
+            None => (format!("Map {map}"), -CLOCK_WIDTH),
         };
     }
 }

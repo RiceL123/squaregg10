@@ -134,10 +134,13 @@ biggest area. In co-op that's for every player, also for those who left, and for
 by their points: 1st, 2nd, 3rd and so on, and the same points are the same place. A replay ends with the same stats as its
 round.
 
-The last five rounds and the last five puzzles are saved, and can be watched from Replays in the menu or right after the round. The buttons below
-the board are like the ones of a video: 5 seconds back (the left key), pause (the select key, or a click or a tap on the
-board), 5 seconds forward (the right key), and how fast it goes (the down key). The time bar fills up from left to right
-there, and has a handle: drag it to any moment of the round.
+The last five rounds and the last five puzzles are saved, and can be watched from Replays in the menu or right after the
+round. The buttons below the board are like the ones of a video: 5 seconds back (the left key), pause (the select key, or
+a click or a tap on the board), 5 seconds forward (the right key), and how fast it goes (the down key). The time bar
+fills up from left to right there, and has a handle: drag it to any moment of the round.
+
+The arrow beside the house leads back to where the replay was opened: the list of replays, the bots, or the results of
+the round. The menu has the same, for the keyboard and gamepads, and so do the results of a replay.
 
 ## The bots
 

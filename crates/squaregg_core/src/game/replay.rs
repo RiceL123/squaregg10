@@ -12,7 +12,11 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{menu::settings::GameConfig, sfx::Sfx};
+use crate::{
+    menu::{settings::GameConfig, MenuState},
+    route::{OpenRoute, Route},
+    sfx::Sfx,
+};
 
 use super::{
     bot::{
@@ -21,9 +25,11 @@ use super::{
         list::{strongest, ListedBot},
     },
     game_ui::timer::run_timer,
+    go_home,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
     puzzle::{effort::Effort, solution::PACE, Attempt, PuzzleSolved},
+    replay_bar::Paused,
     session::{is_recorded, is_replay, Mode, Round, Session},
     squaregg::{PuzzleId, Squaregg, DURATION},
     team_stats::{PlayerStats, TeamStats, ALONE},
@@ -36,6 +42,7 @@ pub fn replay_plugin(app: &mut App) {
             recording: Recording::new(Round::new(0), 1),
             next: 0,
             before_bot: None,
+            opened_from: OpenedFrom::Replays,
         })
         .add_observer(record_pop.run_if(is_recorded))
         .add_observer(record_correction.run_if(is_recorded))
@@ -43,6 +50,7 @@ pub fn replay_plugin(app: &mut App) {
         .add_observer(go_to)
         .add_observer(watch_bot)
         .add_observer(go_back)
+        .add_observer(leave.run_if(is_replay))
         .add_systems(
             OnEnter(GameState::Playing),
             (
@@ -303,13 +311,24 @@ pub struct Playback {
     next: usize,
     /// What was watched before the bot took over, and when it did.
     before_bot: Option<(Recording, Duration)>,
+    opened_from: OpenedFrom,
+}
+
+/// That's where the way back leads, too.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum OpenedFrom {
+    Replays,
+    Bots,
+    /// Of the round that is shown, or of the puzzle.
+    Results,
 }
 
 impl Playback {
     /// Makes the next round a replay of this one.
-    pub fn watch(&mut self, recording: Recording, session: &mut Session) {
+    pub fn watch(&mut self, recording: Recording, from: OpenedFrom, session: &mut Session) {
         self.recording = recording;
         self.before_bot = None;
+        self.opened_from = from;
         self.watch_again(session);
     }
 
@@ -319,6 +338,19 @@ impl Playback {
             mode: Mode::Replay(self.puzzle().map(|(id, _)| id)),
             round: self.recording.start.clone(),
         };
+    }
+
+    pub fn is_from_results(&self) -> bool {
+        self.opened_from == OpenedFrom::Results
+    }
+
+    /// What the button for the way back says. The results have none if that's where it leads.
+    pub fn way_back(&self, is_over: bool) -> Option<&'static str> {
+        match self.opened_from {
+            OpenedFrom::Replays => Some("All replays"),
+            OpenedFrom::Bots => Some("All bots"),
+            OpenedFrom::Results => (!is_over).then_some("Skip to results"),
+        }
     }
 
     pub fn puzzle(&self) -> Option<(PuzzleId, &Effort)> {
@@ -489,6 +521,40 @@ fn go_back(_: On<GoBack>, mut commands: Commands, mut playback: ResMut<Playback>
         playback.recording = recording;
         commands.trigger(GoTo(moment));
     }
+}
+
+/// Goes back to where the replay was opened.
+#[derive(bevy::prelude::Event)]
+pub struct LeaveReplay;
+
+fn leave(
+    _: On<LeaveReplay>,
+    mut commands: Commands,
+    game_state: Res<State<GameState>>,
+    mut playback: ResMut<Playback>,
+    mut paused: ResMut<Paused>,
+    mut open: ResMut<OpenRoute>,
+    mut menu_state: ResMut<NextState<MenuState>>,
+) {
+    let route = match playback.opened_from {
+        OpenedFrom::Replays => Route::Replays,
+        OpenedFrom::Bots => Route::Bots(playback.recording.start.map),
+        OpenedFrom::Results => {
+            // they come at the end of what really happened
+            if *game_state.get() == GameState::Playing {
+                if let Some((recording, _)) = playback.before_bot.take() {
+                    playback.recording = recording;
+                }
+                commands.remove_resource::<Advice>();
+                paused.0 = false;
+                commands.trigger(GoTo(Duration::MAX));
+            }
+            menu_state.set_if_different(MenuState::Disabled);
+            return;
+        }
+    };
+    open.0 = Some(route);
+    commands.run_system_cached(go_home);
 }
 
 fn count_pops(player: i32, events: &[(u32, Event)]) -> PlayerStats {
@@ -761,6 +827,7 @@ mod tests {
             recording,
             next: 0,
             before_bot: None,
+            opened_from: OpenedFrom::Replays,
         };
         let mut go_to = |ms| {
             let (round, pointers) = playback.go_to(Duration::from_millis(ms));
@@ -825,6 +892,7 @@ mod tests {
             recording,
             next: 0,
             before_bot: None,
+            opened_from: OpenedFrom::Replays,
         };
 
         let mut go_to = |ms| playback.go_to(Duration::from_millis(ms)).0;
@@ -875,6 +943,7 @@ mod tests {
             recording,
             next: 0,
             before_bot: None,
+            opened_from: OpenedFrom::Replays,
         }
     }
 
@@ -1051,5 +1120,28 @@ mod tests {
         let points: Vec<_> = stats.players().iter().map(|s| (s.player, s.pops)).collect();
         assert!(points.contains(&(ALONE, 2)) && points.contains(&(BOT, 6)));
         assert_eq!(stats.total(), replay.score());
+    }
+
+    #[test]
+    fn the_way_back_leads_to_where_the_replay_was_opened() {
+        let mut playback = playback(Recording::new(Round::new(7), 1));
+        let mut session = Session::solo(7);
+        for (from, meanwhile, at_the_end) in [
+            (
+                OpenedFrom::Replays,
+                Some("All replays"),
+                Some("All replays"),
+            ),
+            (OpenedFrom::Bots, Some("All bots"), Some("All bots")),
+            // that's where the player is at the end
+            (OpenedFrom::Results, Some("Skip to results"), None),
+        ] {
+            let recording = Recording::new(Round::new(7), 1);
+            playback.watch(recording, from, &mut session);
+            assert_eq!(playback.way_back(false), meanwhile);
+            // watching it once more doesn't change that
+            playback.watch_again(&mut session);
+            assert_eq!(playback.way_back(true), at_the_end);
+        }
     }
 }

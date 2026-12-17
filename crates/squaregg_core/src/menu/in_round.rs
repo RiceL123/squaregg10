@@ -9,6 +9,7 @@ use crate::{
     game::{
         clock_text,
         puzzle::puzzle_name,
+        replay::Playback,
         replay_bar::Paused,
         session::{Mode, Session},
         GameState, InternalGameState,
@@ -59,11 +60,22 @@ const BUTTONS: [(MenuButtonAction, &str); 4] = [
     (MenuButtonAction::Home, "Home"),
 ];
 
-fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<GameState>>) {
+fn setup(
+    mut commands: Commands,
+    session: Res<Session>,
+    playback: Res<Playback>,
+    game_state: Res<State<GameState>>,
+) {
     // there is nothing to end during the countdown
     let end = (*game_state.get() == GameState::Playing).then_some(END_BUTTON);
     let is_over = *game_state.get() == GameState::Finished;
     let buttons: Vec<_> = match session.mode {
+        Mode::Replay(_) => playback
+            .way_back(is_over)
+            .map(|text| (MenuButtonAction::LeaveReplay, text))
+            .into_iter()
+            .chain(BUTTONS)
+            .collect(),
         // the results have the ones for another round
         _ if is_over => BUTTONS.to_vec(),
         Mode::Solo => NEW_ROUND_BUTTONS
@@ -72,7 +84,7 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
             .chain(BUTTONS)
             .collect(),
         Mode::Puzzle(_) => PUZZLE_BUTTONS.into_iter().chain(BUTTONS).collect(),
-        Mode::Coop | Mode::Replay(_) => BUTTONS.to_vec(),
+        Mode::Coop => BUTTONS.to_vec(),
     };
     commands
         .spawn((

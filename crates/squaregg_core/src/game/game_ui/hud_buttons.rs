@@ -1,5 +1,6 @@
-//! The buttons beside the score: one goes home, the other opens the menu. They are there for as long as the
-//! score is, also when the round is over, and they always work then.
+//! The buttons beside the score: one goes home, another opens the menu, and in a replay there is one that
+//! leads back to where it was opened. They are there for as long as the score is, also when the round is
+//! over, and they always work then.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -10,8 +11,11 @@ use bevy::{
 use crate::{
     game::{
         go_home,
+        replay::{LeaveReplay, Playback},
         scrubber::{is_scrubbing, ScrubberSystems},
-        view::{HudPosition, Pressing},
+        session::{Mode, Session},
+        view::{place_hud, HudPosition, Pressing},
+        GameState,
     },
     menu::{no_menu, MenuState},
     sfx::Sfx,
@@ -26,23 +30,28 @@ pub fn hud_buttons_plugin(app: &mut App) {
         .add_systems(OnEnter(SystemState::Game), spawn)
         .add_systems(
             Update,
-            press
-                .after(ScrubberSystems)
-                .run_if(not(is_scrubbing))
-                .run_if(in_state(SystemState::Game))
-                .run_if(no_menu),
+            (
+                line_up.before(place_hud),
+                press
+                    .after(ScrubberSystems)
+                    .run_if(not(is_scrubbing))
+                    .run_if(no_menu),
+            )
+                .run_if(in_state(SystemState::Game)),
         );
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq)]
 #[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 enum HudButton {
+    Back,
     Home,
     Menu,
 }
 
-/// How far the score has to move over for the buttons.
-pub const WIDTH: f32 = 2. * BUTTON_WIDTH;
+/// Whatever is beside the buttons, and moves over for them.
+#[derive(Component)]
+pub struct BesideButtons;
 
 const BUTTON_WIDTH: f32 = 44.;
 const ICON_WIDTH: f32 = 28.;
@@ -56,20 +65,57 @@ fn spawn(
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
     let material = materials.add(COLOR);
-    for (button, icon, left) in [
-        (HudButton::Home, house(), 0.),
-        (HudButton::Menu, lines(), BUTTON_WIDTH),
+    for (button, icon) in [
+        (HudButton::Back, arrow()),
+        (HudButton::Home, house()),
+        (HudButton::Menu, lines()),
     ] {
         commands.spawn((
             button,
             Mesh2d(meshes.add(icon)),
             MeshMaterial2d(material.clone()),
+            // line_up puts them beside each other
             HudPosition {
                 side: -1.,
-                offset: Vec2::new(left, HUD_HEIGHT),
+                offset: Vec2::new(0., HUD_HEIGHT),
                 stretch: None,
             },
         ));
+    }
+}
+
+/// A round can become a replay, and the other way around, without leaving the game in between.
+fn line_up(
+    session: Res<Session>,
+    playback: Res<Playback>,
+    game_state: Res<State<GameState>>,
+    mut buttons: Query<(&HudButton, &mut HudPosition, &mut Visibility)>,
+    mut beside: Query<&mut HudPosition, (With<BesideButtons>, Without<HudButton>)>,
+) {
+    let is_over = *game_state.get() == GameState::Finished;
+    let is_replay = matches!(session.mode, Mode::Replay(_));
+    let has_back = is_replay && playback.way_back(is_over).is_some();
+    let move_to = |position: &mut Mut<HudPosition>, place: usize| {
+        let left = place as f32 * BUTTON_WIDTH;
+        if position.offset.x != left {
+            position.offset.x = left;
+        }
+    };
+    let first = has_back as usize;
+    for (button, mut position, mut visibility) in &mut buttons {
+        let (place, is_there) = match button {
+            HudButton::Back => (0, has_back),
+            HudButton::Home => (first, true),
+            HudButton::Menu => (first + 1, true),
+        };
+        move_to(&mut position, place);
+        visibility.set_if_neq(match is_there {
+            true => Visibility::Inherited,
+            false => Visibility::Hidden,
+        });
+    }
+    for mut position in &mut beside {
+        move_to(&mut position, first + 2);
     }
 }
 
@@ -85,6 +131,11 @@ fn warm_up(
 fn lines() -> Mesh {
     let line = |y: f32| Rect::new(0., y - 2., ICON_WIDTH, y + 2.);
     icon(&[], &[line(-9.), line(0.), line(9.)])
+}
+
+fn arrow() -> Mesh {
+    let head = [Vec2::new(0., 0.), Vec2::new(14., -12.), Vec2::new(14., 12.)];
+    icon(&head, &[Rect::new(14., -3.5, ICON_WIDTH, 3.5)])
 }
 
 fn house() -> Mesh {
@@ -133,7 +184,7 @@ fn icon(triangles: &[Vec2], rectangles: &[Rect]) -> Mesh {
 fn press(
     mut commands: Commands,
     pressing: Pressing,
-    buttons: Query<(&HudButton, &GlobalTransform)>,
+    buttons: Query<(&HudButton, &GlobalTransform, &Visibility)>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut sfx: MessageWriter<Sfx>,
 ) {
@@ -145,14 +196,16 @@ fn press(
     };
     let center = Vec2::X * ICON_WIDTH / 2.;
     let area = Rect::from_center_size(center, Vec2::new(BUTTON_WIDTH, PRESS_HEIGHT));
-    let pressed = buttons.iter().find(|(_, transform)| {
+    let pressed = buttons.iter().find(|(_, transform, visibility)| {
         let on_button = transform.affine().inverse();
-        area.contains(on_button.transform_point3(position.extend(0.)).xy())
+        **visibility != Visibility::Hidden
+            && area.contains(on_button.transform_point3(position.extend(0.)).xy())
     });
 
     match pressed {
-        Some((HudButton::Home, _)) => commands.run_system_cached(go_home),
-        Some((HudButton::Menu, _)) => menu_state.set(MenuState::InRound),
+        Some((HudButton::Back, ..)) => commands.trigger(LeaveReplay),
+        Some((HudButton::Home, ..)) => commands.run_system_cached(go_home),
+        Some((HudButton::Menu, ..)) => menu_state.set(MenuState::InRound),
         None => return,
     }
     sfx.write(Sfx::Select);

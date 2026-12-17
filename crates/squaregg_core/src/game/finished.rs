@@ -18,7 +18,7 @@ use crate::{
 use super::{
     coop::{Connection, Status},
     puzzle::{effort::Effort, puzzle_name, Attempt, SolvedPuzzles},
-    replay::{Playback, Recording},
+    replay::{LeaveReplay, OpenedFrom, Playback, Recording},
     session::{map_name, random_map, Mode, Session},
     squaregg::PuzzleId,
     team_stats::{spawn_team_stats, TeamStats},
@@ -76,6 +76,7 @@ fn game_finished_setup(
     let map = map_name(session.round.map);
     let is_replay = matches!(session.mode, Mode::Replay(_));
     let bot = playback.only_bot().filter(|_| is_replay);
+    let way_back = playback.way_back(true).filter(|_| is_replay);
     let solve = solve(&session, &attempt, &playback);
     let (title, verdict) = match solve {
         Some((id, effort)) => {
@@ -103,7 +104,10 @@ fn game_finished_setup(
             ];
             // a phone has no room for another one, and the way to the menu is also at the top
             let others = [
-                (ReultsButtonAction::AllPuzzles(id), "All puzzles"),
+                match way_back {
+                    Some(text) => (ReultsButtonAction::LeaveReplay, text),
+                    None => (ReultsButtonAction::AllPuzzles(id), "All puzzles"),
+                },
                 (ReultsButtonAction::Share, "Share"),
             ];
             let next = solved.next_after(id);
@@ -111,8 +115,9 @@ fn game_finished_setup(
                 PuzzleId::Random(_) => "Random puzzle",
                 _ => "Next puzzle",
             };
-            // after a replay it isn't about going on with the next one
-            let next = (!is_replay).then_some((ReultsButtonAction::PlayPuzzle(next), next_text));
+            // after a replay from the menu it isn't about going on with the next one
+            let goes_on = !is_replay || playback.is_from_results();
+            let next = goes_on.then_some((ReultsButtonAction::PlayPuzzle(next), next_text));
             next.into_iter().chain(again).chain(others).collect()
         }
         None => vec![
@@ -127,7 +132,10 @@ fn game_finished_setup(
             (ReultsButtonAction::NewMap, "New map"),
             (ReultsButtonAction::Replay, "Watch replay"),
             (ReultsButtonAction::Share, "Share"),
-            (ReultsButtonAction::Menu, "Menu"),
+            match way_back {
+                Some(text) => (ReultsButtonAction::LeaveReplay, text),
+                None => (ReultsButtonAction::Menu, "Menu"),
+            },
         ],
     };
 
@@ -228,12 +236,15 @@ enum ReultsButtonAction {
     /// Back to where this one was chosen.
     AllPuzzles(PuzzleId),
     Replay,
+    /// Back to where that was opened.
+    LeaveReplay,
     Share,
     Menu,
 }
 
 fn results_action(
     activate: On<Activate>,
+    mut commands: Commands,
     actions: Query<(&ReultsButtonAction, &Children)>,
     screen: Single<&OnFinished>,
     time: Res<Time>,
@@ -286,10 +297,11 @@ fn results_action(
             // after a replay that's the same one again, and otherwise the round that just ended
             match session.mode {
                 Mode::Replay(_) => playback.watch_again(&mut session),
-                _ => playback.watch(recording.clone(), &mut session),
+                _ => playback.watch(recording.clone(), OpenedFrom::Results, &mut session),
             }
             game_state.set(GameState::Starting);
         }
+        ReultsButtonAction::LeaveReplay => commands.trigger(LeaveReplay),
         ReultsButtonAction::Share => {
             let score = internal_game_state.0.score;
             let text = match solve(&session, &attempt, &playback) {
