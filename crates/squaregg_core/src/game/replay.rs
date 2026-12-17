@@ -83,6 +83,9 @@ pub struct Recording {
     /// With the milliseconds since the beginning of the round.
     events: Vec<(u32, Event)>,
     pub score: i32,
+    /// Earlier than the time was up if the player ended the round. Older recordings don't have it.
+    #[serde(default = "full_round")]
+    end_ms: u32,
     /// The player's number in co-op, and 1 when playing alone.
     player: i32,
     /// Who got which points. Older recordings don't have it.
@@ -93,12 +96,17 @@ pub struct Recording {
     last: BTreeMap<i32, LastPointer>,
 }
 
+fn full_round() -> u32 {
+    DURATION.as_millis() as u32
+}
+
 impl Recording {
     fn new(start: Round, player: i32) -> Self {
         Self {
             start,
             events: Vec::new(),
             score: 0,
+            end_ms: full_round(),
             player,
             team: TeamStats::default(),
             last: BTreeMap::new(),
@@ -167,12 +175,7 @@ impl Playback {
         if !team.is_empty() {
             return team.clone();
         }
-        let mut alone = PlayerStats::new(ALONE);
-        for (_, event) in events {
-            if let Event::Popped(popped) = event {
-                alone.count(popped);
-            }
-        }
+        let alone = count_pops(ALONE, events);
         // it's different if there was a team
         match alone.points == self.recording.score {
             true => TeamStats::new(ALONE, [alone]),
@@ -180,11 +183,16 @@ impl Playback {
         }
     }
 
+    /// When there is only one player.
+    pub fn so_far(&self, player: i32) -> PlayerStats {
+        count_pops(player, &self.recording.events[..self.next])
+    }
+
     /// What the round and everyone's pointers were like after this time. It goes on from there.
     fn go_to(&mut self, elapsed: Duration) -> (Squaregg, BTreeMap<i32, Pointer>) {
         let mut round = Squaregg::from_round(&self.recording.start);
         // the time still has to run out by itself for the round to end
-        let last = DURATION - Duration::from_millis(1);
+        let last = Duration::from_millis(self.recording.end_ms.saturating_sub(1) as u64);
         let elapsed = elapsed.min(last).max(round.timer.elapsed());
         round.timer.set_elapsed(elapsed);
 
@@ -208,6 +216,16 @@ impl Playback {
         }
         (round, pointers)
     }
+}
+
+fn count_pops(player: i32, events: &[(u32, Event)]) -> PlayerStats {
+    let mut stats = PlayerStats::new(player);
+    for (_, event) in events {
+        if let Event::Popped(popped) = event {
+            stats.count(popped);
+        }
+    }
+    stats
 }
 
 /// Makes the replay go on from another moment, this long after a full round would have begun.
@@ -339,6 +357,7 @@ fn save_recording(
     team: Res<TeamStats>,
 ) {
     recording.score = state.0.score;
+    recording.end_ms = now(&state);
     recording.team = team.clone();
     if let Ok(json) = serde_json::to_string(&*recording) {
         saved.add(json);
@@ -370,6 +389,8 @@ fn play(
     mut playback: ResMut<Playback>,
     mut pointers: ResMut<OtherPointers>,
     state: Res<InternalGameState>,
+    mut game_state: ResMut<NextState<GameState>>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
     let now = now(&state);
     let Playback { recording, next } = &mut *playback;
@@ -385,6 +406,12 @@ fn play(
             Event::Popped(popped) => commands.trigger(popped),
             Event::Corrected(corrected) => commands.trigger(corrected),
         }
+    }
+
+    // the clock ends the other ones
+    if now >= recording.end_ms && !state.0.timer.is_finished() {
+        sfx.write(Sfx::TimeUp);
+        game_state.set(GameState::Finished);
     }
 }
 
@@ -485,6 +512,21 @@ mod tests {
         assert_eq!((pointer, round.score), (None, game.score));
         assert_eq!(round.board, game.board);
         assert!(!round.timer.is_finished());
+    }
+
+    #[test]
+    fn a_replay_ends_when_the_player_ended_the_round() {
+        let mut recording = Recording::new(Round::new(7), 1);
+        recording.end_ms = 2500;
+        let mut playback = Playback { recording, next: 0 };
+        let (round, _) = playback.go_to(Duration::from_secs(100));
+        assert_eq!(round.timer.elapsed().as_millis(), 2499);
+
+        // from before there was an end
+        let mut old = serde_json::to_value(&playback.recording).unwrap();
+        old.as_object_mut().unwrap().remove("end_ms");
+        let old: Recording = serde_json::from_value(old).unwrap();
+        assert_eq!(old.end_ms, 200_000);
     }
 
     #[test]

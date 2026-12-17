@@ -125,7 +125,11 @@ defmodule SquareggSiteWeb.CoopChannelTest do
                area_points: 2,
                combo: 0,
                combo_points: 0,
-               score: 4
+               score: 4,
+               stats: [
+                 %{@no_stats | player: 1, points: 4, eggs: 2, area: 2, pops: 1, biggest_area: 2},
+                 %{@no_stats | player: 2}
+               ]
              }
     end
 
@@ -134,6 +138,7 @@ defmodule SquareggSiteWeb.CoopChannelTest do
 
     assert {%{round: round}, _} = join_room()
     assert %{starts_in_ms: 0, score: 4, board: [[nil, nil, 1 | _] | _]} = round
+    assert [%{player: 1, points: 4}, %{player: 2, points: 0}, %{player: 3}] = round.stats
   end
 
   test "nothing pops without a round or during the countdown" do
