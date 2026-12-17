@@ -9,6 +9,7 @@ use protocol::{FromBot, Suggestion, ToBot, VERSION};
 
 use super::squaregg::Squaregg;
 
+pub mod advice;
 pub mod hand;
 pub mod plan;
 mod protocol;
@@ -22,7 +23,7 @@ mod link;
 
 pub fn bot_plugin(app: &mut App) {
     app.init_non_send::<Bot>()
-        .add_plugins(link::link_plugin)
+        .add_plugins((link::link_plugin, advice::advice_plugin))
         // what it says is known before anything asks for it
         .add_systems(PreUpdate, (link::open_link, listen).chain());
 }

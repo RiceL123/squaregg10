@@ -1,6 +1,9 @@
 //! Every finished round is recorded, and can be watched again from the results and the menu.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use bevy::{
     prelude::*,
@@ -8,24 +11,17 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    controls::{Action, ActionInput},
-    despawn_screen,
-    layout::Touchscreen,
-    menu::{no_menu, settings::GameConfig},
-    sfx::Sfx,
-};
+use crate::{menu::settings::GameConfig, sfx::Sfx};
 
 use super::{
-    bot::hand,
+    bot::{advice::Advice, hand},
     game_ui::timer::run_timer,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
-    scrubber::{is_scrubbing, Scrubber, ScrubberSystems},
+    scrubber::{is_scrubbing, Scrubber},
     session::{is_replay, Mode, Round, Session},
     squaregg::{Squaregg, DURATION},
     team_stats::{PlayerStats, TeamStats, ALONE},
-    view::Pressing,
     GameState, InternalGameState,
 };
 
@@ -34,10 +30,13 @@ pub fn replay_plugin(app: &mut App) {
         .insert_resource(Playback {
             recording: Recording::new(Round::new(0), 1),
             next: 0,
+            before_bot: None,
         })
         .add_observer(record_pop)
         .add_observer(record_correction)
         .add_observer(go_to)
+        .add_observer(watch_bot)
+        .add_observer(go_back)
         .add_systems(
             OnEnter(GameState::Playing),
             (
@@ -51,21 +50,12 @@ pub fn replay_plugin(app: &mut App) {
                 record_pointers.run_if(not(is_replay)),
                 // after the clock, or the last pops would be missing
                 play.after(run_timer).run_if(is_replay),
-                change_speed
-                    .after(ScrubberSystems)
-                    .run_if(is_replay)
-                    .run_if(no_menu)
-                    .run_if(not(is_scrubbing)),
             )
                 .run_if(in_state(GameState::Playing)),
         )
         .add_systems(
             OnEnter(GameState::Finished),
             save_recording.run_if(not(is_replay)),
-        )
-        .add_systems(
-            OnExit(GameState::Playing),
-            (stop_playback, despawn_screen::<SpeedText>),
         );
 }
 
@@ -195,12 +185,15 @@ impl SavedReplays {
 pub struct Playback {
     recording: Recording,
     next: usize,
+    /// What was watched before the bot took over, and when it did.
+    before_bot: Option<(Recording, Duration)>,
 }
 
 impl Playback {
     /// Makes the next round a replay of this one.
     pub fn watch(&mut self, recording: Recording, session: &mut Session) {
         self.recording = recording;
+        self.before_bot = None;
         self.watch_again(session);
     }
 
@@ -250,6 +243,39 @@ impl Playback {
         self.recording.bot_from == Some(0)
     }
 
+    pub fn can_go_back(&self) -> bool {
+        self.before_bot.is_some()
+    }
+
+    /// At the end of the round.
+    pub fn score(&self) -> i32 {
+        self.recording.score
+    }
+
+    pub fn had_team(&self) -> bool {
+        self.recording.team.is_team()
+    }
+
+    /// From now on the bot plays instead of everyone who did.
+    fn let_bot_play(&mut self, now: Duration, pops: Vec<TilesPoppedEvent>, config: &GameConfig) {
+        let mut with_bot = self.recording.clone();
+        let at = now.as_millis() as u32;
+        with_bot.events.truncate(self.next);
+        let players: BTreeSet<_> = with_bot
+            .events
+            .iter()
+            .filter_map(|(_, event)| match event {
+                Event::Pointer(player, ..) => Some(*player),
+                _ => None,
+            })
+            .collect();
+        let leave = players.into_iter().map(|player| (at, Event::Left(player)));
+        with_bot.events.extend(leave);
+        with_bot.go_on_with_bot(at, pops, config);
+        let before = std::mem::replace(&mut self.recording, with_bot);
+        self.before_bot = Some((before, now));
+    }
+
     /// What the round and everyone's pointers were like after this time. It goes on from there.
     fn go_to(&mut self, elapsed: Duration) -> (Squaregg, BTreeMap<i32, Pointer>) {
         let mut round = Squaregg::from_round(&self.recording.start);
@@ -280,6 +306,41 @@ impl Playback {
     }
 }
 
+/// The bot plays on from here, with the moves that it was asked for.
+#[derive(bevy::prelude::Event)]
+pub struct WatchBot;
+
+fn watch_bot(
+    _: On<WatchBot>,
+    mut commands: Commands,
+    advice: Res<Advice>,
+    state: Res<InternalGameState>,
+    config: Res<GameConfig>,
+    mut playback: ResMut<Playback>,
+    mut team: ResMut<TeamStats>,
+) {
+    playback.let_bot_play(state.0.timer.elapsed(), advice.moves(), &config);
+    *team = playback.team();
+    commands.remove_resource::<Advice>();
+}
+
+/// To where the bot took over.
+#[derive(bevy::prelude::Event)]
+pub struct GoBack;
+
+fn go_back(
+    _: On<GoBack>,
+    mut commands: Commands,
+    mut playback: ResMut<Playback>,
+    mut team: ResMut<TeamStats>,
+) {
+    if let Some((recording, moment)) = playback.before_bot.take() {
+        playback.recording = recording;
+        *team = playback.team();
+        commands.trigger(GoTo(moment));
+    }
+}
+
 /// Makes the replay go on from another moment, this long after a full round would have begun.
 #[derive(bevy::prelude::Event)]
 pub struct GoTo(pub Duration);
@@ -299,10 +360,6 @@ fn go_to(
     commands.trigger(BoardReplaced);
 }
 
-#[derive(Component)]
-struct SpeedText;
-
-const SPEEDS: [f32; 4] = [1., 2., 4., 8.];
 const POINTER_INTERVAL_MS: u32 = 60;
 
 fn now(state: &InternalGameState) -> u32 {
@@ -416,23 +473,8 @@ fn save_recording(
     }
 }
 
-fn start_playback(mut commands: Commands, mut playback: ResMut<Playback>) {
+fn start_playback(mut playback: ResMut<Playback>) {
     playback.next = 0;
-    commands.spawn((
-        SpeedText,
-        Text::default(),
-        TextFont {
-            font_size: FontSize::Px(22.),
-            ..default()
-        },
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(14.),
-            width: Val::Percent(100.),
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-    ));
 }
 
 fn play(
@@ -445,7 +487,9 @@ fn play(
     mut sfx: MessageWriter<Sfx>,
 ) {
     let now = now(&state);
-    let Playback { recording, next } = &mut *playback;
+    let Playback {
+        recording, next, ..
+    } = &mut *playback;
     while let Some((_, event)) = recording.events.get(*next).filter(|(at, _)| *at <= now) {
         *next += 1;
         match event.clone() {
@@ -467,37 +511,6 @@ fn play(
         game_state.set(GameState::Finished);
         sfx.write(Sfx::TimeUp);
     }
-}
-
-fn change_speed(
-    input: ActionInput,
-    pressing: Pressing,
-    touchscreen: Res<Touchscreen>,
-    mut time: ResMut<Time<Virtual>>,
-    mut text: Single<&mut Text, With<SpeedText>>,
-    mut sfx: MessageWriter<Sfx>,
-) {
-    if input.just_pressed(Action::Select) || pressing.just_pressed() {
-        let current = SPEEDS.iter().position(|s| *s == time.relative_speed());
-        let next = current.map_or(0, |index| (index + 1) % SPEEDS.len());
-        time.set_relative_speed(SPEEDS[next]);
-        sfx.write(Sfx::Move);
-    }
-
-    let speed = time.relative_speed();
-    text.set_if_neq(Text(match touchscreen.0 {
-        true => format!("REPLAY {speed}x   Tap: speed"),
-        false => format!(
-            "REPLAY {speed}x   {} or click: speed   {} / {}: time   Escape: menu",
-            input.key_name(Action::Select),
-            input.key_name(Action::Left).trim_start_matches("Arrow"),
-            input.key_name(Action::Right).trim_start_matches("Arrow"),
-        ),
-    }));
-}
-
-fn stop_playback(mut time: ResMut<Time<Virtual>>) {
-    time.set_relative_speed(1.);
 }
 
 #[cfg(test)]
@@ -547,7 +560,11 @@ mod tests {
         }
         recording.events.push((4000, Event::Left(1)));
 
-        let mut playback = Playback { recording, next: 0 };
+        let mut playback = Playback {
+            recording,
+            next: 0,
+            before_bot: None,
+        };
         let mut go_to = |ms| {
             let (round, pointers) = playback.go_to(Duration::from_millis(ms));
             let eggs = round.board.iter().flatten().flatten().count();
@@ -591,7 +608,11 @@ mod tests {
             (1000, Event::Popped(popped)),
             (2000, Event::Corrected(corrected)),
         ];
-        let mut playback = Playback { recording, next: 0 };
+        let mut playback = Playback {
+            recording,
+            next: 0,
+            before_bot: None,
+        };
 
         let mut go_to = |ms| playback.go_to(Duration::from_millis(ms)).0;
         assert_eq!((go_to(1500).board, go_to(1500).score), (shown.board, 4));
@@ -632,7 +653,11 @@ mod tests {
     }
 
     fn playback(recording: Recording) -> Playback {
-        Playback { recording, next: 0 }
+        Playback {
+            recording,
+            next: 0,
+            before_bot: None,
+        }
     }
 
     #[test]
@@ -647,10 +672,41 @@ mod tests {
             assert!(Duration::from_millis(*times.last().unwrap() as u64) < DURATION);
 
             let (end, pointers) = replay.go_to(DURATION);
-            assert_eq!((end.board, end.score), (game.board, replay.recording.score));
+            assert_eq!((end.board, end.score), (game.board, replay.score()));
             assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
-            assert_eq!(replay.team().total(), replay.recording.score);
-            assert!(replay.is_all_bots());
+            assert_eq!(replay.team().total(), replay.score());
+            assert!(replay.is_all_bots() && !replay.can_go_back());
         }
+    }
+
+    #[test]
+    fn a_bot_goes_on_from_any_moment() {
+        let start = Round::new(7);
+        let mut game = Squaregg::from_round(&start);
+        let mut recording = Recording::new(start, 1);
+        for (index, pop) in some_pops(&mut game, 4).into_iter().enumerate() {
+            let at = 1000 * (index as u32 + 1);
+            recording.events.push((at, Event::Pointer(1, 5., 5., None)));
+            recording.score = pop.score;
+            recording.events.push((at, Event::Popped(pop)));
+        }
+        let mut replay = playback(recording);
+
+        let moment = Duration::from_millis(2500);
+        let (mut game, _) = replay.go_to(moment);
+        let before = game.score;
+        let pops = some_pops(&mut game, 6);
+        replay.let_bot_play(moment, pops, &GameConfig::default());
+        assert!(replay.can_go_back() && replay.is_bots() && !replay.is_all_bots());
+
+        assert_eq!(replay.go_to(moment).0.score, before);
+        let (end, pointers) = replay.go_to(DURATION);
+        assert_eq!((end.board, end.score), (game.board, replay.score()));
+        // the player is gone, and the points are still theirs
+        assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
+        let stats = replay.team();
+        let points: Vec<_> = stats.players().iter().map(|s| (s.player, s.pops)).collect();
+        assert!(points.contains(&(ALONE, 2)) && points.contains(&(BOT, 6)));
+        assert_eq!(stats.total(), replay.score());
     }
 }

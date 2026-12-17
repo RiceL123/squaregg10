@@ -5,6 +5,7 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     despawn_screen,
     game::{
+        bot::advice::Advice,
         scrubber::is_scrubbing,
         session::{Mode, Session},
         view::{place_hud, HudPosition},
@@ -24,6 +25,7 @@ pub fn timer_plugin(app: &mut App) {
             run_timer
                 .run_if(in_state(GameState::Playing))
                 .run_if(not(is_scrubbing))
+                .run_if(not(resource_exists::<Advice>))
                 // or it could still end a round that the player just left
                 .run_if(in_state(SystemState::Game)),
         )
