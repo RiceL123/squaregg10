@@ -20,7 +20,17 @@ pub(crate) mod settings;
 pub fn menu_plugin(app: &mut App) {
     app.init_state::<MenuState>()
         .add_systems(Startup, load_images)
-        .add_systems(OnEnter(SystemState::Menu), menu_setup)
+        // almost every screen shows eggs, so the first one has to wait for them
+        .add_systems(
+            OnEnter(SystemState::Menu),
+            menu_setup.run_if(resource_exists::<EggImages>),
+        )
+        .add_systems(
+            Update,
+            menu_setup
+                .run_if(resource_added::<EggImages>)
+                .run_if(in_state(SystemState::Menu)),
+        )
         .add_systems(
             OnExit(SystemState::Menu),
             despawn_screen::<OnMainMenuScreen>,
@@ -36,13 +46,15 @@ pub fn menu_plugin(app: &mut App) {
         ))
         .add_systems(
             Update,
-            menu_intro_animation.run_if(in_state(MenuState::IntroSequence)),
+            menu_intro_animation
+                .run_if(in_state(MenuState::IntroSequence))
+                .run_if(nothing_chosen),
         )
         .add_systems(
             Update,
             check_squarea_loaded
                 .run_if(in_state(MenuState::Loading))
-                .run_if(resource_exists::<EggImages>),
+                .run_if(nothing_chosen),
         )
         .add_observer(menu_action);
 }
@@ -74,6 +86,11 @@ fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(MenuImages {
         squarea_chan: asset_server.load("squaregg-chan.png"),
     });
+}
+
+/// A button that was pressed in this very frame mustn't be overruled by the intro.
+fn nothing_chosen(next: Res<NextState<MenuState>>) -> bool {
+    matches!(*next, NextState::Unchanged)
 }
 
 fn check_squarea_loaded(
@@ -196,8 +213,9 @@ fn menu_action(
         }
         MenuButtonAction::MainMenu => menu_state.set(MenuState::Loading),
         _ => {
-            // leaving the main menu cleans it up, but the intro isn't the main menu yet
-            if *curr_menu_state.get() == MenuState::IntroSequence {
+            // leaving the main menu cleans it up, but it's already there while the art loads and
+            // during the intro
+            if *curr_menu_state.get() != MenuState::Main {
                 despawn_screen(menu, commands);
             }
             menu_state.set(match action {

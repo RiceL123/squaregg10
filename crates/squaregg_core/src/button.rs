@@ -144,9 +144,9 @@ fn mark_selected(
     mut buttons: Query<(Entity, &mut BackgroundColor), With<Button>>,
     eggs: Query<Entity, With<SideEgg>>,
 ) {
-    // the first menu is already there before the eggs have loaded
+    // there are no buttons before the eggs have loaded
     let Some(images) = images else { return };
-    if !focus.is_changed() && !images.is_added() {
+    if !focus.is_changed() {
         return;
     }
 
