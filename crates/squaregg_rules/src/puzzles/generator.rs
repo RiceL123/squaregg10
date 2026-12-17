@@ -280,7 +280,7 @@ pub fn random_board(random: &mut Random, size: Size) -> Board {
 }
 
 /// Not right beside another egg, unless it doesn't find such a place.
-fn empty_place(random: &mut Random, board: &Board) -> (usize, usize) {
+pub fn empty_place(random: &mut Random, board: &Board) -> (usize, usize) {
     for tries in 0.. {
         let (row, col) = (random.below(ROWS), random.below(COLS));
         let is_egg = |row: usize, col: usize| {
@@ -318,9 +318,7 @@ fn numbers(random: &mut Random, count: usize) -> Vec<i32> {
         }
         numbers.push(rest);
     }
-    for index in (1..numbers.len()).rev() {
-        numbers.swap(index, random.below(index + 1));
-    }
+    random.mix(&mut numbers);
     numbers
 }
 
@@ -339,6 +337,13 @@ impl Random {
         z = (z ^ (z >> 15)).wrapping_mul(0x735A_2D97);
         z ^= z >> 15;
         ((z as u64 * end as u64) >> 32) as usize
+    }
+
+    /// Puts them in another order.
+    pub fn mix<T>(&mut self, things: &mut [T]) {
+        for index in (1..things.len()).rev() {
+            things.swap(index, self.below(index + 1));
+        }
     }
 }
 

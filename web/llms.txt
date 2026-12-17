@@ -12,7 +12,7 @@ It runs on computers and phones that have WebGL 2, without an account and withou
 - A selection is a rectangle. It pops if the eggs in it add up to exactly 10. Squares without an egg count as nothing.
 - A pop is worth 1 point for every egg, plus 1 point for every square of the smallest rectangle around those eggs, also the empty ones. So eggs that are far apart are worth more.
 - A pop that overlaps the area of the one before it is a combo. It adds twice its number in points: 2 for the first combo in a row, then 4, 6, 8 and so on. A pop that doesn't overlap ends the chain.
-- Eggs don't move or come back after a pop. There is no luck in a round, and nothing is hidden.
+- Eggs don't come back after a pop, and they only move when nothing adds up to 10 any more: then the ones that are left shuffle, if that helps. The same eggs always shuffle in the same way, so there is no luck in a round. Puzzles don't shuffle.
 
 ### Ways to play
 

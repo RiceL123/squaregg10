@@ -10,6 +10,7 @@ use super::{
 pub use squaregg_rules::{
     areas_to_pop, combo_points, generate_board,
     puzzles::{date, Kind, PuzzleId},
+    shuffle::{move_eggs, shuffle},
     Area, Position, COLS, DURATION, MAPS, ROWS, SUM_TARGET,
 };
 
@@ -19,6 +20,8 @@ pub struct Squaregg {
     #[deref]
     pub rules: squaregg_rules::Game,
     pub timer: Timer,
+    /// Whether the eggs that are left shuffle when nothing adds up any more.
+    shuffles: bool,
 }
 
 impl fmt::Debug for Squaregg {
@@ -54,12 +57,24 @@ impl Squaregg {
         timer.set_elapsed(DURATION.saturating_sub(Duration::from_millis(round.left_ms)));
         let mut rules = squaregg_rules::Game::new(round.board.clone());
         rules.score = round.score;
-        Squaregg { rules, timer }
+        Squaregg {
+            rules,
+            timer,
+            shuffles: !round.is_puzzle,
+        }
     }
 
     /// What popping this part of the board does, if its tiles add up to [`SUM_TARGET`].
     pub fn try_pop(&self, selection: &Area) -> Option<TilesPoppedEvent> {
         let pop = self.rules.try_pop(selection)?;
+        let shuffled = match self.shuffles {
+            true => {
+                let mut after = self.rules.clone();
+                after.apply(&pop);
+                shuffle(&after.board)
+            }
+            false => Vec::new(),
+        };
         Some(TilesPoppedEvent {
             tiles: pop.tiles,
             area: pop.area,
@@ -67,6 +82,7 @@ impl Squaregg {
             combo: pop.combo,
             combo_points: pop.combo_points,
             score: pop.score,
+            shuffled,
             late: false,
         })
     }
@@ -75,6 +91,7 @@ impl Squaregg {
         for tile in &popped.tiles {
             self.board[tile.row][tile.col] = None;
         }
+        move_eggs(&mut self.board, &popped.shuffled);
         self.score = popped.score;
         self.combo = popped.combo;
         self.prev_area = popped.area.clone();
@@ -96,6 +113,27 @@ impl Squaregg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eggs_only_shuffle_in_rounds() {
+        let mut round = Round::new(0);
+        round.board = vec![vec![None; COLS]; ROWS];
+        for (col, number) in [5, 5, 2, 9, 9, 8].into_iter().enumerate() {
+            round.board[4][col] = Some(number);
+        }
+        let fives = Area::between((0, 4), (1, 4));
+        let popped = Squaregg::from_round(&round).try_pop(&fives).unwrap();
+        assert!(!popped.shuffled.is_empty());
+        let mut game = Squaregg::from_round(&round);
+        game.apply(&popped);
+        assert!(!areas_to_pop(&game.board).is_empty());
+        // the next pop can still be a combo
+        assert_eq!((game.score, &game.prev_area), (popped.score, &fives));
+
+        round.is_puzzle = true;
+        let popped = Squaregg::from_round(&round).try_pop(&fives).unwrap();
+        assert!(popped.shuffled.is_empty());
+    }
 
     #[test]
     fn a_round_can_be_joined_halfway() {

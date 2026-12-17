@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 pub mod puzzles;
+pub mod shuffle;
 
 pub const ROWS: usize = 11;
 pub const COLS: usize = 18;
@@ -193,6 +194,25 @@ impl Game {
 /// it has.
 pub fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
     let mut areas = Vec::new();
+    find_areas(board, |area, eggs| {
+        areas.push((area, eggs));
+        true
+    });
+    areas
+}
+
+/// Whether there is any.
+pub fn can_pop(board: &[Vec<Option<i32>>]) -> bool {
+    let mut can = false;
+    find_areas(board, |_, _| {
+        can = true;
+        false
+    });
+    can
+}
+
+/// Stops when `found` returns `false`.
+fn find_areas(board: &[Vec<Option<i32>>], mut found: impl FnMut(Area, i32) -> bool) {
     for lower in 0..ROWS {
         // what every column adds up to between the lower and the upper row, and its eggs
         let mut columns = [(0, 0); COLS];
@@ -216,12 +236,13 @@ pub fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
                 if sum == SUM_TARGET && has_eggs(lower) && has_eggs(upper) {
                     let corner = |col, row| (col as i32, row as i32);
                     let area = Area::between(corner(left, lower), corner(right, upper));
-                    areas.push((area, eggs));
+                    if !found(area, eggs) {
+                        return;
+                    }
                 }
             }
         }
     }
-    areas
 }
 
 /// The same map is the same board for everyone, so this must not change. The co-op server makes

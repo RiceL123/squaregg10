@@ -57,6 +57,8 @@ const REJECTED_COLOR: Color = Color::srgb(1., 0.42, 0.36);
 const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 /// The words that a puzzle begins and ends with have to fit on a phone held upright.
 const PUZZLE_SIZE: f32 = 90.;
+const SHUFFLE_SIZE: f32 = 76.;
+const SHUFFLE_COLOR: Color = Color::srgb(0.5, 0.8, 1.);
 
 fn spawn(
     commands: &mut Commands,
@@ -102,12 +104,25 @@ fn show_pop(
     popped: On<TilesPoppedEvent>,
     mut commands: Commands,
     config: Res<GameConfig>,
+    view: Res<View>,
     appearance: Res<Appearance>,
 ) {
     if popped.late {
         return;
     }
     let center = area_rect(&popped.area, &config).center();
+    if !popped.shuffled.is_empty() {
+        let above = away_from(center, &view);
+        let text = "SHUFFLE!".to_string();
+        spawn(
+            &mut commands,
+            text,
+            SHUFFLE_COLOR,
+            SHUFFLE_SIZE,
+            Vec2::ZERO,
+            above,
+        );
+    }
 
     // bigger areas and longer combos get bigger words
     let size = 32. + popped.area_points.min(20) as f32;
@@ -189,7 +204,14 @@ fn show_go(
     sfx.write(Sfx::Go);
 }
 
-/// On the side where it doesn't cover what the last pop earned.
+/// How far above the middle of the board words don't cover what a pop here earned.
+fn away_from(center: Vec2, view: &View) -> f32 {
+    match view.to_screen(center).y < -60. {
+        true => 130.,
+        false => -200.,
+    }
+}
+
 fn show_solved(
     _: On<PuzzleSolved>,
     mut commands: Commands,
@@ -198,10 +220,7 @@ fn show_solved(
     internal_game_state: Res<InternalGameState>,
 ) {
     let last = area_rect(&internal_game_state.0.prev_area, &config).center();
-    let above = match view.to_screen(last).y < -60. {
-        true => 130.,
-        false => -200.,
-    };
+    let above = away_from(last, &view);
     let text = "SOLVED!".to_string();
     spawn(
         &mut commands,

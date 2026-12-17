@@ -50,6 +50,7 @@ impl Session {
             round: Round {
                 board: id.puzzle().board.clone(),
                 starts_in_ms: 0,
+                is_puzzle: true,
                 // it isn't on any map, so this is only what the maps in the menu begin with
                 ..Round::new(random_map())
             },
@@ -65,6 +66,9 @@ pub struct Round {
     pub starts_in_ms: u64,
     pub left_ms: u64,
     pub score: i32,
+    /// The eggs don't shuffle in those.
+    #[serde(default)]
+    pub is_puzzle: bool,
 }
 
 impl Round {
@@ -75,6 +79,7 @@ impl Round {
             starts_in_ms: 3000,
             left_ms: DURATION.as_millis() as u64,
             score: 0,
+            is_puzzle: false,
         }
     }
 

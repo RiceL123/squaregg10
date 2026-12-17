@@ -32,7 +32,8 @@ struct Vertex {
     @location(0) corner: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) middle: vec2<f32>,
-    // How fast it flies away and since when, which is negative while it's still there.
+    // How fast it flies away and since when, which is negative while it's still there. From -2 on it's an
+    // egg that came from another place: how far away that was, and -2 minus when it leaves there.
     @location(3) flight: vec3<f32>,
 }
 
@@ -42,6 +43,8 @@ struct VertexOutput {
 }
 
 const SELECTED_SCALE: f32 = 1.27;
+// How long an egg takes to another place.
+const SLIDE: f32 = 0.45;
 const GRAVITY: f32 = 2000.0;
 // How much bigger a flying egg gets every second.
 const GROWTH: f32 = 0.6;
@@ -95,6 +98,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let flies = vertex.flight.z >= 0.0;
     var scale = 1.0;
     var moved = vec2(0.0);
+    var slid = vec2(0.0);
     var angle = 0.0;
 
     if flies {
@@ -108,11 +112,18 @@ fn vertex(vertex: Vertex) -> VertexOutput {
             }
         }
         angle = lean(vertex.middle);
+        if vertex.flight.z <= -2.0 {
+            let since = seconds_since(-2.0 - vertex.flight.z);
+            // it seems to be very long ago until it leaves
+            let left = select(1.0 - min(since / SLIDE, 1.0), 1.0, since > CLOCK_WRAPS / 2.0);
+            slid = vertex.flight.xy * left * left * (3.0 - 2.0 * left);
+        }
     }
 
     var out: VertexOutput;
     out.uv = vertex.uv;
-    if (flies || scale > 1.0 || angle != 0.0) != (tiles.raised == 1u) {
+    let slides = any(slid != vec2(0.0));
+    if (flies || slides || scale > 1.0 || angle != 0.0) != (tiles.raised == 1u) {
         // every corner in the same place is nothing to draw
         out.position = vec4(0.0, 0.0, 0.0, 1.0);
         return out;
@@ -120,7 +131,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // it rocks on its bottom
     let bottom = vec2(0.0, -abs(vertex.corner.y));
     let corner = bottom + rotate(vertex.corner.xy - bottom, vec2(cos(angle), sin(angle)));
-    let position = vertex.middle + turn(corner * scale + moved);
+    let position = vertex.middle + slid + turn(corner * scale + moved);
     out.position = view.clip_from_world * vec4(position, 0.0, 1.0);
     return out;
 }

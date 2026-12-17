@@ -28,6 +28,12 @@ meanwhile, and neither is it while the tab or window is in the background. The h
 On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.
 
+When nothing on the board adds up to 10 any more, the eggs that are left shuffle by themselves, so that there is
+something to pop again. The points and the combo stay. It only happens if it helps: five 9s never add up to 10, wherever
+they are, so those stay where they are. The same eggs in the same places always shuffle in the same way, for everyone in
+co-op and also for the bots. [`shuffle.rs`](../squaregg_rules/src/shuffle.rs) does that. Puzzles don't shuffle, and neither
+do rounds that the [Phoenix app](../../site) hosts.
+
 When you haven't done anything for 8 seconds, some eggs that add up to 10 shake as a hint, and again every few seconds
 until you do. In co-op everyone gets their own hints.
 

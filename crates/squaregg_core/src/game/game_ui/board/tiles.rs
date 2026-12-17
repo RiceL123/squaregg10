@@ -303,6 +303,7 @@ fn replace_tiles(
 fn let_tiles_fly(
     popped: On<TilesPoppedEvent>,
     time: Res<Time>,
+    config: Res<GameConfig>,
     tiles: Query<&Mesh2d, With<Tiles>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -317,6 +318,56 @@ fn let_tiles_fly(
 
     let now = time.elapsed_secs_wrapped();
     fly(flights, &popped.tiles, now);
+    if !popped.shuffled.is_empty() {
+        slide(&mut mesh, &popped.shuffled, now, &config);
+    }
+}
+
+/// The popped eggs are out of the way by then.
+const BEFORE_SLIDE: f32 = 0.35;
+/// The shader's clock starts again at 0 after this many seconds.
+const CLOCK_WRAPS: f32 = 3600.;
+
+/// The eggs go from one place to another. They look the same there.
+fn slide(mesh: &mut Mesh, moves: &[(Position, Position)], now: f32, config: &GameConfig) {
+    let firsts = moves.iter().map(|(from, to)| {
+        let [from, to] = [from, to].map(|at| first_corner(at.row, at.col));
+        (from, to)
+    });
+    let firsts: Vec<_> = firsts.collect();
+    if let Some(VertexAttributeValues::Float32x3(corners)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        let before = corners.clone();
+        for (from, _) in &firsts {
+            // nothing is drawn where all of the corners are in the same place
+            corners[*from..from + 4].fill([0.; 3]);
+        }
+        for (from, to) in &firsts {
+            corners[*to..to + 4].copy_from_slice(&before[*from..from + 4]);
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
+        let before = uvs.clone();
+        for (from, to) in &firsts {
+            uvs[*to..to + 4].copy_from_slice(&before[*from..from + 4]);
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x3(flights)) = mesh.attribute_mut(ATTRIBUTE_FLIGHT) {
+        let start = (now + BEFORE_SLIDE) % CLOCK_WRAPS;
+        for ((from, to), (_, first)) in moves.iter().zip(&firsts) {
+            let [from, to] = [from, to].map(|at| cell_center(at.col as i32, at.row as i32, config));
+            let way = from - to;
+            flights[*first..first + 4].fill([way.x, way.y, -2. - start]);
+        }
+    }
+    if let Some(Indices::U32(indices)) = mesh.indices_mut() {
+        for (_, to) in &firsts {
+            if !indices.contains(&(*to as u32)) {
+                indices.extend(corner_indices(*to));
+            }
+        }
+    }
 }
 
 fn fly(flights: &mut [[f32; 3]], tiles: &[Position], now: f32) {

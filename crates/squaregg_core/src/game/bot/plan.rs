@@ -67,6 +67,7 @@ impl Plan {
         }
         let is_over = game.timer.remaining() < PACE || areas_to_pop(&game.board).is_empty();
         let count = pops.len();
+        let has_shuffled = pops.last().is_some_and(|last| !last.shuffled.is_empty());
         self.pops.extend(pops);
         if is_over || count == 0 {
             return true;
@@ -74,7 +75,8 @@ impl Plan {
 
         // this wasn't everything yet
         match count {
-            1 => bot.popped(&game, true),
+            // it doesn't know where the eggs went
+            1 if !has_shuffled => bot.popped(&game, true),
             _ => bot.start(self.who, &game, PACE),
         }
         bot.suggest(THINK_AGAIN);

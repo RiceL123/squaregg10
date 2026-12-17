@@ -145,6 +145,7 @@ fn notice_pop(popped: On<TilesPoppedEvent>, mut teammate: ResMut<Teammate>) {
         turn.popped = None;
     }
     turn.pops.push(own);
+    turn.corrected |= !popped.shuffled.is_empty();
 }
 
 fn notice_correction(_: On<BoardCorrectedEvent>, mut teammate: ResMut<Teammate>) {

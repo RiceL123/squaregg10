@@ -118,6 +118,9 @@ fn pop_tiles(
     if popped.combo > 0 {
         sfx.write(Sfx::Combo(popped.combo));
     }
+    if !popped.shuffled.is_empty() {
+        sfx.write(Sfx::Move);
+    }
 }
 
 /// A teammate was faster, so some eggs come back.

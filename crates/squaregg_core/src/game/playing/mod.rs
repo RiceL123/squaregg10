@@ -22,6 +22,9 @@ pub struct TilesPoppedEvent {
     pub combo_points: i32,
     /// The total after this.
     pub score: i32,
+    /// From where to where the other eggs went because nothing added up to the target any more.
+    #[serde(default)]
+    pub shuffled: Vec<(Position, Position)>,
     /// It happened a while ago, so there is no sound and text for it.
     #[serde(default)]
     pub late: bool,
@@ -32,7 +35,7 @@ pub struct TilesPoppedEvent {
 #[derive(Event, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardCorrectedEvent {
     pub popped: Vec<Position>,
-    /// With their numbers.
+    /// With their numbers. After a shuffle it can also be another egg than the one that was there.
     pub restored: Vec<(Position, i32)>,
     pub area: Area,
     pub combo: i32,
@@ -51,7 +54,9 @@ impl BoardCorrectedEvent {
                 let position = Position { row, col };
                 match (shown.board[row][col], number) {
                     (Some(_), None) => popped.push(position),
-                    (None, Some(number)) => restored.push((position, *number)),
+                    (shown, Some(number)) if shown != Some(*number) => {
+                        restored.push((position, *number));
+                    }
                     _ => {}
                 }
             }

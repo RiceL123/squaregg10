@@ -491,6 +491,7 @@ fn start_recording(
         starts_in_ms: 0,
         left_ms: state.0.timer.remaining().as_millis() as u64,
         score: state.0.score,
+        is_puzzle: false,
     };
     let player = match session.mode {
         Mode::Coop => coop.own_number,
@@ -744,6 +745,7 @@ mod tests {
             combo: 0,
             combo_points: 0,
             score: 4,
+            shuffled: Vec::new(),
             late: false,
         };
         recording.events = vec![
@@ -805,6 +807,21 @@ mod tests {
             next: 0,
             before_bot: None,
         }
+    }
+
+    #[test]
+    fn the_eggs_shuffle_in_replays_too() {
+        let mut game = Squaregg::from_round(&Round::new(7));
+        let mut pops = Vec::new();
+        while !areas_to_pop(&game.board).is_empty() {
+            pops.extend(some_pops(&mut game, 1));
+        }
+        assert!(pops.iter().any(|popped| !popped.shuffled.is_empty()));
+        let recording = Recording::by_bot(strongest(), 7, pops, &GameConfig::default());
+        let json = serde_json::to_string(&recording).unwrap();
+        let mut replay = playback(serde_json::from_str(&json).unwrap());
+        let (end, _) = replay.go_to(DURATION);
+        assert_eq!((&end.board, end.score), (&game.board, game.score));
     }
 
     #[test]

@@ -26,7 +26,7 @@ use crate::game::{
 use super::{bot_of, Message, Player, RoomName};
 
 /// Changes when the players of two versions wouldn't understand each other.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 const COUNTDOWN: Duration = Duration::from_secs(3);
 /// Pops from just before the end may still be on their way when the time is up.
@@ -171,7 +171,12 @@ impl Shared {
             let Some(mut popped) = self.game.try_pop(area) else {
                 continue;
             };
+            let is_shown = self.shown.board == self.game.board;
             self.game.apply(&popped);
+            // the eggs that shuffle aren't where the player sees them, so that's corrected below
+            if !is_shown {
+                popped.shuffled.clear();
+            }
 
             let board = &self.shown.board;
             popped.tiles.retain(|t| board[t.row][t.col].is_some());
@@ -663,6 +668,7 @@ mod tests {
     use rand::{rngs::StdRng, RngExt, SeedableRng};
 
     use super::*;
+    use crate::game::squaregg::{areas_to_pop, shuffle};
 
     fn secs(secs: f32) -> Duration {
         Duration::from_secs_f32(secs)
@@ -1171,6 +1177,40 @@ mod tests {
             net.run(8.);
             net.assert_same();
         }
+    }
+
+    #[test]
+    fn the_eggs_shuffle_in_the_same_way_for_everyone() {
+        let mut shuffles = 0;
+        for map in 0..6 {
+            let mut net = Net::new(3);
+            net.start(0, map);
+            net.run(3.5);
+            // all of them pop at once, also while the pops of the others are still on their way
+            for _ in 0..400 {
+                for player in 0..3 {
+                    let screen = net.players[player].screen.as_ref().unwrap();
+                    let areas = areas_to_pop(&screen.board);
+                    let area = areas.get(net.random.random_range(0..areas.len().max(1)));
+                    let Some((area, _)) = area else {
+                        continue;
+                    };
+                    let popped = screen.try_pop(area).unwrap();
+                    shuffles += !popped.shuffled.is_empty() as usize;
+                    net.pop_area(player, area);
+                    net.run(0.02);
+                }
+            }
+            net.run(1.);
+            net.assert_same();
+            let end = net.players[0].screen.as_ref().unwrap();
+            // whatever could still be popped after a shuffle was popped
+            assert!(areas_to_pop(&end.board).is_empty() && shuffle(&end.board).is_empty());
+            for player in &net.players {
+                assert_eq!(player.live_stats.total(), end.score);
+            }
+        }
+        assert!(shuffles > 6, "only {shuffles} of them");
     }
 
     #[test]
