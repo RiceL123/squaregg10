@@ -10,7 +10,7 @@ use bevy::{
 use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
     layout::{Arranged, Layout, Touchscreen},
-    menu::puzzles::puzzle_list,
+    menu::{puzzles::puzzle_list, MenuState},
     route::{OpenRoute, Route},
     SystemState,
 };
@@ -26,19 +26,33 @@ use super::{
 };
 
 pub fn finished_plugin(app: &mut App) {
-    app.add_systems(
-        OnEnter(GameState::Finished),
-        (
-            game_finished_setup,
-            share_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+    app.add_computed_state::<ResultsShown>()
+        .add_systems(
+            OnEnter(ResultsShown),
+            (
+                game_finished_setup,
+                share_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+            )
+                .chain(),
         )
-            .chain(),
-    )
-    .add_observer(results_action);
+        .add_observer(results_action);
+}
+
+/// The round is over, and there is no menu on top of it. The results make room for that, and come back
+/// afterwards.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+struct ResultsShown;
+
+impl ComputedStates for ResultsShown {
+    type SourceStates = (GameState, MenuState);
+
+    fn compute(states: (GameState, MenuState)) -> Option<Self> {
+        (states == (GameState::Finished, MenuState::Disabled)).then_some(Self)
+    }
 }
 
 #[derive(Component)]
-#[require(DespawnOnExit::<GameState>(GameState::Finished))]
+#[require(DespawnOnExit::<ResultsShown>(ResultsShown))]
 struct OnFinished {
     shown_at: Duration,
 }
@@ -315,5 +329,42 @@ fn results_action(
                 .to_string();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::state::app::StatesPlugin;
+
+    use super::*;
+
+    #[test]
+    fn the_results_make_room_for_the_menu_and_come_back() {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .insert_state(SystemState::Game)
+            .insert_state(MenuState::Disabled)
+            .add_sub_state::<GameState>()
+            .add_computed_state::<ResultsShown>();
+        app.update();
+        let mut shown = |game, menu| {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(game);
+            app.world_mut()
+                .resource_mut::<NextState<MenuState>>()
+                .set(menu);
+            app.update();
+            app.world().contains_resource::<State<ResultsShown>>()
+        };
+        assert!(!shown(GameState::Playing, MenuState::Disabled));
+        // the menu closes by itself then
+        assert!(!shown(GameState::Finished, MenuState::InRound));
+        assert!(shown(GameState::Finished, MenuState::Disabled));
+        for menu in [MenuState::InRound, MenuState::Skins, MenuState::InRound] {
+            assert!(!shown(GameState::Finished, menu));
+        }
+        assert!(shown(GameState::Finished, MenuState::Disabled));
+        assert!(!shown(GameState::Starting, MenuState::Disabled));
     }
 }

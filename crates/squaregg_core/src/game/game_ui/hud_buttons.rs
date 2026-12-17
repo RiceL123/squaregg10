@@ -1,4 +1,5 @@
-//! The buttons beside the score: one goes home, the other opens the menu like Escape does.
+//! The buttons beside the score: one goes home, the other opens the menu. They are there for as long as the
+//! score is, also when the round is over, and they always work then.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -11,7 +12,6 @@ use crate::{
         go_home,
         scrubber::{is_scrubbing, ScrubberSystems},
         view::{HudPosition, Pressing},
-        GameState,
     },
     menu::{no_menu, MenuState},
     sfx::Sfx,
@@ -26,11 +26,10 @@ pub fn hud_buttons_plugin(app: &mut App) {
         .add_systems(OnEnter(SystemState::Game), spawn)
         .add_systems(
             Update,
-            // the results have their own buttons
             press
                 .after(ScrubberSystems)
                 .run_if(not(is_scrubbing))
-                .run_if(in_state(GameState::Starting).or_else(in_state(GameState::Playing)))
+                .run_if(in_state(SystemState::Game))
                 .run_if(no_menu),
         );
 }

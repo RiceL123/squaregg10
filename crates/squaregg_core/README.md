@@ -23,7 +23,8 @@ do what they do on every page, such as F5 and everything with Ctrl, Alt or Cmd.
 
 Escape, Start on a gamepad, or ☰ beside the score opens a menu to restart, get a new map, see how to play, and change the
 skin and the settings. When there is nothing left to pop, End round goes straight to the results. The round isn't paused
-meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home.
+meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home. Both also
+work when the round is over: the results come back when the menu on top of them closes. Escape goes home from there.
 
 On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.

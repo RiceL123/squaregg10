@@ -1,5 +1,5 @@
-//! The menu on top of a running round. The clock doesn't wait for it: time to think would be an
-//! unfair advantage. Only puzzles don't have one.
+//! The menu on top of a round, or of its results. The clock doesn't wait for it: time to think would be
+//! an unfair advantage. Only puzzles don't have one.
 
 use bevy::{input_focus::AutoFocus, prelude::*};
 
@@ -62,7 +62,10 @@ const BUTTONS: [(MenuButtonAction, &str); 4] = [
 fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<GameState>>) {
     // there is nothing to end during the countdown
     let end = (*game_state.get() == GameState::Playing).then_some(END_BUTTON);
+    let is_over = *game_state.get() == GameState::Finished;
     let buttons: Vec<_> = match session.mode {
+        // the results have the ones for another round
+        _ if is_over => BUTTONS.to_vec(),
         Mode::Solo => NEW_ROUND_BUTTONS
             .into_iter()
             .chain(end)
@@ -85,20 +88,23 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
             },
         ))
         .with_children(|screen| {
-            screen.spawn((
-                Clock,
-                Text::default(),
-                BackgroundColor(PANEL_COLOR),
-                Node {
-                    padding: UiRect::axes(Val::Px(16.), Val::Px(8.)),
-                    ..default()
-                },
-            ));
+            if !is_over {
+                screen.spawn((
+                    Clock,
+                    Text::default(),
+                    BackgroundColor(PANEL_COLOR),
+                    Node {
+                        padding: UiRect::axes(Val::Px(16.), Val::Px(8.)),
+                        ..default()
+                    },
+                ));
+            }
             screen
                 .spawn(button_list(1 + buttons.len(), GAP))
                 .with_children(|list| {
                     let resume = (MenuButtonAction::Resume, AutoFocus);
-                    spawn_button(list, resume, COMPACT_BUTTON_SIZE, "Resume");
+                    let text = if is_over { "Back To Results" } else { "Resume" };
+                    spawn_button(list, resume, COMPACT_BUTTON_SIZE, text);
                     for (action, text) in buttons {
                         spawn_button(list, action, COMPACT_BUTTON_SIZE, text);
                     }

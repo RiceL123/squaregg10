@@ -77,7 +77,7 @@ pub fn new_round(
     };
 }
 
-/// With Escape, or with a gamepad's start button.
+/// With Escape, or with a gamepad's start button. From the results Escape goes home.
 fn open_menu(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -94,15 +94,13 @@ fn open_menu(
         return;
     }
 
-    match game_state.as_deref().map(State::get) {
-        Some(GameState::Starting | GameState::Playing) => {
-            next_menu_state.set(match menu_state.get() {
-                MenuState::InRound => MenuState::Disabled,
-                _ => MenuState::InRound,
-            })
+    match (game_state.as_deref().map(State::get), menu_state.get()) {
+        (Some(GameState::Finished), MenuState::Disabled) | (None, _) if escape => {
+            commands.run_system_cached(go_home);
         }
-        Some(GameState::Finished) | None if escape => commands.run_system_cached(go_home),
-        _ => {}
+        (Some(_), MenuState::InRound) => next_menu_state.set(MenuState::Disabled),
+        (Some(_), _) => next_menu_state.set(MenuState::InRound),
+        (None, _) => {}
     }
 }
 

@@ -116,7 +116,7 @@ pub enum MenuState {
     Settings,
     Appearance,
     About,
-    /// On top of a running round. How to play, the skins and the settings can be opened from there
+    /// On top of a round or its results. How to play, the skins and the settings can be opened from there
     /// too.
     InRound,
     #[default]
