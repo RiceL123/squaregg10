@@ -30,7 +30,7 @@ struct Project {
     page: &'static str,
 }
 
-const PROJECTS: [Project; 12] = [
+const PROJECTS: [Project; 11] = [
     Project {
         name: "Bevy",
         role: "the game engine",
@@ -72,12 +72,6 @@ const PROJECTS: [Project; 12] = [
         role: "talking to the co-op server",
         licence: "MIT or Apache-2.0",
         page: "https://github.com/rerun-io/ewebsock",
-    },
-    Project {
-        name: "Trystero",
-        role: "co-op from browser to browser",
-        licence: "MIT",
-        page: "https://github.com/dmotz/trystero",
     },
     Project {
         name: "Phoenix",
@@ -252,7 +246,7 @@ fn credits_panel(layout: &Layout) -> Node {
 
 fn project_list(layout: &Layout) -> Node {
     let columns = if layout.portrait { 1 } else { 2 };
-    let rows = PROJECTS.len() / columns;
+    let rows = PROJECTS.len().div_ceil(columns);
     // everything above the list, and a margin
     let taken = match (layout.is_low(), layout.is_phone()) {
         (true, _) => 160.,

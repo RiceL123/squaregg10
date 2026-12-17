@@ -16,8 +16,10 @@ A round lasts 200 seconds. Drag over the tiles with the mouse, or use the keyboa
 
 Moving off one side of the board comes back on at the other.
 
-All of these can be changed under Settings in the game, and are saved. Escape or the button beside the score goes back to
-the menu.
+All of these can be changed under Settings in the game, and are saved.
+
+Escape, Start on a gamepad, or ☰ beside the score opens a menu with how to play and the settings. The round isn't paused
+meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home.
 
 On a phone, drag a finger over the tiles. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.
@@ -25,8 +27,14 @@ so that the tiles are bigger; it is still the same map.
 ## Maps
 
 Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board for
-everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `?map=123456`. Share
-copies such a link, and Retry plays the same map again.
+everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `#/maps/123456`.
+Share copies such a link, and Retry plays the same map again.
+
+## Addresses
+
+In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
+`#/play/123456`, `#/co-op`, `#/replays`, `#/settings` and `#/about`. Opening `#/play/123456` shows that map, ready to
+start.
 
 ## Co-op and replays
 

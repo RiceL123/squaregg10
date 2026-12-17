@@ -60,7 +60,8 @@ fn setup(mut commands: Commands) {
         ))
         .with_children(|screen| {
             screen.spawn((
-                Text::new("The clock keeps running!"),
+                Clock,
+                Text::default(),
                 BackgroundColor(PANEL_COLOR),
                 Node {
                     padding: UiRect::axes(Val::Px(16.), Val::Px(8.)),
@@ -112,22 +113,6 @@ fn cover_round(
         BackgroundColor(COVER_COLOR),
         GlobalZIndex(-1),
     ));
-    commands.spawn((
-        RoundCover,
-        Clock,
-        Text::default(),
-        TextFont {
-            font_size: FontSize::Px(28.),
-            ..default()
-        },
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(10.),
-            right: Val::Px(16.),
-            ..default()
-        },
-        GlobalZIndex(1),
-    ));
 }
 
 fn show_clock(
@@ -135,6 +120,7 @@ fn show_clock(
     clock: Option<Single<&mut Text, With<Clock>>>,
 ) {
     if let Some(mut clock) = clock {
-        clock.set_if_neq(Text(clock_text(&internal_game_state)));
+        let time = clock_text(&internal_game_state);
+        clock.set_if_neq(Text(format!("The clock keeps running! {time}")));
     }
 }
