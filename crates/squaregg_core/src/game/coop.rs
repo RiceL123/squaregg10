@@ -50,20 +50,22 @@ pub fn coop_plugin(app: &mut App) {
         .init_resource::<CurrentRoom>()
         .insert_resource(NextRoom(None))
         .add_plugins(teammate::teammate_plugin)
-        .add_systems(OnEnter(MenuState::Coop), (enter_room, lobby_setup).chain())
+        .add_systems(
+            OnEnter(MenuState::Coop),
+            (
+                enter_room,
+                lobby_setup,
+                copy_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+            )
+                .chain(),
+        )
         .add_systems(OnExit(MenuState::Coop), despawn_screen::<OnLobby>)
         .add_systems(OnEnter(MenuState::Main), disconnect)
         .add_systems(
             Update,
             (
                 receive,
-                (
-                    show_bot_buttons,
-                    show_lobby,
-                    copy_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
-                )
-                    .chain()
-                    .run_if(in_state(MenuState::Coop)),
+                (show_lobby, show_bot_button).run_if(in_state(MenuState::Coop)),
                 (send_pointer, show_team)
                     .run_if(in_state(GameState::Playing))
                     .run_if(is_coop),
@@ -474,16 +476,8 @@ struct CopyLinkButton;
 #[derive(Component)]
 struct OtherRoomButton;
 
-/// In these it's different when there is a bot.
 #[derive(Component)]
-struct LobbyButtons;
-
-#[derive(Component, Clone, Copy)]
-enum BotButton {
-    Add,
-    ChangeSpeed,
-    Remove,
-}
+struct BotButton;
 
 fn lobby_setup(mut commands: Commands) {
     commands
@@ -518,71 +512,38 @@ fn lobby_setup(mut commands: Commands) {
                 spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
                 return;
             }
-            // show_bot_buttons fills it
-            parent.spawn((LobbyButtons, Node::default()));
+            parent.spawn(button_list(5, 16.)).with_children(|buttons| {
+                let start = (LobbyButton, AutoFocus);
+                spawn_button(buttons, start, COMPACT_BUTTON_SIZE, "");
+                spawn_button(buttons, BotButton, COMPACT_BUTTON_SIZE, "");
+                spawn_button(buttons, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
+                let other = OtherRoomButton;
+                spawn_button(buttons, other, COMPACT_BUTTON_SIZE, "Another room");
+                let back = MenuButtonAction::MainMenu;
+                spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back To Menu");
+            });
         });
 }
 
-fn show_bot_buttons(
-    mut commands: Commands,
-    bot: Res<Teammate>,
-    list: Single<(Entity, Option<&Children>), With<LobbyButtons>>,
-    mut shown: Local<Option<Speed>>,
-) {
-    let (list, buttons) = *list;
-    if buttons.is_some() && *shown == bot.speed {
-        return;
-    }
-    let is_new = buttons.is_none();
-    *shown = bot.speed;
-
-    let bot_buttons = match bot.speed {
-        None => vec![(BotButton::Add, "Add bot".to_string())],
-        Some(speed) => vec![
-            (BotButton::ChangeSpeed, format!("Bot: {}", speed.name())),
-            (BotButton::Remove, "Remove bot".to_string()),
-        ],
-    };
-    commands
-        .entity(list)
-        .insert(button_list(4 + bot_buttons.len(), 12.))
-        .despawn_children()
-        .with_children(|list| {
-            match is_new {
-                true => spawn_button(list, (LobbyButton, AutoFocus), COMPACT_BUTTON_SIZE, ""),
-                false => spawn_button(list, LobbyButton, COMPACT_BUTTON_SIZE, ""),
-            }
-            for (index, (button, text)) in bot_buttons.into_iter().enumerate() {
-                match index == 0 && !is_new {
-                    // in place of the one that was pressed
-                    true => spawn_button(list, (button, AutoFocus), COMPACT_BUTTON_SIZE, text),
-                    false => spawn_button(list, button, COMPACT_BUTTON_SIZE, text),
-                }
-            }
-            spawn_button(list, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
-            spawn_button(list, OtherRoomButton, COMPACT_BUTTON_SIZE, "Another room");
-            let back = MenuButtonAction::MainMenu;
-            spawn_button(list, back, COMPACT_BUTTON_SIZE, "Back To Menu");
-        });
-}
-
+/// Adds a bot, makes it faster, and sends it away again.
 fn bot_action(
     activate: On<Activate>,
-    buttons: Query<&BotButton>,
+    button: Query<(), With<BotButton>>,
     mut teammate: ResMut<Teammate>,
     mut bot: NonSendMut<Bot>,
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut room: ResMut<CurrentRoom>,
 ) {
-    let Ok(button) = buttons.get(activate.entity) else {
+    if !button.contains(activate.entity) {
         return;
-    };
+    }
     teammate.trouble = None;
-    teammate.speed = match button {
-        BotButton::Add => Some(Speed::Normal),
-        BotButton::ChangeSpeed => teammate.speed.map(Speed::next),
-        BotButton::Remove => None,
+    teammate.speed = match teammate.speed {
+        None => Some(Speed::Slow),
+        Some(Speed::Slow) => Some(Speed::Normal),
+        Some(Speed::Normal) => Some(Speed::Fast),
+        Some(Speed::Fast) => None,
     };
     if let Status::Failed(trouble) = &*status {
         // nobody else is needed for this
@@ -600,7 +561,7 @@ fn bot_action(
 }
 
 /// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
-fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, Added<CopyLinkButton>>) {
+fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, With<CopyLinkButton>>) {
     for button in &buttons {
         commands.entity(button).remove::<ActivateOnPress>();
     }
@@ -625,6 +586,23 @@ fn show_lobby(
     };
 
     text.set_if_neq(Text(message));
+    let mut labels = labels.iter_many_mut(*button);
+    if let Some(Ok(mut text)) = labels.fetch_next() {
+        text.set_if_neq(Text(label.to_string()));
+    }
+}
+
+fn show_bot_button(
+    teammate: Res<Teammate>,
+    button: Single<&Children, With<BotButton>>,
+    mut labels: Query<&mut Text>,
+) {
+    let label = match teammate.speed {
+        None => "Add bot",
+        Some(Speed::Slow) => "Bot: slow",
+        Some(Speed::Normal) => "Bot: normal",
+        Some(Speed::Fast) => "Bot: fast",
+    };
     let mut labels = labels.iter_many_mut(*button);
     if let Some(Ok(mut text)) = labels.fetch_next() {
         text.set_if_neq(Text(label.to_string()));

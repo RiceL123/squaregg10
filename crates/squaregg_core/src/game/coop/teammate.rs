@@ -48,7 +48,7 @@ pub fn teammate_plugin(app: &mut App) {
 }
 
 /// How often it pops something.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy)]
 pub enum Speed {
     Slow,
     Normal,
@@ -56,22 +56,6 @@ pub enum Speed {
 }
 
 impl Speed {
-    pub fn name(self) -> &'static str {
-        match self {
-            Speed::Slow => "slow",
-            Speed::Normal => "normal",
-            Speed::Fast => "fast",
-        }
-    }
-
-    pub fn next(self) -> Self {
-        match self {
-            Speed::Slow => Speed::Normal,
-            Speed::Normal => Speed::Fast,
-            Speed::Fast => Speed::Slow,
-        }
-    }
-
     fn pause(self) -> Duration {
         Duration::from_millis(match self {
             Speed::Slow => 5000,
