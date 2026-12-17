@@ -83,6 +83,8 @@ const CURSOR_Z: f32 = 600.;
 const SELECTION_Z: f32 = -2.5;
 const TAG_HEIGHT: f32 = 22.;
 const TAG_LETTER: f32 = 11.;
+/// So that the number of the egg below it can be read.
+const TAG_ALPHA: f32 = 0.45;
 /// Pointers arrive a few times per second, so the cursors glide from one place to the next.
 const GLIDE: f32 = 18.;
 
@@ -155,12 +157,8 @@ fn add_and_remove(
                 cursor.spawn(outline);
                 cursor.spawn(fill);
                 cursor.spawn((
-                    Sprite::from_color(Color::BLACK, tag_size + 4.),
+                    Sprite::from_color(color.with_alpha(TAG_ALPHA), tag_size),
                     Transform::from_translation(tag),
-                ));
-                cursor.spawn((
-                    Sprite::from_color(color, tag_size),
-                    Transform::from_translation(tag + Vec3::Z),
                 ));
                 cursor.spawn((
                     Text2d::new(name),
