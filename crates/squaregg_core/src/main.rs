@@ -7,8 +7,10 @@ mod eggs;
 mod game;
 mod layout;
 mod menu;
+mod own_skin;
 mod route;
 mod sfx;
+mod skin_choice;
 mod skins;
 mod splash;
 
@@ -43,6 +45,7 @@ fn main() {
         )
         .register_type::<controls::Controls>()
         .register_type::<game::replay::SavedReplays>()
+        .register_type::<skin_choice::SkinChoice>()
         .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
         .add_systems(Startup, setup)
