@@ -5091,6 +5091,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "squaregg_bot"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "squaregg_rules",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "squaregg_rules"
 version = "0.1.0"
 dependencies = [
