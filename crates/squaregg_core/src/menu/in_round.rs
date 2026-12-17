@@ -9,6 +9,7 @@ use crate::{
     despawn_screen,
     game::{
         clock_text,
+        replay_bar::Paused,
         session::{Mode, Session},
         GameState, InternalGameState,
     },
@@ -141,10 +142,14 @@ fn cover_round(
 
 fn show_clock(
     internal_game_state: Res<InternalGameState>,
+    paused: Res<Paused>,
     clock: Option<Single<&mut Text, With<Clock>>>,
 ) {
     if let Some(mut clock) = clock {
         let time = clock_text(&internal_game_state);
-        clock.set_if_neq(Text(format!("The clock keeps running! {time}")));
+        clock.set_if_neq(Text(match paused.0 {
+            true => format!("Paused at {time}"),
+            false => format!("The clock keeps running! {time}"),
+        }));
     }
 }

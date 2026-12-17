@@ -16,7 +16,7 @@ mod finished;
 pub mod playing;
 mod pointers;
 pub mod replay;
-mod replay_bar;
+pub mod replay_bar;
 mod scrubber;
 pub mod session;
 mod starting;

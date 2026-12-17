@@ -59,7 +59,7 @@ pub fn replay_bar_plugin(app: &mut App) {
 
 /// Only the round stands still then, and not the menu that can be opened on top of it.
 #[derive(Resource, Default)]
-pub struct Paused(bool);
+pub struct Paused(pub bool);
 
 pub fn is_paused(paused: Res<Paused>) -> bool {
     paused.0
@@ -120,6 +120,7 @@ fn spawn(mut commands: Commands) {
             position_type: PositionType::Absolute,
             bottom: Val::Px(2.),
             width: Val::Percent(100.),
+            padding: UiRect::horizontal(Val::Px(12.)),
             flex_wrap: FlexWrap::Wrap,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
