@@ -1,35 +1,43 @@
 //! The eggs behind the menus: a tilted, repeating pattern with a wave running through it, in
-//! which every now and then an egg bounces.
+//! which every now and then an egg bounces. The movement is in `background.wesl`.
 
-use std::f32::consts::TAU;
-
-use bevy::{camera::visibility::NoFrustumCulling, prelude::*, window::PrimaryWindow};
+use bevy::{
+    asset::{embedded_asset, embedded_path, AssetPath, RenderAssetUsages},
+    camera::visibility::NoFrustumCulling,
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+    render::render_resource::AsBindGroup,
+    shader::ShaderRef,
+    sprite_render::{AlphaMode2d, Material2d, Material2dPlugin},
+    window::PrimaryWindow,
+};
 use rand::RngExt;
 
 use crate::{
     eggs::{relative_size, EggImages, NUMBERS},
-    menu::settings::GameConfig,
     SystemState,
 };
 
 pub fn background_plugin(app: &mut App) {
-    app.add_systems(
-        Update,
-        (
-            spawn_pattern.run_if(resource_added::<EggImages>),
-            (fit_to_window, move_eggs).run_if(in_state(SystemState::Menu)),
+    embedded_asset!(app, "background.wesl");
+    app.add_plugins(Material2dPlugin::<EggMaterial>::default())
+        .add_systems(
+            Update,
+            (
+                spawn_pattern.run_if(resource_added::<EggImages>),
+                fit_to_window.run_if(in_state(SystemState::Menu)),
+            )
+                .chain(),
         )
-            .chain(),
-    )
-    // too distracting while playing
-    .add_systems(
-        OnEnter(SystemState::Game),
-        set_visibility(Visibility::Hidden),
-    )
-    .add_systems(
-        OnExit(SystemState::Game),
-        set_visibility(Visibility::Inherited),
-    );
+        // too distracting while playing
+        .add_systems(
+            OnEnter(SystemState::Game),
+            set_visibility(Visibility::Hidden),
+        )
+        .add_systems(
+            OnExit(SystemState::Game),
+            set_visibility(Visibility::Inherited),
+        );
 }
 
 fn set_visibility(
@@ -38,18 +46,35 @@ fn set_visibility(
     move |mut pattern| **pattern = visibility
 }
 
-/// The root of all the eggs. Tilting this tilts the direction of the wave with them.
+/// All of the eggs. Tilting this tilts the direction of the wave with them.
 #[derive(Component)]
 struct Pattern;
 
-#[derive(Component)]
-struct PatternEgg {
-    /// Where the egg is when nothing moves it.
-    rest: Vec2,
-    /// Different for every egg, as they can overlap.
-    depth: f32,
-    /// Seconds until it bounces, which go below zero while it does.
-    bounce_in: f32,
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+struct EggMaterial {
+    #[texture(0)]
+    #[sampler(1)]
+    sheet: Handle<Image>,
+}
+
+fn shader() -> ShaderRef {
+    AssetPath::from_path_buf(embedded_path!("background.wesl"))
+        .with_source("embedded")
+        .into()
+}
+
+impl Material2d for EggMaterial {
+    fn vertex_shader() -> ShaderRef {
+        shader()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        shader()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode2d {
+        AlphaMode2d::Blend
+    }
 }
 
 /// Goes behind text that would be hard to read on top of the eggs.
@@ -59,59 +84,66 @@ pub const PANEL_COLOR: Color = Color::srgba(0.1, 0.1, 0.11, 0.92);
 const SIDE: i32 = 24;
 const SPACING: f32 = 66.;
 const EGG_SIZE: f32 = 60.;
-/// Darker than they are, so that the menu stands out.
-const TINT: Color = Color::srgb(0.5, 0.5, 0.5);
 const TILT_DEGREES: f32 = -30.;
-
-const WAVE_HEIGHT: f32 = 26.;
-const WAVE_LENGTH: f32 = 630.;
-const WAVE_SECONDS: f32 = 5.;
-
-const BOUNCE_HEIGHT: f32 = 48.;
-const BOUNCE_SECONDS: f32 = 0.9;
-const SECONDS_BETWEEN_BOUNCES: std::ops::Range<f32> = 0.5..9.;
 
 const Z: f32 = -100.;
 
-fn spawn_pattern(mut commands: Commands, eggs: Res<EggImages>, config: Res<GameConfig>) {
+fn spawn_pattern(
+    mut commands: Commands,
+    eggs: Res<EggImages>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<EggMaterial>>,
+) {
     let mut rng = rand::rng();
-    commands
-        .spawn((Pattern, Transform::default(), Visibility::default()))
-        .with_children(|pattern| {
-            for row in 0..SIDE {
-                for col in 0..SIDE {
-                    // every row continues the count a few numbers further on
-                    let number = (col + row * 4) % NUMBERS + 1;
-                    let middle = (SIDE - 1) as f32 / 2.;
-                    let shift = if row % 2 == 0 { -0.25 } else { 0.25 };
-                    let rest = Vec2::new(col as f32 - middle + shift, row as f32 - middle);
+    let mut positions = Vec::new();
+    let mut uvs = Vec::new();
+    let mut rests_and_seeds = Vec::new();
+    let mut indices = Vec::new();
 
-                    pattern
-                        .spawn((
-                            PatternEgg {
-                                rest: rest * SPACING,
-                                depth: (row * SIDE + col) as f32 / (SIDE * SIDE) as f32,
-                                bounce_in: rng.random_range(SECONDS_BETWEEN_BOUNCES),
-                            },
-                            Sprite {
-                                color: TINT,
-                                ..eggs.sprite(number, EGG_SIZE * relative_size(number))
-                            },
-                        ))
-                        .with_child((
-                            Text2d::new(number.to_string()),
-                            TextFont {
-                                font_size: FontSize::Px(28.),
-                                ..default()
-                            },
-                            TextColor(config.tile_text_color),
-                            Transform::from_xyz(0., -3., 1.),
-                            // it would already disappear before its egg is off the screen
-                            NoFrustumCulling,
-                        ));
-                }
+    // From the top down, as the eggs are drawn in this order and bounce over the ones above them.
+    for row in (0..SIDE).rev() {
+        for col in 0..SIDE {
+            // every row continues the count a few numbers further on
+            let number = (col + row * 4) % NUMBERS + 1;
+            let middle = (SIDE - 1) as f32 / 2.;
+            let shift = if row % 2 == 0 { -0.25 } else { 0.25 };
+            let rest = Vec2::new(col as f32 - middle + shift, row as f32 - middle) * SPACING;
+            let seed = rng.random_range(0f32..1.);
+
+            let first = positions.len() as u32;
+            indices.extend([0, 1, 2, 2, 1, 3].map(|corner| first + corner));
+            let uv = eggs.uv(number);
+            let half = EGG_SIZE * relative_size(number) / 2.;
+            for (x, y) in [(-1., 1.), (-1., -1.), (1., 1.), (1., -1.)] {
+                positions.push([x * half, y * half, 0.]);
+                uvs.push([
+                    if x < 0. { uv.min.x } else { uv.max.x },
+                    if y > 0. { uv.min.y } else { uv.max.y },
+                ]);
+                // not a colour: it's what there is room for this in
+                rests_and_seeds.push([rest.x, rest.y, seed, 0.]);
             }
-        });
+        }
+    }
+
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, rests_and_seeds)
+    .with_inserted_indices(Indices::U32(indices));
+
+    commands.spawn((
+        Pattern,
+        Mesh2d(meshes.add(mesh)),
+        MeshMaterial2d(materials.add(EggMaterial {
+            sheet: eggs.sheet(),
+        })),
+        // without the shader all of the eggs would be in the same place, and that's what Bevy sees
+        NoFrustumCulling,
+    ));
 }
 
 fn fit_to_window(
@@ -123,40 +155,9 @@ fn fit_to_window(
     let covered = (SIDE - 2) as f32 * SPACING;
     let scale = window.size().length() / covered;
 
-    **pattern = Transform::from_xyz(0., 0., Z)
-        .with_rotation(Quat::from_rotation_z(TILT_DEGREES.to_radians()))
-        .with_scale(Vec3::new(scale, scale, 1.));
-}
-
-fn move_eggs(time: Res<Time>, mut eggs: Query<(&mut Transform, &mut PatternEgg)>) {
-    let mut rng = rand::rng();
-    let cycles = time.elapsed_secs_wrapped() / WAVE_SECONDS;
-
-    for (mut transform, mut egg) in &mut eggs {
-        egg.bounce_in -= time.delta_secs();
-        if egg.bounce_in < -BOUNCE_SECONDS {
-            egg.bounce_in = rng.random_range(SECONDS_BETWEEN_BOUNCES);
-        }
-
-        let phase = TAU * (egg.rest.x / WAVE_LENGTH - cycles);
-        let height = bounce_height((-egg.bounce_in / BOUNCE_SECONDS).max(0.));
-        let up = WAVE_HEIGHT * phase.sin() + BOUNCE_HEIGHT * height;
-        // in front of the ones that it bounces over, with their numbers
-        let z = if height > 0. { 2. } else { 0. } + egg.depth;
-        transform.translation = (egg.rest + Vec2::Y * up).extend(z);
-        // the eggs lean along with the slope they are on, and stretch while they are in the air
-        transform.rotation = Quat::from_rotation_z(0.25 * phase.cos());
-        transform.scale = Vec3::new(1. - 0.1 * height, 1. + 0.1 * height, 1.);
-    }
-}
-
-/// A high bounce and then a lower one, as `progress` goes from 0 to 1.
-fn bounce_height(progress: f32) -> f32 {
-    const SECOND: f32 = 0.65;
-    let (progress, top) = if progress < SECOND {
-        (progress / SECOND, 1.)
-    } else {
-        ((progress - SECOND) / (1. - SECOND), 0.3)
-    };
-    top * 4. * progress * (1. - progress)
+    pattern.set_if_neq(
+        Transform::from_xyz(0., 0., Z)
+            .with_rotation(Quat::from_rotation_z(TILT_DEGREES.to_radians()))
+            .with_scale(Vec3::new(scale, scale, 1.)),
+    );
 }

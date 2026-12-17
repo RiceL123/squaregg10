@@ -4,7 +4,12 @@ use bevy::prelude::*;
 
 use crate::{
     despawn_screen,
-    game::{playing::TilesPoppedEvent, view::View, GameState},
+    game::{
+        playing::{SelectionRejected, TilesPoppedEvent},
+        squaregg::SUM_TARGET,
+        view::View,
+        GameState,
+    },
     menu::settings::GameConfig,
     sfx::Sfx,
     SystemState,
@@ -14,6 +19,7 @@ use super::board::conversions::area_rect;
 
 pub fn action_text_plugin(app: &mut App) {
     app.add_observer(show_pop)
+        .add_observer(show_rejected)
         .add_systems(OnEnter(GameState::Playing), show_go)
         .add_systems(Update, animate)
         .add_systems(OnExit(SystemState::Game), despawn_screen::<ActionText>);
@@ -28,6 +34,9 @@ struct ActionText {
     half_width: f32,
 }
 
+#[derive(Component)]
+struct RejectedText;
+
 const SECONDS: f32 = 1.2;
 const RISE: f32 = 50.;
 /// In front of the eggs, including the ones flying away.
@@ -35,9 +44,17 @@ const Z: f32 = 700.;
 
 pub const AREA_COLOR: Color = Color::srgb(1., 0.88, 0.3);
 pub const COMBO_COLOR: Color = Color::srgb(1., 0.62, 0.23);
+const REJECTED_COLOR: Color = Color::srgb(1., 0.42, 0.36);
 const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 
-fn spawn(commands: &mut Commands, text: String, color: Color, size: f32, start: Vec2, above: f32) {
+fn spawn(
+    commands: &mut Commands,
+    text: String,
+    color: Color,
+    size: f32,
+    start: Vec2,
+    above: f32,
+) -> Entity {
     let font = TextFont {
         font_size: FontSize::Px(size),
         ..default()
@@ -56,13 +73,19 @@ fn spawn(commands: &mut Commands, text: String, color: Color, size: f32, start: 
             TextColor(color),
             Transform::from_scale(Vec3::splat(0.)),
         ))
-        // Text2dShadow has the same depth as its text, and sometimes ends up in front of it.
-        .with_child((
-            Text2d::new(text),
-            font,
-            TextColor(Color::BLACK),
-            Transform::from_xyz(2., -3., -1.),
-        ));
+        // An outline, to be readable on top of the eggs. Text2dShadow would have the same depth as its
+        // text, and sometimes end up in front of it.
+        .with_children(|outline| {
+            for (x, y) in [(-2., -2.), (-2., 2.), (2., 2.), (2., -3.)] {
+                outline.spawn((
+                    Text2d::new(text.clone()),
+                    font.clone(),
+                    TextColor(Color::BLACK),
+                    Transform::from_xyz(x, y, -1.),
+                ));
+            }
+        })
+        .id()
 }
 
 fn show_pop(popped: On<TilesPoppedEvent>, mut commands: Commands, config: Res<GameConfig>) {
@@ -82,6 +105,26 @@ fn show_pop(popped: On<TilesPoppedEvent>, mut commands: Commands, config: Res<Ga
         let above = (size + combo_size) * 0.6;
         spawn(&mut commands, text, COMBO_COLOR, combo_size, center, above);
     }
+}
+
+/// Says what was wrong with a selection, such as "7 < 10".
+fn show_rejected(
+    rejected: On<SelectionRejected>,
+    mut commands: Commands,
+    config: Res<GameConfig>,
+    shown: Query<Entity, With<RejectedText>>,
+) {
+    // a few quick tries in the same place would be impossible to read
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
+
+    let sum = rejected.sum;
+    let sign = if sum < SUM_TARGET { '<' } else { '>' };
+    let text = format!("{sum} {sign} {SUM_TARGET}");
+    let center = area_rect(&rejected.area, &config).center();
+    let entity = spawn(&mut commands, text, REJECTED_COLOR, 44., center, 0.);
+    commands.entity(entity).insert(RejectedText);
 }
 
 fn show_go(mut commands: Commands, mut sfx: MessageWriter<Sfx>) {

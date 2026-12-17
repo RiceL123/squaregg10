@@ -3,7 +3,14 @@ use serde::{Deserialize, Serialize};
 
 use super::squaregg::{Area, Position};
 
-/// Tiles that added up to 10 were popped. Triggering this is what pops them, no matter whether
+/// The player selected tiles that don't add up to the target.
+#[derive(Event)]
+pub struct SelectionRejected {
+    pub area: Area,
+    pub sum: i32,
+}
+
+/// Tiles that added up to the target were popped. Triggering this is what pops them, no matter whether
 /// that was the player, a teammate or a recording.
 #[derive(Event, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TilesPoppedEvent {

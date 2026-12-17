@@ -58,7 +58,9 @@ fn main() {
 }
 
 fn setup(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    // everything is made of textures with soft edges already, and on a phone or a laptop with many
+    // pixels this is most of the work of drawing them
+    commands.spawn((Camera2d, Msaa::Off));
 }
 
 // Generic system that takes a component as a parameter, and will despawn all entities with that component

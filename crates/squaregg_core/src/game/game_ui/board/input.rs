@@ -9,7 +9,8 @@ use crate::{
     controls::{Action, ActionInput},
     game::{
         coop::Connection,
-        pointers::{OtherPointers, OwnPointer, Pointer},
+        playing::SelectionRejected,
+        pointers::{OwnPointer, Pointer},
         session::{is_replay, Mode, Session},
         squaregg::{Area, COLS, ROWS},
         view::{Pressing, View},
@@ -20,10 +21,13 @@ use crate::{
 };
 
 use super::{
-    animate_tiles::TileAnimating,
     conversions::{area_rect, cell_at, cell_center, cells_in, cover, near_board},
-    Rectangle, Tile, CURSOR_Z, RECTANGLE_Z, SELECTED_SCALE, SELECTED_Z,
+    Rectangle, CURSOR_Z, RECTANGLE_Z,
 };
+
+/// After these it's known what is selected in this frame.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct SelectionSystems;
 
 pub fn input_plugin(app: &mut App) {
     app.init_resource::<Selection>()
@@ -38,13 +42,14 @@ pub fn input_plugin(app: &mut App) {
                 (show_selection, show_cursor),
             )
                 .chain()
+                .in_set(SelectionSystems)
                 .run_if(in_state(GameState::Playing)),
         );
 }
 
 #[derive(Resource, Default)]
-struct Selection {
-    area: Option<Rect>,
+pub struct Selection {
+    pub area: Option<Rect>,
     /// Where the mouse or a finger was pressed, while it still is.
     drag_start: Option<Vec2>,
     /// Set for the frame in which the selected tiles should be checked.
@@ -196,37 +201,17 @@ fn select_with_keys(
 
 fn show_selection(
     selection: Res<Selection>,
-    others: Res<OtherPointers>,
-    view: Res<View>,
     rectangle: Single<(&mut Transform, &mut Visibility), With<Rectangle>>,
-    mut tiles: Query<
-        (&Tile, &mut Transform, &mut Sprite),
-        (Without<Rectangle>, Without<TileAnimating>),
-    >,
 ) {
     let (mut transform, mut visibility) = rectangle.into_inner();
     match selection.area {
         Some(area) => {
-            *transform = cover(area, RECTANGLE_Z);
-            *visibility = Visibility::Visible;
+            transform.set_if_neq(cover(area, RECTANGLE_Z));
+            visibility.set_if_neq(Visibility::Visible);
         }
-        None => *visibility = Visibility::Hidden,
-    }
-
-    for (tile, mut transform, mut sprite) in &mut tiles {
-        let selected = others
-            .0
-            .values()
-            .filter_map(Pointer::rect)
-            .chain(selection.area)
-            .any(|area| area.contains(transform.translation.xy()));
-        let (scale, z) = match selected {
-            true => (SELECTED_SCALE, SELECTED_Z),
-            false => (1., 0.),
-        };
-        transform.translation.z = z + tile.depth();
-        transform.rotation = view.upright;
-        sprite.custom_size = Some(Vec2::splat(tile.size * scale));
+        None => {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
     }
 }
 
@@ -238,12 +223,11 @@ fn show_cursor(
 ) {
     let (mut transform, mut visibility) = sprite.into_inner();
     let center = cell_center(cursor.cell.x, cursor.cell.y, &config);
-    transform.translation = center.extend(CURSOR_Z);
-    *visibility = if cursor.visible && session.mode != Mode::Replay {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
+    transform.set_if_neq(transform.with_translation(center.extend(CURSOR_Z)));
+    visibility.set_if_neq(match cursor.visible && session.mode != Mode::Replay {
+        true => Visibility::Visible,
+        false => Visibility::Hidden,
+    });
 }
 
 fn share_pointer(
@@ -281,11 +265,15 @@ fn finish_selection(
         return;
     };
 
-    if session.mode == Mode::Coop {
-        coop.pop(&area);
-    } else if let Some(popped) = game.try_pop(&area) {
-        commands.trigger(popped);
-    } else {
+    let Some(popped) = game.try_pop(&area) else {
+        let sum = game.sum(&area);
+        commands.trigger(SelectionRejected { area, sum });
         sfx.write(Sfx::Miss);
+        return;
+    };
+    match session.mode {
+        // a teammate may have been faster, so that isn't up to this player
+        Mode::Coop => coop.pop(&area),
+        _ => commands.trigger(popped),
     }
 }

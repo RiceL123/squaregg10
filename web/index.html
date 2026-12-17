@@ -81,7 +81,14 @@ document.getElementById("squaregg").addEventListener("webglcontextlost", () => {
   fail("The graphics of the game were stopped. Reload the page to continue.");
 });
 
-if (!document.createElement("canvas").getContext("webgl2")) {
+// The game gets this context when it asks for one. It draws into textures of its own first, so it
+// needs no depth buffer here, and laptops with two graphics chips should use the faster one.
+const graphics = document.getElementById("squaregg").getContext("webgl2", {
+  antialias: false,
+  depth: false,
+  powerPreference: "high-performance",
+});
+if (!graphics) {
   fail("Squaregg needs WebGL 2, which this browser doesn't support or has turned off.");
 } else {
   try {

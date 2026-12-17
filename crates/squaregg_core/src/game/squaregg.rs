@@ -139,16 +139,21 @@ impl Squaregg {
         tiles
     }
 
-    /// What popping this part of the board does, if its tiles add up to 10.
-    pub fn try_pop(&self, selection: &Area) -> Option<TilesPoppedEvent> {
+    /// What the tiles in this part of the board add up to.
+    pub fn sum(&self, selection: &Area) -> i32 {
         let tiles = self.tiles_in(selection);
-        let sum: i32 = tiles
+        tiles
             .iter()
             .filter_map(|tile| self.board[tile.row][tile.col])
-            .sum();
-        if sum != 10 {
+            .sum()
+    }
+
+    /// What popping this part of the board does, if its tiles add up to [`SUM_TARGET`].
+    pub fn try_pop(&self, selection: &Area) -> Option<TilesPoppedEvent> {
+        if self.sum(selection) != SUM_TARGET {
             return None;
         }
+        let tiles = self.tiles_in(selection);
 
         // only as far as there are tiles, however big the selection was
         let mut area = Area::default();
@@ -186,6 +191,9 @@ impl Squaregg {
         self.prev_area = popped.area.clone();
     }
 }
+
+/// What a selection has to add up to.
+pub const SUM_TARGET: i32 = 10;
 
 /// How many maps there are: their numbers have up to 6 digits.
 pub const MAPS: u32 = 1_000_000;
