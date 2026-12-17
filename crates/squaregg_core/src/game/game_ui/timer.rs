@@ -1,5 +1,5 @@
 //! The time that's left: a clock, and a bar above the board that runs out. In a puzzle there is no clock,
-//! and the bar fills up until it's solved.
+//! and the bar fills up until it's solved. In a replay it fills up as well, like the one of a video.
 
 use bevy::{prelude::*, sprite::Anchor};
 
@@ -141,8 +141,11 @@ fn show_timer(
         }
         _ => {
             let color = if hurry { HURRY_COLOR } else { CALM_COLOR };
-            let time = clock_text(&internal_game_state);
-            (time, color, timer.fraction_remaining())
+            let part = match session.mode {
+                Mode::Replay => timer.fraction(),
+                _ => timer.fraction_remaining(),
+            };
+            (clock_text(&internal_game_state), color, part)
         }
     };
 

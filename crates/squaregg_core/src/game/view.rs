@@ -55,8 +55,10 @@ const SIDE_MARGIN: f32 = 8.;
 /// For the score and the clock.
 const TOP_MARGIN: f32 = 80.;
 const BOTTOM_MARGIN: f32 = 12.;
-/// For the line of text that replays, puzzles and co-op have below the board.
+/// For the line of text that co-op has below the board.
 const TEXT_MARGIN: f32 = 56.;
+/// For the buttons that replays and puzzles have there. On a phone on its side they are as big as this.
+const KEYS_MARGIN: f32 = 74.;
 /// For what the bot says in a paused replay, with the buttons for it.
 const ADVICE_MARGIN: f32 = 150.;
 
@@ -93,7 +95,8 @@ fn fit_view(
     let bottom_margin = match session.mode {
         _ if advice.is_some() => ADVICE_MARGIN,
         Mode::Solo => BOTTOM_MARGIN,
-        Mode::Coop | Mode::Replay | Mode::Puzzle(_) => TEXT_MARGIN,
+        Mode::Coop => TEXT_MARGIN,
+        Mode::Replay | Mode::Puzzle(_) => KEYS_MARGIN,
     };
     let (scale, height) = fit(window.size().max(Vec2::ONE), board, bottom_margin);
     view.set_if_neq(View {

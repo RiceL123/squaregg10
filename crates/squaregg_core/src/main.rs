@@ -8,6 +8,7 @@ mod button;
 mod controls;
 mod eggs;
 mod game;
+mod icons;
 mod layout;
 mod letters;
 mod menu;
@@ -63,6 +64,7 @@ fn main() {
             layout::layout_plugin,
             letters::letters_plugin,
             button::button_plugin,
+            icons::icons_plugin,
             eggs::eggs_plugin,
             background::background_plugin,
             sfx::sfx_plugin,

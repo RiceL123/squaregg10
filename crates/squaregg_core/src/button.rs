@@ -8,6 +8,7 @@ use bevy::{
     picking::hover::Hovered,
     prelude::*,
     ui_widgets::{Activate, ActivateOnPress, Button},
+    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
 };
 
 use crate::{
@@ -31,6 +32,7 @@ pub fn button_plugin(app: &mut App) {
         )
             .chain(),
     )
+    .add_systems(Update, point_at_buttons)
     .add_observer(|_: On<Activate>, mut sfx: MessageWriter<Sfx>| {
         sfx.write(Sfx::Select);
     });
@@ -133,6 +135,24 @@ pub struct UsesLeftRight;
 /// go to the closest one there.
 #[derive(Component)]
 pub struct InGrid;
+
+/// The mouse is a hand on everything that can be pressed, like on other pages.
+fn point_at_buttons(
+    mut commands: Commands,
+    buttons: Query<&Hovered>,
+    window: Single<Entity, With<PrimaryWindow>>,
+    mut was_on_button: Local<bool>,
+) {
+    let on_button = buttons.iter().any(Hovered::get);
+    if on_button != *was_on_button {
+        *was_on_button = on_button;
+        let icon = match on_button {
+            true => SystemCursorIcon::Pointer,
+            false => SystemCursorIcon::Default,
+        };
+        commands.entity(*window).insert(CursorIcon::System(icon));
+    }
+}
 
 /// What is pressed to move between the buttons.
 #[derive(SystemParam)]

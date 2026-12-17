@@ -11,13 +11,13 @@ use bevy::{
 
 use crate::{
     controls::{Action, ActionInput},
-    layout::Touchscreen,
+    icons::Icon,
     menu::no_menu,
     sfx::Sfx,
 };
 
 use super::{
-    bar::{bar, bar_keys, bar_text, spawn_key, KEY_HEIGHT},
+    bar::{bar, bar_keys, bar_text, spawn_key, BarKey, KEY_HEIGHT},
     playing::TilesPoppedEvent,
     replay::BoardReplaced,
     session::{is_puzzle, map_name, random_map, Mode, Session},
@@ -286,18 +286,24 @@ enum PuzzleKey {
     StartOver,
 }
 
-fn spawn_bar(mut commands: Commands, input: ActionInput, touchscreen: Res<Touchscreen>) {
-    let undo = match touchscreen.0 {
-        true => "Undo".to_string(),
-        false => format!("{}: undo", input.key_name(Action::Cancel)),
+fn spawn_bar(mut commands: Commands, input: ActionInput) {
+    let undo = BarKey {
+        icon: Icon::Undo,
+        label: "Undo".to_string(),
+        tip: format!("Take back a pop ({})", input.key_name(Action::Cancel)),
+    };
+    let restart = BarKey {
+        icon: Icon::Restart,
+        label: "Restart".to_string(),
+        tip: "All eggs come back".to_string(),
     };
     commands
         .spawn((DespawnOnExit(GameState::Playing), bar()))
         .with_children(|bar| {
             bar.spawn((StatusText, bar_text()));
             bar.spawn(bar_keys()).with_children(|keys| {
-                spawn_key(keys, PuzzleKey::Undo, &undo, KEY_HEIGHT);
-                spawn_key(keys, PuzzleKey::StartOver, "Restart", KEY_HEIGHT);
+                spawn_key(keys, PuzzleKey::Undo, undo, KEY_HEIGHT);
+                spawn_key(keys, PuzzleKey::StartOver, restart, KEY_HEIGHT);
             });
         });
 }
