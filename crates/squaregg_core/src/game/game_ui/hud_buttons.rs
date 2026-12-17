@@ -126,6 +126,9 @@ fn icon(triangles: &[Vec2], rectangles: &[Rect]) -> Mesh {
             .map(|corner| [corner.x, corner.y, 0.])
             .collect::<Vec<_>>(),
     )
+    // not needed here, but Bevy's own shapes have them, and with the same vertices they share a pipeline
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 0., 1.]; corners.len()])
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0., 0.]; corners.len()])
     .with_inserted_indices(Indices::U16(indices))
 }
 
