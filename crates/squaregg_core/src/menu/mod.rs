@@ -1,4 +1,4 @@
-use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
+use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_widgets::Activate};
 
 use crate::{
     button::{button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
@@ -10,6 +10,7 @@ use crate::{
     },
     layout::{Arranged, Layout},
     route::{OpenRoute, Route},
+    skin_choice::SkinChoice,
     SystemState,
 };
 use slide_in::SlideIn;
@@ -20,8 +21,10 @@ mod in_round;
 #[cfg(target_arch = "wasm32")]
 mod links;
 pub(crate) mod maps;
+mod own_skin;
 mod replays;
 pub(crate) mod settings;
+mod skins;
 pub mod slide_in;
 
 pub fn menu_plugin(app: &mut App) {
@@ -51,6 +54,8 @@ pub fn menu_plugin(app: &mut App) {
             in_round::in_round_plugin,
             maps::maps_plugin,
             replays::replays_plugin,
+            skins::skins_plugin,
+            own_skin::own_skin_plugin,
             slide_in::slide_in_plugin,
         ))
         .add_observer(menu_action);
@@ -71,9 +76,12 @@ pub enum MenuState {
     Maps,
     Coop,
     Replays,
+    Skins,
+    OwnSkin,
     Settings,
     About,
-    /// On top of a running round. The settings and how to play can be opened from there too.
+    /// On top of a running round. How to play, the skins and the settings can be opened from there
+    /// too.
     InRound,
     #[default]
     Disabled,
@@ -86,9 +94,11 @@ fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
 }
 
 fn menu_setup(
+    mut commands: Commands,
     coop: Res<coop::Status>,
     mut open: ResMut<OpenRoute>,
     mut map: ResMut<maps::MapToShow>,
+    mut skin: ResMut<SkinChoice>,
     mut menu_state: ResMut<NextState<MenuState>>,
 ) {
     let route = open.0.take();
@@ -111,6 +121,14 @@ fn menu_setup(
         }
         Route::Coop => MenuState::Coop,
         Route::Replays | Route::Replay => MenuState::Replays,
+        Route::Skins(id) => {
+            if let Some(id) = id.filter(|id| *id != skin.id) {
+                skin.id = id.to_string();
+                commands.queue(SaveSettingsSync::IfChanged);
+            }
+            MenuState::Skins
+        }
+        Route::OwnSkin => MenuState::OwnSkin,
         Route::Settings => MenuState::Settings,
         Route::About => MenuState::About,
     });
@@ -127,6 +145,8 @@ pub enum MenuButtonAction {
     Maps,
     Coop,
     Replays,
+    Skins,
+    OwnSkin,
     Settings,
     About,
     Quit,
@@ -141,8 +161,8 @@ pub enum MenuButtonAction {
 // Quitting in the browser would only leave a frozen canvas behind.
 const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 
-const BUTTON_COUNT: usize = 7 + CAN_QUIT as usize;
-const BUTTON_GAP: f32 = 16.;
+const BUTTON_COUNT: usize = 8 + CAN_QUIT as usize;
+const BUTTON_GAP: f32 = 12.;
 
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 2045. / 1909.;
@@ -181,6 +201,7 @@ fn main_menu_setup(
                         (MenuButtonAction::Maps, "Maps"),
                         (MenuButtonAction::Coop, "Co-op"),
                         (MenuButtonAction::Replays, "Replays"),
+                        (MenuButtonAction::Skins, "Skins"),
                         (MenuButtonAction::Settings, "Settings"),
                         (MenuButtonAction::About, "About"),
                     ]
@@ -254,6 +275,8 @@ fn menu_action(
         MenuButtonAction::Maps => menu_state.set(MenuState::Maps),
         MenuButtonAction::Coop => menu_state.set(MenuState::Coop),
         MenuButtonAction::Replays => menu_state.set(MenuState::Replays),
+        MenuButtonAction::Skins => menu_state.set(MenuState::Skins),
+        MenuButtonAction::OwnSkin => menu_state.set(MenuState::OwnSkin),
         MenuButtonAction::Settings => menu_state.set(MenuState::Settings),
         MenuButtonAction::About => menu_state.set(MenuState::About),
     }

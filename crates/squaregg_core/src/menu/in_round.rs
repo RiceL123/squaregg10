@@ -30,7 +30,7 @@ pub fn in_round_plugin(app: &mut App) {
 #[derive(Component)]
 struct OnInRoundMenu;
 
-/// Stays while the player looks at the settings or at how to play.
+/// Stays while the player looks at one of the other screens.
 #[derive(Component)]
 struct RoundCover;
 
@@ -38,8 +38,9 @@ struct RoundCover;
 struct Clock;
 
 const COVER_COLOR: Color = Color::srgba(0.07, 0.07, 0.08, 0.72);
-const BUTTONS: [(MenuButtonAction, &str); 3] = [
+const BUTTONS: [(MenuButtonAction, &str); 4] = [
     (MenuButtonAction::HowToPlay, "How to play"),
+    (MenuButtonAction::Skins, "Skins"),
     (MenuButtonAction::Settings, "Settings"),
     (MenuButtonAction::Home, "Home"),
 ];

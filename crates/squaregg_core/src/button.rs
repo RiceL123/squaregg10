@@ -3,6 +3,7 @@
 //! selected button gets an egg on each side.
 
 use bevy::{
+    ecs::system::SystemParam,
     input_focus::{tab_navigation::TabIndex, AutoFocus, FocusCause, InputFocus},
     picking::hover::Hovered,
     prelude::*,
@@ -92,30 +93,64 @@ pub fn spawn_button(
     size: Vec2,
     text: impl Into<String>,
 ) {
+    let node = move |layout: &Layout| {
+        let size = button_size(size, layout);
+        Node {
+            width: Val::Px(size.x),
+            height: Val::Px(size.y),
+            border: UiRect::all(Val::Px(5.)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(Val::Px(10.)),
+            ..default()
+        }
+    };
     parent
-        .spawn((
-            action,
-            Button,
-            ActivateOnPress,
-            Hovered::default(),
-            // a finger doesn't hover, so pressing a button selects it too
-            TabIndex(0),
-            Arranged::new(move |layout| {
-                let size = button_size(size, layout);
-                Node {
-                    width: Val::Px(size.x),
-                    height: Val::Px(size.y),
-                    border: UiRect::all(Val::Px(5.)),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    border_radius: BorderRadius::all(Val::Px(10.)),
-                    ..default()
-                }
-            }),
-            BackgroundColor(NORMAL_BUTTON),
-            BorderColor::all(Color::BLACK),
-        ))
+        .spawn((action, button(node)))
         .with_child((Text::new(text), TextLayout::justify(Justify::Center)));
+}
+
+/// A button without anything on it.
+pub fn button(node: impl Fn(&Layout) -> Node + Send + Sync + 'static) -> impl Bundle {
+    (
+        Button,
+        ActivateOnPress,
+        Hovered::default(),
+        // a finger doesn't hover, so pressing a button selects it too
+        TabIndex(0),
+        Arranged::new(node),
+        BackgroundColor(NORMAL_BUTTON),
+        BorderColor::all(Color::BLACK),
+    )
+}
+
+/// For a button that does something else with left and right than going to the next column.
+#[derive(Component, Default)]
+pub struct UsesLeftRight;
+
+/// What is pressed to move between the buttons.
+#[derive(SystemParam)]
+pub struct MenuKeys<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    gamepads: Query<'w, 's, &'static Gamepad>,
+}
+
+impl MenuKeys<'_, '_> {
+    fn pressed(&self, button: GamepadButton) -> bool {
+        self.gamepads.iter().any(|pad| pad.just_pressed(button))
+    }
+
+    fn moved(&self, arrow: KeyCode, letter: KeyCode, button: GamepadButton) -> bool {
+        self.keys.any_just_pressed([arrow, letter]) || self.pressed(button)
+    }
+
+    pub fn left(&self) -> bool {
+        self.moved(KeyCode::ArrowLeft, KeyCode::KeyA, GamepadButton::DPadLeft)
+    }
+
+    pub fn right(&self) -> bool {
+        self.moved(KeyCode::ArrowRight, KeyCode::KeyD, GamepadButton::DPadRight)
+    }
 }
 
 fn select_hovered(
@@ -133,21 +168,18 @@ fn select_hovered(
 
 fn select_with_keys(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    keys: MenuKeys,
     first: Query<Entity, (With<Button>, With<AutoFocus>)>,
     buttons: Query<&UiGlobalTransform, With<Button>>,
+    uses_left_right: Query<(), With<UsesLeftRight>>,
     parents: Query<&ChildOf>,
     children: Query<&Children>,
     mut focus: ResMut<InputFocus>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let pressed = |button| gamepads.iter().any(|pad| pad.just_pressed(button));
-    let moved = |arrow, letter, button| keys.any_just_pressed([arrow, letter]) || pressed(button);
-    let up = moved(KeyCode::ArrowUp, KeyCode::KeyW, GamepadButton::DPadUp);
-    let down = moved(KeyCode::ArrowDown, KeyCode::KeyS, GamepadButton::DPadDown);
-    let left = moved(KeyCode::ArrowLeft, KeyCode::KeyA, GamepadButton::DPadLeft);
-    let right = moved(KeyCode::ArrowRight, KeyCode::KeyD, GamepadButton::DPadRight);
+    let up = keys.moved(KeyCode::ArrowUp, KeyCode::KeyW, GamepadButton::DPadUp);
+    let down = keys.moved(KeyCode::ArrowDown, KeyCode::KeyS, GamepadButton::DPadDown);
+    let (left, right) = (keys.left(), keys.right());
 
     let Some(selected) = focus.get().filter(|entity| buttons.contains(*entity)) else {
         // clicking beside the buttons takes the focus away from them
@@ -158,7 +190,7 @@ fn select_with_keys(
         return;
     };
 
-    if pressed(GamepadButton::South) {
+    if keys.pressed(GamepadButton::South) {
         commands.trigger(Activate { entity: selected });
         return;
     }
@@ -173,17 +205,18 @@ fn select_with_keys(
         let step = if down { 1 } else { all.len() - 1 };
         let index = all.iter().position(|button| *button == selected);
         index.map(|index| all[(index + step) % all.len()])
-    } else if left != right {
-        // to the other column, if there is one
-        let offset = |button| {
-            let [from, to] = buttons.get_many([selected, button]).ok()?;
-            Some(to.translation - from.translation)
+    } else if left != right && !uses_left_right.contains(selected) {
+        // to the next column, if there is one
+        let distance = |button: &Entity| {
+            let [from, to] = buttons.get_many([selected, *button]).ok()?;
+            let offset = to.translation - from.translation;
+            let ahead = if right { offset.x } else { -offset.x };
+            (offset.y.abs() < 1. && ahead > 0.).then_some((*button, ahead))
         };
-        all.iter().copied().find(|button| {
-            offset(*button).is_some_and(|offset| {
-                offset.y.abs() < 1. && if right { offset.x > 0. } else { offset.x < 0. }
-            })
-        })
+        all.iter()
+            .filter_map(distance)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(button, _)| button)
     } else {
         None
     };
@@ -202,7 +235,8 @@ fn mark_selected(
 ) {
     // there are no buttons before the eggs have loaded
     let Some(images) = images else { return };
-    if !focus.is_changed() {
+    // another skin is another egg
+    if !focus.is_changed() && !images.is_changed() {
         return;
     }
 
