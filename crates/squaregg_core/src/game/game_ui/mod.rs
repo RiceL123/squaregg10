@@ -3,7 +3,7 @@ use bevy::prelude::*;
 pub mod action_text;
 pub mod board;
 mod score;
-mod timer;
+pub mod timer;
 
 /// How far the score and the clock are above the board.
 const HUD_HEIGHT: f32 = 50.;
