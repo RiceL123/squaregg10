@@ -6,10 +6,12 @@ use crate::{
     appearance::{Appearance, WrongSums},
     game::{
         playing::{SelectionRejected, TilesPoppedEvent},
+        puzzle::PuzzleSolved,
         replay::BoardReplaced,
+        session::{Mode, Session},
         squaregg::SUM_TARGET,
         view::View,
-        GameState,
+        GameState, InternalGameState,
     },
     menu::settings::GameConfig,
     sfx::Sfx,
@@ -21,6 +23,7 @@ use super::board::conversions::area_rect;
 pub fn action_text_plugin(app: &mut App) {
     app.add_observer(show_pop)
         .add_observer(show_rejected)
+        .add_observer(show_solved)
         .add_observer(clear)
         .add_systems(OnEnter(GameState::Playing), show_go)
         .add_systems(Update, animate);
@@ -52,6 +55,8 @@ const BACKING_COLOR: Color = Color::srgba(0.05, 0.05, 0.07, BACKING_ALPHA);
 const BACKING_ALPHA: f32 = 0.8;
 const REJECTED_COLOR: Color = Color::srgb(1., 0.42, 0.36);
 const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
+/// The words that a puzzle begins and ends with have to fit on a phone held upright.
+const PUZZLE_SIZE: f32 = 90.;
 
 fn spawn(
     commands: &mut Commands,
@@ -168,12 +173,44 @@ fn clear(_: On<BoardReplaced>, mut commands: Commands, texts: Query<Entity, With
     }
 }
 
-fn show_go(mut commands: Commands, appearance: Res<Appearance>, mut sfx: MessageWriter<Sfx>) {
+fn show_go(
+    mut commands: Commands,
+    session: Res<Session>,
+    appearance: Res<Appearance>,
+    mut sfx: MessageWriter<Sfx>,
+) {
+    let (text, size) = match session.mode {
+        Mode::Puzzle(id) => (format!("GET {}!", id.puzzle().goal), PUZZLE_SIZE),
+        _ => ("GO!".to_string(), 160.),
+    };
     if appearance.go {
-        let text = "GO!".to_string();
-        spawn(&mut commands, text, GO_COLOR, 160., Vec2::ZERO, 0.);
+        spawn(&mut commands, text, GO_COLOR, size, Vec2::ZERO, 0.);
     }
     sfx.write(Sfx::Go);
+}
+
+/// On the side where it doesn't cover what the last pop earned.
+fn show_solved(
+    _: On<PuzzleSolved>,
+    mut commands: Commands,
+    view: Res<View>,
+    config: Res<GameConfig>,
+    internal_game_state: Res<InternalGameState>,
+) {
+    let last = area_rect(&internal_game_state.0.prev_area, &config).center();
+    let above = match view.to_screen(last).y < -60. {
+        true => 130.,
+        false => -200.,
+    };
+    let text = "SOLVED!".to_string();
+    spawn(
+        &mut commands,
+        text,
+        GO_COLOR,
+        PUZZLE_SIZE,
+        Vec2::ZERO,
+        above,
+    );
 }
 
 fn animate(

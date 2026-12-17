@@ -8,11 +8,12 @@ use bevy::{
 };
 
 use crate::{
-    button::{button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
+    button::{button_list, button_size, spawn_button},
     eggs::EggImages,
     game::{
         coop, go_home,
-        session::{random_map, Session},
+        puzzle::StartOver,
+        session::{random_map, Mode, Session},
         GameState,
     },
     layout::{Arranged, Layout},
@@ -33,6 +34,7 @@ pub(crate) mod links;
 pub(crate) mod maps;
 pub(crate) mod number;
 mod own_skin;
+pub(crate) mod puzzles;
 mod replays;
 mod rooms;
 pub(crate) mod settings;
@@ -64,6 +66,7 @@ pub fn menu_plugin(app: &mut App) {
             in_round::in_round_plugin,
             maps::maps_plugin,
             number::number_plugin,
+            puzzles::puzzles_plugin,
             replays::replays_plugin,
             rooms::rooms_plugin,
             skins::skins_plugin,
@@ -97,6 +100,7 @@ pub enum MenuState {
     Main,
     HowToPlay,
     Maps,
+    Puzzles,
     /// Until it has thought about the map.
     WatchBot,
     Coop,
@@ -138,6 +142,7 @@ fn menu_setup(
     coop: Res<coop::Status>,
     mut open: ResMut<OpenRoute>,
     mut map: ResMut<maps::MapToShow>,
+    mut puzzle: ResMut<puzzles::PuzzleToShow>,
     mut room: ResMut<coop::NextRoom>,
     mut skin: ResMut<SkinChoice>,
     mut menu_state: ResMut<NextState<MenuState>>,
@@ -164,6 +169,11 @@ fn menu_setup(
             commands.insert_resource(watch_bot::BotMap(number));
             MenuState::WatchBot
         }
+        Route::Puzzles => MenuState::Puzzles,
+        Route::Puzzle(id) => {
+            puzzle.0 = Some(id);
+            MenuState::Puzzles
+        }
         Route::Coop(number) => {
             room.0 = number.map(coop::RoomChoice::Number);
             MenuState::Coop
@@ -189,6 +199,8 @@ pub enum MenuButtonAction {
     Play,
     HowToPlay,
     Maps,
+    /// Also leaves the round.
+    Puzzles,
     Coop,
     Replays,
     Skins,
@@ -215,8 +227,10 @@ pub enum MenuButtonAction {
 // Quitting in the browser would only leave a frozen canvas behind.
 const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 
-const BUTTON_COUNT: usize = 8 + CAN_QUIT as usize;
-const BUTTON_GAP: f32 = 12.;
+const BUTTON_COUNT: usize = 9 + CAN_QUIT as usize;
+/// A bit lower than elsewhere. Windows from 600 pixels on have all of them below each other.
+const MAIN_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
+const BUTTON_GAP: f32 = 8.;
 
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 1714. / 1600.;
@@ -241,10 +255,11 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
                 .spawn(button_list(BUTTON_COUNT, BUTTON_GAP))
                 .with_children(|button_container| {
                     let play = (MenuButtonAction::Play, AutoFocus, button_slide(0));
-                    spawn_button(button_container, play, COMPACT_BUTTON_SIZE, "Play");
+                    spawn_button(button_container, play, MAIN_BUTTON_SIZE, "Play");
                     for (index, (action, text)) in [
                         (MenuButtonAction::HowToPlay, "How to play"),
                         (MenuButtonAction::Maps, "Maps"),
+                        (MenuButtonAction::Puzzles, "Puzzles"),
                         (MenuButtonAction::Coop, "Co-op"),
                         (MenuButtonAction::Replays, "Replays"),
                         (MenuButtonAction::Skins, "Skins"),
@@ -255,13 +270,13 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
                     .enumerate()
                     {
                         let action = (action, button_slide(index + 1));
-                        spawn_button(button_container, action, COMPACT_BUTTON_SIZE, text);
+                        spawn_button(button_container, action, MAIN_BUTTON_SIZE, text);
                     }
                     if CAN_QUIT {
                         spawn_button(
                             button_container,
                             (MenuButtonAction::Quit, button_slide(BUTTON_COUNT - 1)),
-                            COMPACT_BUTTON_SIZE,
+                            MAIN_BUTTON_SIZE,
                             "Quit",
                         );
                     }
@@ -293,6 +308,7 @@ fn menu_action(
     mut next_system_state: ResMut<NextState<SystemState>>,
     mut game_state: ResMut<NextState<GameState>>,
     mut session: ResMut<Session>,
+    mut open: ResMut<OpenRoute>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
@@ -313,6 +329,10 @@ fn menu_action(
             _ => MenuState::Main,
         }),
         MenuButtonAction::Resume => menu_state.set(MenuState::Disabled),
+        MenuButtonAction::Restart if matches!(session.mode, Mode::Puzzle(_)) => {
+            commands.trigger(StartOver);
+            menu_state.set(MenuState::Disabled);
+        }
         MenuButtonAction::Restart | MenuButtonAction::NewMap => {
             let map = match action {
                 MenuButtonAction::Restart => session.round.map,
@@ -330,6 +350,16 @@ fn menu_action(
         MenuButtonAction::Home => commands.run_system_cached(go_home),
         MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),
         MenuButtonAction::Maps => menu_state.set(MenuState::Maps),
+        MenuButtonAction::Puzzles => match system_state.get() {
+            SystemState::Menu => menu_state.set(MenuState::Puzzles),
+            SystemState::Game => {
+                open.0 = Some(match session.mode {
+                    Mode::Puzzle(id) => puzzles::puzzle_list(id),
+                    _ => Route::Puzzles,
+                });
+                commands.run_system_cached(go_home);
+            }
+        },
         MenuButtonAction::Coop => menu_state.set(MenuState::Coop),
         MenuButtonAction::Replays => menu_state.set(MenuState::Replays),
         MenuButtonAction::Skins => menu_state.set(MenuState::Skins),
@@ -388,7 +418,7 @@ fn cover_image(layout: &Layout) -> Node {
     }
 
     // as big as the buttons leave room for
-    let button = button_size(COMPACT_BUTTON_SIZE, layout);
+    let button = button_size(MAIN_BUTTON_SIZE, layout);
     let room = match layout.portrait {
         true => {
             let buttons = BUTTON_COUNT as f32 * (button.y + BUTTON_GAP);

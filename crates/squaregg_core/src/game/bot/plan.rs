@@ -3,9 +3,8 @@
 use std::time::Duration;
 
 use crate::game::{
-    game_ui::board::hint::areas_to_pop,
     playing::TilesPoppedEvent,
-    squaregg::{Area, Squaregg},
+    squaregg::{areas_to_pop, Area, Squaregg},
 };
 
 use super::Bot;

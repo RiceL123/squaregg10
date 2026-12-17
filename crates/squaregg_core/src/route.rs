@@ -8,9 +8,10 @@ use crate::{
     game::{
         coop::CurrentRoom,
         go_home,
+        puzzle::{is_out, today},
         replay::Playback,
         session::{map_name, Mode, Session},
-        squaregg::MAPS,
+        squaregg::{PuzzleId, MAPS},
     },
     menu::{number::Number, watch_bot::BotMap, MenuState},
     skin_choice::{find_skin, OWN},
@@ -33,6 +34,8 @@ pub enum Route {
     Play(u32),
     /// A bot plays this map.
     Bot(u32),
+    Puzzles,
+    Puzzle(PuzzleId),
     /// With the number of the room.
     Coop(Option<u32>),
     Replays,
@@ -56,6 +59,8 @@ impl Route {
             Route::Maps(Some(map)) => format!("#/maps/{}", map_name(map)),
             Route::Play(map) => format!("#/play/{}", map_name(map)),
             Route::Bot(map) => format!("#/maps/{}/bot", map_name(map)),
+            Route::Puzzles => "#/puzzles".to_string(),
+            Route::Puzzle(id) => format!("#/puzzles/{}", id.path()),
             Route::Coop(None) => "#/co-op".to_string(),
             Route::Coop(Some(room)) => format!("#/co-op/{}", map_name(room)),
             Route::Replays => "#/replays".to_string(),
@@ -85,6 +90,14 @@ impl Route {
                 .next()
                 .and_then(map)
                 .map_or(Route::Maps(None), Route::Play),
+            "puzzles" => {
+                let puzzle = match path.strip_prefix("puzzles/").unwrap_or_default() {
+                    // for a link that always leads to the one of today
+                    "daily" => Some(PuzzleId::Daily(today())),
+                    path => PuzzleId::from_path(path).filter(|id| is_out(*id)),
+                };
+                puzzle.map_or(Route::Puzzles, Route::Puzzle)
+            }
             "co-op" => Route::Coop(parts.next().and_then(map)),
             "replays" if parts.next().is_some() => Route::Replay,
             "replays" => Route::Replays,
@@ -139,6 +152,7 @@ fn show_route(
     let route = match system_state.get() {
         SystemState::Game => match session.mode {
             Mode::Solo => Route::Play(session.round.map),
+            Mode::Puzzle(id) => Route::Puzzle(id),
             Mode::Coop => Route::Coop(room.number()),
             Mode::Replay if playback.is_all_bots() => Route::Bot(session.round.map),
             Mode::Replay => Route::Replay,
@@ -151,6 +165,7 @@ fn show_route(
                 Some(map) => Route::Bot(map.0),
                 None => return,
             },
+            MenuState::Puzzles => Route::Puzzles,
             MenuState::Coop | MenuState::Rooms => Route::Coop(room.number()),
             MenuState::Replays => Route::Replays,
             // going back to it later shouldn't put on the one from before
@@ -266,6 +281,7 @@ mod address {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::squaregg::Kind;
 
     #[test]
     fn every_address_leads_back_to_its_screen() {
@@ -276,6 +292,10 @@ mod tests {
             Route::Maps(Some(42)),
             Route::Play(123_456),
             Route::Bot(123_456),
+            Route::Puzzles,
+            Route::Puzzle(PuzzleId::picked(Kind::Sparse, 3).unwrap()),
+            Route::Puzzle(PuzzleId::Daily(20_804)),
+            Route::Puzzle(PuzzleId::Random(42)),
             Route::Coop(None),
             Route::Coop(Some(4217)),
             Route::Replays,
@@ -293,6 +313,12 @@ mod tests {
     }
 
     #[test]
+    fn the_daily_puzzle_has_an_address_that_stays() {
+        let today = Route::Puzzle(PuzzleId::Daily(today()));
+        assert_eq!(Route::parse("", "#/puzzles/daily"), today);
+    }
+
+    #[test]
     fn older_links_still_open_their_map() {
         let map = |query| Route::parse(query, "");
         assert_eq!(map("?map=004213"), Route::Maps(Some(4213)));
@@ -306,6 +332,13 @@ mod tests {
         assert_eq!(Route::parse("", "#/play/egg"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/maps/1000000"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/maps/egg/bot"), Route::Maps(None));
+        assert_eq!(Route::parse("", "#/puzzles/sparse/0"), Route::Puzzles);
+        assert_eq!(Route::parse("", "#/puzzles/dense/1000"), Route::Puzzles);
+        assert_eq!(Route::parse("", "#/puzzles/fluffy/1"), Route::Puzzles);
+        assert_eq!(
+            Route::parse("", "#/puzzles/daily/9999-01-01"),
+            Route::Puzzles
+        );
         assert_eq!(Route::parse("", "#/co-op/egg"), Route::Coop(None));
         assert_eq!(Route::parse("", "#/skins/scrambled"), Route::Skins(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);

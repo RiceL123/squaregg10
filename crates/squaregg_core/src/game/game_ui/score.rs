@@ -3,7 +3,8 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     appearance::Appearance,
     game::{
-        session::{map_name, Session},
+        puzzle::short_name,
+        session::{map_name, Mode, Session},
         view::HudPosition,
         InternalGameState,
     },
@@ -27,6 +28,9 @@ struct ScoreText;
 #[derive(Component)]
 #[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct MapText;
+
+/// The map is beside the clock, which leaves enough room for the score on a narrow screen.
+const CLOCK_WIDTH: f32 = 90.;
 
 fn score_setup(mut commands: Commands) {
     commands.spawn((
@@ -52,18 +56,22 @@ fn score_setup(mut commands: Commands) {
         },
         TextColor(Color::srgb(0.6, 0.6, 0.62)),
         Anchor::CENTER_RIGHT,
-        // beside the clock, which leaves enough room for the score on a narrow screen
         HudPosition {
             side: 1.,
-            offset: Vec2::new(-90., HUD_HEIGHT),
+            offset: Vec2::new(-CLOCK_WIDTH, HUD_HEIGHT),
             stretch: None,
         },
     ));
 }
 
-fn show_map(session: Res<Session>, mut text: Single<&mut Text2d, With<MapText>>) {
+fn show_map(session: Res<Session>, text: Single<(&mut Text2d, &mut HudPosition), With<MapText>>) {
+    let (mut text, mut position) = text.into_inner();
     if session.is_changed() || text.is_added() {
-        text.0 = format!("Map {}", map_name(session.round.map));
+        (text.0, position.offset.x) = match session.mode {
+            // there is no clock
+            Mode::Puzzle(id) => (short_name(id), 0.),
+            _ => (format!("Map {}", map_name(session.round.map)), -CLOCK_WIDTH),
+        };
     }
 }
 
@@ -75,10 +83,15 @@ fn hide_map(appearance: Res<Appearance>, mut map: Single<&mut Visibility, With<M
 }
 
 fn show_score(
+    session: Res<Session>,
     internal_game_state: Res<InternalGameState>,
     mut text: Single<&mut Text2d, With<ScoreText>>,
 ) {
-    let score = format!("Score: {}", internal_game_state.0.score);
+    let score = internal_game_state.0.score;
+    let score = match session.mode {
+        Mode::Puzzle(id) => format!("Score: {score}/{}", id.puzzle().goal),
+        _ => format!("Score: {score}"),
+    };
     if text.0 != score {
         text.0 = score;
     }

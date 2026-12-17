@@ -16,5 +16,6 @@ and begins half of them in the middle of the best round so far. The first one on
 | `src/search.rs` | Uses the time there is for that, and goes on after a pop of the bot or a teammate |
 | `src/bot.rs`, `src/protocol.rs` | The messages |
 | `src/main.rs` | The program for the desktop |
+| `examples/puzzles.rs` | Makes puzzles to pick from for the game |
 | `src/worker.rs`, [`web/bots/squaregg-bot/worker.js`](../../web/bots/squaregg-bot/worker.js) | The worker for browsers |
 | [`crates/squaregg_rules`](../squaregg_rules) | The rules, which it shares with the game. Only what they allow is suggested |

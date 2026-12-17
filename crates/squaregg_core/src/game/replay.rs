@@ -18,7 +18,7 @@ use super::{
     game_ui::timer::run_timer,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
-    session::{is_replay, Mode, Round, Session},
+    session::{is_recorded, is_replay, Mode, Round, Session},
     squaregg::{Squaregg, DURATION},
     team_stats::{PlayerStats, TeamStats, ALONE},
     GameState, InternalGameState,
@@ -31,22 +31,22 @@ pub fn replay_plugin(app: &mut App) {
             next: 0,
             before_bot: None,
         })
-        .add_observer(record_pop.run_if(not(is_replay)))
-        .add_observer(record_correction.run_if(not(is_replay)))
+        .add_observer(record_pop.run_if(is_recorded))
+        .add_observer(record_correction.run_if(is_recorded))
         .add_observer(go_to)
         .add_observer(watch_bot)
         .add_observer(go_back)
         .add_systems(
             OnEnter(GameState::Playing),
             (
-                start_recording.run_if(not(is_replay)),
+                start_recording.run_if(is_recorded),
                 start_playback.run_if(is_replay),
             ),
         )
         .add_systems(
             Update,
             (
-                record_pointers.run_if(not(is_replay)),
+                record_pointers.run_if(is_recorded),
                 // after the clock, or the last pops would be missing
                 play.after(run_timer).run_if(is_replay),
             )
@@ -54,7 +54,7 @@ pub fn replay_plugin(app: &mut App) {
         )
         .add_systems(
             OnEnter(GameState::Finished),
-            save_recording.run_if(not(is_replay)),
+            save_recording.run_if(is_recorded),
         );
 }
 
@@ -527,10 +527,7 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::{
-            game_ui::board::hint::areas_to_pop,
-            squaregg::{Area, Position},
-        },
+        super::squaregg::{areas_to_pop, Area, Position},
         *,
     };
 

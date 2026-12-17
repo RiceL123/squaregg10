@@ -15,7 +15,7 @@ use super::{
     playing::TilesPoppedEvent,
     pointers::{player_color, player_name},
     replay::{BoardReplaced, Playback},
-    session::{Mode, Session},
+    session::{is_replay, Mode, Session},
     GameState,
 };
 
@@ -23,7 +23,7 @@ pub fn team_stats_plugin(app: &mut App) {
     app.init_resource::<TeamStats>()
         .add_systems(OnEnter(GameState::Starting), forget_last_round)
         .add_observer(count_own)
-        .add_observer(count_again);
+        .add_observer(count_again.run_if(is_replay));
 }
 
 /// A team hears about them along with the round, and the replay of its round already has them.
@@ -36,13 +36,16 @@ fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playbac
                 None => team,
             }
         }
-        Mode::Solo => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
+        Mode::Solo | Mode::Puzzle(_) => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
         Mode::Coop => return,
     };
 }
 
 fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session: Res<Session>) {
-    if let (Mode::Solo | Mode::Replay, [own]) = (session.mode, team.players.as_mut_slice()) {
+    if session.mode == Mode::Coop {
+        return;
+    }
+    if let [own] = team.players.as_mut_slice() {
         own.count(&popped);
     }
 }

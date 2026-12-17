@@ -9,8 +9,8 @@ use crate::{
     appearance::Appearance,
     game::{
         playing::TilesPoppedEvent,
-        session::is_replay,
-        squaregg::{Area, Squaregg, COLS, ROWS, SUM_TARGET},
+        session::{is_puzzle, is_replay},
+        squaregg::{areas_to_pop, Area, Squaregg},
         GameState, InternalGameState,
     },
     menu::{settings::GameConfig, MenuState},
@@ -32,6 +32,8 @@ pub fn hint_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Playing))
                 .run_if(in_state(MenuState::Disabled))
                 .run_if(not(is_replay))
+                // what is easy to spot is often not what solves it
+                .run_if(not(is_puzzle))
                 .run_if(|appearance: Res<Appearance>| appearance.hints),
         )
         .add_observer(drop_popped);
@@ -192,45 +194,13 @@ fn easiest(game: &Squaregg, given: &[Area]) -> Option<Area> {
         .map(|(area, _)| area)
 }
 
-/// Every area that adds up to the target, only as big as its eggs need it to be, and how many eggs
-/// it has.
-pub fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
-    let mut areas = Vec::new();
-    for lower in 0..ROWS {
-        // what every column adds up to between the lower and the upper row, and its eggs
-        let mut columns = [(0, 0); COLS];
-        for upper in lower..ROWS {
-            for (column, number) in columns.iter_mut().zip(&board[upper]) {
-                column.0 += number.unwrap_or(0);
-                column.1 += number.is_some() as i32;
-            }
-
-            for left in (0..COLS).filter(|col| columns[*col].1 > 0) {
-                let (mut sum, mut eggs) = (0, 0);
-                // the first one with enough always has an egg
-                let Some(right) = (left..COLS).find(|col| {
-                    sum += columns[*col].0;
-                    eggs += columns[*col].1;
-                    sum >= SUM_TARGET
-                }) else {
-                    break;
-                };
-                let has_eggs = |row: usize| board[row][left..=right].iter().any(Option::is_some);
-                if sum == SUM_TARGET && has_eggs(lower) && has_eggs(upper) {
-                    let corner = |col, row| IVec2::new(col as i32, row as i32);
-                    let area = Area::between(corner(left, lower), corner(right, upper));
-                    areas.push((area, eggs));
-                }
-            }
-        }
-    }
-    areas
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::session::Round;
+    use crate::game::{
+        session::Round,
+        squaregg::{COLS, ROWS},
+    };
 
     fn game(eggs: &[(usize, usize, i32)]) -> Squaregg {
         let mut game = Squaregg::from_round(&Round::new(0));

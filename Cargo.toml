@@ -21,3 +21,7 @@ strip = "debuginfo"
 # The bot is small anyway, and gets further in the same time when it's fast.
 [profile.web.package.squaregg_bot]
 opt-level = 3
+
+# The same goes for the rules, which also make the daily and random puzzles when they are opened.
+[profile.web.package.squaregg_rules]
+opt-level = 3

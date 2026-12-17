@@ -54,6 +54,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest()),
         )
         .register_type::<controls::Controls>()
+        .register_type::<game::puzzle::SolvedPuzzles>()
         .register_type::<game::replay::SavedReplays>()
         .register_type::<skin_choice::SkinChoice>()
         .register_type::<appearance::Appearance>()

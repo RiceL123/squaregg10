@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+pub mod puzzles;
+
 pub const ROWS: usize = 11;
 pub const COLS: usize = 18;
 pub const DURATION: Duration = Duration::from_secs(200);
@@ -185,6 +187,41 @@ impl Game {
         self.combo = pop.combo;
         self.prev_area = pop.area.clone();
     }
+}
+
+/// Every area that adds up to the target, only as big as its eggs need it to be, and how many eggs
+/// it has.
+pub fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
+    let mut areas = Vec::new();
+    for lower in 0..ROWS {
+        // what every column adds up to between the lower and the upper row, and its eggs
+        let mut columns = [(0, 0); COLS];
+        for upper in lower..ROWS {
+            for (column, number) in columns.iter_mut().zip(&board[upper]) {
+                column.0 += number.unwrap_or(0);
+                column.1 += number.is_some() as i32;
+            }
+
+            for left in (0..COLS).filter(|col| columns[*col].1 > 0) {
+                let (mut sum, mut eggs) = (0, 0);
+                // the first one with enough always has an egg
+                let Some(right) = (left..COLS).find(|col| {
+                    sum += columns[*col].0;
+                    eggs += columns[*col].1;
+                    sum >= SUM_TARGET
+                }) else {
+                    break;
+                };
+                let has_eggs = |row: usize| board[row][left..=right].iter().any(Option::is_some);
+                if sum == SUM_TARGET && has_eggs(lower) && has_eggs(upper) {
+                    let corner = |col, row| (col as i32, row as i32);
+                    let area = Area::between(corner(left, lower), corner(right, upper));
+                    areas.push((area, eggs));
+                }
+            }
+        }
+    }
+    areas
 }
 
 /// The same map is the same board for everyone, so this must not change. The co-op server makes

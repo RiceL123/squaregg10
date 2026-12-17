@@ -10,14 +10,17 @@ use bevy::{
 use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
     layout::{Arranged, Layout, Touchscreen},
-    route::Route,
+    menu::puzzles::puzzle_list,
+    route::{OpenRoute, Route},
     SystemState,
 };
 
 use super::{
     coop::{Connection, Status},
+    puzzle::{puzzle_name, time_text, Attempt, SolvedPuzzles},
     replay::{Playback, Recording},
     session::{map_name, random_map, Mode, Session},
+    squaregg::PuzzleId,
     team_stats::{spawn_team_stats, TeamStats},
     GameState, InternalGameState,
 };
@@ -52,44 +55,80 @@ fn game_finished_setup(
     session: Res<Session>,
     team: Res<TeamStats>,
     playback: Res<Playback>,
+    attempt: Res<Attempt>,
+    solved: Res<SolvedPuzzles>,
 ) {
+    let score = internal_game_state.0.score;
+    let map = map_name(session.round.map);
     let was_bot = session.mode == Mode::Replay && playback.is_all_bots();
-    let (verdict, retry_text) = match was_bot {
-        true => ("That was the bot. Can you beat it?", "Play this map"),
-        false => ("good job?? or bad job nice", "Retry"),
+    let (title, verdict) = match session.mode {
+        Mode::Puzzle(id) => {
+            let (name, puzzle) = (puzzle_name(id), id.puzzle());
+            let (difficulty, goal) = (puzzle.difficulty.name(), puzzle.goal);
+            let summary = attempt.summary(solved.best_time(id));
+            (
+                "Solved!".to_string(),
+                format!("{name}, {difficulty}\n{score} points, {goal} needed\n{summary}"),
+            )
+        }
+        _ => {
+            let verdict = match was_bot {
+                true => "That was the bot. Can you beat it?",
+                false => "good job?? or bad job nice",
+            };
+            (format!("Score: {score}"), format!("{verdict}\nMap {map}"))
+        }
     };
+    let buttons: Vec<_> = match session.mode {
+        Mode::Puzzle(id) => {
+            let next = solved.next_after(id);
+            let next_text = match next {
+                PuzzleId::Random(_) => "Random puzzle",
+                _ => "Next puzzle",
+            };
+            vec![
+                (ReultsButtonAction::NextPuzzle(next), next_text),
+                (ReultsButtonAction::Retry, "Play again"),
+                (ReultsButtonAction::AllPuzzles(id), "All puzzles"),
+                (ReultsButtonAction::Share, "Share"),
+                (ReultsButtonAction::Menu, "Menu"),
+            ]
+        }
+        _ => vec![
+            (
+                ReultsButtonAction::Retry,
+                if was_bot { "Play this map" } else { "Retry" },
+            ),
+            (ReultsButtonAction::NewMap, "New map"),
+            (ReultsButtonAction::Replay, "Watch replay"),
+            (ReultsButtonAction::Share, "Share"),
+            (ReultsButtonAction::Menu, "Menu"),
+        ],
+    };
+
     let shown_at = time.elapsed();
     commands
         .spawn((OnFinished { shown_at }, background(!team.is_empty())))
         .with_children(|parent| {
             parent.spawn(column()).with_children(|texts| {
-                let score = Text::new(format!("Score: {}", internal_game_state.0.score));
                 if team.is_team() {
                     // smaller, as the stats need room. The map is at the top, too.
-                    texts.spawn((score, TextFont::from_font_size(48.)));
+                    texts.spawn((Text::new(title), TextFont::from_font_size(48.)));
                     spawn_team_stats(texts, &team);
                     return;
                 }
-                texts.spawn((score, TextFont::from_font_size(64.)));
-                let map = map_name(session.round.map);
-                texts.spawn((
-                    Text::new(format!("{verdict}\nMap {map}")),
-                    TextLayout::justify(Justify::Center),
-                ));
+                texts.spawn((Text::new(title), TextFont::from_font_size(64.)));
+                texts.spawn((Text::new(verdict), TextLayout::justify(Justify::Center)));
                 if !team.is_empty() {
                     spawn_team_stats(texts, &team);
                 }
             });
-            parent.spawn(column()).with_children(|buttons| {
-                let retry = (ReultsButtonAction::Retry, AutoFocus);
-                spawn_button(buttons, retry, SIZE, retry_text);
-                for (action, text) in [
-                    (ReultsButtonAction::NewMap, "New map"),
-                    (ReultsButtonAction::Replay, "Watch replay"),
-                    (ReultsButtonAction::Share, "Share"),
-                    (ReultsButtonAction::Menu, "Menu"),
-                ] {
-                    spawn_button(buttons, action, SIZE, text);
+            parent.spawn(column()).with_children(|list| {
+                for (index, (action, text)) in buttons.into_iter().enumerate() {
+                    match index {
+                        0 => spawn_button(list, (action, AutoFocus), SIZE, text),
+                        _ => spawn_button(list, action, SIZE, text),
+                    }
                 }
             });
         });
@@ -143,9 +182,12 @@ fn background(has_stats: bool) -> (Arranged, ZIndex, BackgroundColor) {
 // All actions that can be triggered from a button click
 #[derive(Component)]
 enum ReultsButtonAction {
-    /// The same map again.
+    /// The same map or puzzle again.
     Retry,
     NewMap,
+    NextPuzzle(PuzzleId),
+    /// Back to where this one was chosen.
+    AllPuzzles(PuzzleId),
     Replay,
     Share,
     Menu,
@@ -158,12 +200,14 @@ fn results_action(
     time: Res<Time>,
     internal_game_state: Res<InternalGameState>,
     recording: Res<Recording>,
+    attempt: Res<Attempt>,
     mut playback: ResMut<Playback>,
     mut session: ResMut<Session>,
     coop_status: Res<Status>,
     mut coop: NonSendMut<Connection>,
     mut clipboard: ResMut<Clipboard>,
     mut texts: Query<&mut Text>,
+    mut open: ResMut<OpenRoute>,
     mut game_state: ResMut<NextState<GameState>>,
     mut system_state: ResMut<NextState<SystemState>>,
 ) {
@@ -177,6 +221,18 @@ fn results_action(
     match action {
         ReultsButtonAction::Menu => {
             system_state.set(SystemState::Menu);
+        }
+        ReultsButtonAction::AllPuzzles(id) => {
+            open.0 = Some(puzzle_list(*id));
+            system_state.set(SystemState::Menu);
+        }
+        ReultsButtonAction::NextPuzzle(id) => {
+            *session = Session::puzzle(*id);
+            game_state.set(GameState::Starting);
+        }
+        // its session is still right
+        ReultsButtonAction::Retry if matches!(session.mode, Mode::Puzzle(_)) => {
+            game_state.set(GameState::Starting);
         }
         ReultsButtonAction::Retry | ReultsButtonAction::NewMap => {
             let map = match action {
@@ -201,16 +257,31 @@ fn results_action(
         }
         ReultsButtonAction::Share => {
             let score = internal_game_state.0.score;
-            let map = map_name(session.round.map);
-            let path = Route::Maps(Some(session.round.map)).path();
-            let (who, whom) = match session.mode {
-                Mode::Replay if playback.is_all_bots() => ("The bot", "it"),
-                Mode::Replay if playback.is_bots() => ("The bot and I", "us"),
-                _ => ("I", "me"),
+            let text = match session.mode {
+                Mode::Puzzle(id) => {
+                    let (name, path) = (puzzle_name(id), Route::Puzzle(id).path());
+                    let difficulty = id.puzzle().difficulty.name();
+                    let time = time_text(attempt.seconds());
+                    format!(
+                        "I solved a Squaregg puzzle in {time}! {name}, {difficulty}. Can you? \
+                        {WEBSITE}{path}"
+                    )
+                }
+                mode => {
+                    let map = map_name(session.round.map);
+                    let path = Route::Maps(Some(session.round.map)).path();
+                    let (who, whom) = match mode {
+                        Mode::Replay if playback.is_all_bots() => ("The bot", "it"),
+                        Mode::Replay if playback.is_bots() => ("The bot and I", "us"),
+                        _ => ("I", "me"),
+                    };
+                    format!(
+                        "{who} scored {score} on map {map} in Squaregg! Beat {whom}: \
+                        {WEBSITE}{path}"
+                    )
+                }
             };
-            let copied = clipboard.set_text(format!(
-                "{who} scored {score} on map {map} in Squaregg! Beat {whom}: {WEBSITE}{path}"
-            ));
+            let copied = clipboard.set_text(text);
             let mut texts = texts.iter_many_mut(children);
             if let Some(Ok(mut text)) = texts.fetch_next() {
                 text.0 = if copied.is_ok() {

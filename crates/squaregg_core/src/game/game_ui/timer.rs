@@ -1,4 +1,5 @@
-//! The time that's left: a clock, and a bar above the board that runs out.
+//! The time that's left: a clock, and a bar above the board that runs out. In a puzzle there is no clock,
+//! and the bar fills up until it's solved.
 
 use bevy::{prelude::*, sprite::Anchor};
 
@@ -7,7 +8,7 @@ use crate::{
         bot::advice::Advice,
         replay_bar::is_paused,
         scrubber::is_scrubbing,
-        session::{Mode, Session},
+        session::{is_puzzle, Mode, Session},
         view::{place_hud, HudPosition},
         GameState, InternalGameState,
     },
@@ -25,6 +26,7 @@ pub fn timer_plugin(app: &mut App) {
                 .run_if(in_state(GameState::Playing))
                 .run_if(not(is_scrubbing))
                 .run_if(not(is_paused))
+                .run_if(not(is_puzzle))
                 .run_if(not(resource_exists::<Advice>)),
         )
         .add_systems(
@@ -49,6 +51,7 @@ const HURRY_SECONDS: f32 = 10.;
 
 const CALM_COLOR: Color = Color::srgb(1., 0.82, 0.37);
 const HURRY_COLOR: Color = Color::srgb(0.94, 0.31, 0.24);
+const GOAL_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 
 fn timer_setup(mut commands: Commands) {
     commands.spawn((
@@ -109,7 +112,7 @@ pub(in crate::game) fn run_timer(
     // where it was. The round doesn't: it would be a way to get more time to think.
     let delta = match session.mode {
         Mode::Replay => time.delta(),
-        Mode::Solo | Mode::Coop => real_time.delta(),
+        Mode::Solo | Mode::Coop | Mode::Puzzle(_) => real_time.delta(),
     };
 
     if timer.tick(delta).just_finished() {
@@ -124,16 +127,26 @@ pub(in crate::game) fn run_timer(
 }
 
 fn show_timer(
+    session: Res<Session>,
     internal_game_state: Res<InternalGameState>,
     clock: Single<(&mut Text2d, &mut TextColor), With<Clock>>,
     bar: Single<(&mut Sprite, &mut HudPosition), With<TimeBar>>,
 ) {
     let timer = &internal_game_state.0.timer;
     let hurry = timer.remaining_secs() <= HURRY_SECONDS;
-    let color = if hurry { HURRY_COLOR } else { CALM_COLOR };
+    let (time, color, part) = match session.mode {
+        Mode::Puzzle(id) => {
+            let part = internal_game_state.0.score as f32 / id.puzzle().goal as f32;
+            (String::new(), GOAL_COLOR, part.min(1.))
+        }
+        _ => {
+            let color = if hurry { HURRY_COLOR } else { CALM_COLOR };
+            let time = clock_text(&internal_game_state);
+            (time, color, timer.fraction_remaining())
+        }
+    };
 
     let (mut text, mut text_color) = clock.into_inner();
-    let time = clock_text(&internal_game_state);
     if text.0 != time {
         text.0 = time;
     }
@@ -144,5 +157,5 @@ fn show_timer(
     if sprite.color != color {
         sprite.color = color;
     }
-    position.stretch = Some(timer.fraction_remaining());
+    position.stretch = Some(part);
 }

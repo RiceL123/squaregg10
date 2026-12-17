@@ -11,6 +11,7 @@ use crate::{
         coop::Connection,
         playing::SelectionRejected,
         pointers::{OwnPointer, Pointer},
+        puzzle::Undo,
         session::{is_replay, Mode, Session},
         squaregg::{Area, COLS, ROWS},
         view::{Pressing, View},
@@ -184,8 +185,10 @@ fn select_with_pointer(
 }
 
 fn select_with_keys(
+    mut commands: Commands,
     input: ActionInput,
     time: Res<Time>,
+    session: Res<Session>,
     config: Res<GameConfig>,
     view: Res<View>,
     mut cursor: ResMut<Cursor>,
@@ -216,6 +219,11 @@ fn select_with_keys(
     let select = input.just_pressed(Action::Select);
     let cancel = input.just_pressed(Action::Cancel);
     if step == IVec2::ZERO && !select && !cancel {
+        return;
+    }
+    if cancel && cursor.corner.is_none() && matches!(session.mode, Mode::Puzzle(_)) {
+        // there is no selection to cancel, so it's about the last pop
+        commands.trigger(Undo);
         return;
     }
     cursor.visible = true;

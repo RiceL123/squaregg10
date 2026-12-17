@@ -36,6 +36,40 @@ Every board is a map with a number from 000000 to 999999, which is shown above i
 everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `#/maps/123456`.
 Share copies such a link, and Retry plays the same map again. Watch the bot shows what a bot makes of the map.
 
+## Puzzles
+
+A puzzle is a board with a goal: get that many points and it's solved. Sparse ones have few eggs with a lot of room
+between them, so it's about big areas and the order in which the eggs go. Dense ones are a block of eggs without any room
+in it, so it's about long combos. There are three ways to get one:
+
+- The daily puzzle is the same for everyone, and a new one comes at midnight where the player is. Sparse and dense ones
+  take turns.
+- Random puzzles have a number like the maps, and the same number is the same puzzle for everyone.
+- 24 were picked. They get harder with their number, but all of them can be played from the start.
+
+There is no time limit, and there are no hints. The bar above the board fills up until the puzzle is solved. Every pop can
+be taken back with the key that cancels a selection, or with Undo below the board. Restart is there too, and can be taken
+back as well. The results say how long it took, how often something was taken back, and how hard the puzzle is. The time
+stands still while a menu is open. The best times of the daily and the picked ones are saved. Puzzles aren't saved as
+replays.
+
+Daily and random puzzles aren't stored anywhere:
+[`generator.rs`](../squaregg_rules/src/puzzles/generator.rs) makes them from their number in a few hundredths of a
+second. It fills a few boards and keeps the one where a plan helps the most. Then it plays that a hundred times like
+someone who only looks one pop ahead. How often that gets enough points is how hard a goal is: at least 20% is easy, 6% is
+medium, 1% is hard, and less is expert. No goal is higher than what it got itself, so every puzzle can be solved. Any
+change to it makes other puzzles out of the same links, and a test fails then.
+
+The picked ones are in [`puzzles.txt`](../squaregg_rules/src/puzzles.txt), as they look on the screen. A new one goes
+after the others of its kind, as the best times are saved by their number. This goes through 400 boards with 12 eggs, with
+the bot to find out how many points are possible, and prints the best one:
+
+```sh
+cargo run --release -p squaregg_bot --example puzzles -- sparse 12 hard 400   # or: dense 6x5 hard 400
+```
+
+A test has the bot solve all of the picked puzzles, and some of the others.
+
 ## Skins
 
 Skins in the menu changes what the eggs look like, also during a round. It's only for you: in co-op the others keep
@@ -59,9 +93,10 @@ At first all of it is there.
 ## Addresses
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`, `#/maps/123456`,
-`#/maps/123456/bot`, `#/play/123456`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings`,
+`#/maps/123456/bot`, `#/play/123456`, `#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`,
+`#/puzzles/daily/2026-12-17`, `#/co-op/123456`, `#/replays`, `#/skins`, `#/skins/own`, `#/settings`,
 `#/settings/appearance` and `#/about`. Opening `#/play/123456` shows that map, ready to start, `#/maps/123456/bot` has
-the bot play it, and `#/skins/galaxy` puts that skin on.
+the bot play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts that skin on.
 
 ## Co-op and replays
 

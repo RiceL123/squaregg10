@@ -214,7 +214,10 @@ mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::{plan::Plan, *};
-    use crate::game::{game_ui::board::hint::areas_to_pop, session::Round, squaregg::Area};
+    use crate::game::{
+        session::Round,
+        squaregg::{areas_to_pop, Area},
+    };
 
     /// What was said to it, and what it's going to say.
     #[derive(Default, Clone)]

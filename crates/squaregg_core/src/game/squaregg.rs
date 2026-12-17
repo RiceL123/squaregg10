@@ -8,7 +8,9 @@ use super::{
 };
 
 pub use squaregg_rules::{
-    combo_points, generate_board, Area, Position, COLS, DURATION, MAPS, ROWS, SUM_TARGET,
+    areas_to_pop, combo_points, generate_board,
+    puzzles::{date, Kind, PuzzleId},
+    Area, Position, COLS, DURATION, MAPS, ROWS, SUM_TARGET,
 };
 
 /// A round with its clock. What can be popped and what that scores is in `squaregg_rules`.

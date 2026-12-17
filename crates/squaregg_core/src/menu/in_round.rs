@@ -1,5 +1,5 @@
 //! The menu on top of a running round. The clock doesn't wait for it: time to think would be an
-//! unfair advantage.
+//! unfair advantage. Only puzzles don't have one.
 
 use bevy::{input_focus::AutoFocus, prelude::*};
 
@@ -8,6 +8,7 @@ use crate::{
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
     game::{
         clock_text,
+        puzzle::puzzle_name,
         replay_bar::Paused,
         session::{Mode, Session},
         GameState, InternalGameState,
@@ -46,6 +47,10 @@ const NEW_ROUND_BUTTONS: [(MenuButtonAction, &str); 2] = [
     (MenuButtonAction::Restart, "Restart"),
     (MenuButtonAction::NewMap, "New map"),
 ];
+const PUZZLE_BUTTONS: [(MenuButtonAction, &str); 2] = [
+    (MenuButtonAction::Restart, "Restart"),
+    (MenuButtonAction::Puzzles, "All puzzles"),
+];
 const END_BUTTON: (MenuButtonAction, &str) = (MenuButtonAction::EndRound, "End round");
 const BUTTONS: [(MenuButtonAction, &str); 4] = [
     (MenuButtonAction::HowToPlay, "How to play"),
@@ -63,6 +68,7 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
             .chain(end)
             .chain(BUTTONS)
             .collect(),
+        Mode::Puzzle(_) => PUZZLE_BUTTONS.into_iter().chain(BUTTONS).collect(),
         Mode::Coop | Mode::Replay => BUTTONS.to_vec(),
     };
     commands
@@ -136,15 +142,21 @@ fn cover_round(
 }
 
 fn show_clock(
+    session: Res<Session>,
     internal_game_state: Res<InternalGameState>,
     paused: Res<Paused>,
     clock: Option<Single<&mut Text, With<Clock>>>,
 ) {
     if let Some(mut clock) = clock {
         let time = clock_text(&internal_game_state);
-        clock.set_if_neq(Text(match paused.0 {
-            true => format!("Paused at {time}"),
-            false => format!("The clock keeps running! {time}"),
+        clock.set_if_neq(Text(match session.mode {
+            Mode::Puzzle(id) => format!(
+                "{}, {}: take your time",
+                puzzle_name(id),
+                id.puzzle().difficulty.name()
+            ),
+            _ if paused.0 => format!("Paused at {time}"),
+            _ => format!("The clock keeps running! {time}"),
         }));
     }
 }

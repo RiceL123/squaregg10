@@ -17,7 +17,7 @@ It runs on computers and phones that have WebGL 2, without an account and withou
 ### Ways to play
 
 - Alone: every board is a map with a number from 000000 to 999999. The same number is the same board for everyone, so friends can compare their scores.
-- Puzzles: sparse and dense boards without a clock, which are solved by reaching a number of points.
+- Puzzles: boards that are solved by reaching a number of points, without a time limit. There is a daily puzzle that is the same for everyone, random ones without end, and 24 that were picked. Each is either sparse or dense, and easy, medium, hard or expert.
 - Co-op: several players clear the same board together, each in their own browser. Everyone on the same network is in the same room, and friends elsewhere join with a link or the number of the room.
 - The last five rounds can be watched as replays, and a bot shows what it would have done.
 
@@ -27,7 +27,8 @@ The game is a single page, and what comes after the `#` opens a screen of it. Th
 
 - `#/how-to-play` explains the rules with moving examples.
 - `#/maps/123456` is the map with that number, and `#/maps/123456/bot` has the bot play it.
-- `#/puzzles/sparse/3` is the third of the sparse puzzles, and `#/puzzles/dense/3` the third of the dense ones.
+- `#/puzzles/daily` is the puzzle of today, and `#/puzzles/random/123456` the random one with that number.
+- `#/puzzles/sparse/3` is the third of the sparse puzzles that were picked, and `#/puzzles/dense/3` the third of the dense ones.
 - `#/co-op/123456` is the co-op room with that number.
 
 ## Play

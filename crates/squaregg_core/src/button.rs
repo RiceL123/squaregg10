@@ -129,6 +129,11 @@ pub fn button(node: impl Fn(&Layout) -> Node + Send + Sync + 'static) -> impl Bu
 #[derive(Component, Default)]
 pub struct UsesLeftRight;
 
+/// For a button in a grid that is read line by line, where the next one isn't below it. Up and down
+/// go to the closest one there.
+#[derive(Component)]
+pub struct InGrid;
+
 /// What is pressed to move between the buttons.
 #[derive(SystemParam)]
 pub struct MenuKeys<'w, 's> {
@@ -179,6 +184,7 @@ fn select_with_keys(
     first: Query<Entity, (With<Button>, With<AutoFocus>)>,
     buttons: Query<&UiGlobalTransform, With<Button>>,
     uses_left_right: Query<(), With<UsesLeftRight>>,
+    in_grid: Query<(), With<InGrid>>,
     parents: Query<&ChildOf>,
     children: Query<&Children>,
     mut focus: ResMut<InputFocus>,
@@ -208,7 +214,23 @@ fn select_with_keys(
         .filter(|entity| buttons.contains(*entity))
         .collect();
 
-    let next = if up != down {
+    let closest_in_line = || {
+        let distance = |button: &Entity| {
+            let [from, to] = buttons.get_many([selected, *button]).ok()?;
+            let offset = to.translation - from.translation;
+            let ahead = if down { offset.y } else { -offset.y };
+            (ahead > 1.).then_some((*button, (ahead.round(), offset.x.abs())))
+        };
+        let places = all.iter().filter_map(distance);
+        places
+            .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(button, _)| button)
+    };
+    let next = if up != down && in_grid.contains(selected) {
+        // and from the last line to the first button
+        let end = if down { all.first() } else { all.last() };
+        closest_in_line().or(end.copied())
+    } else if up != down {
         let step = if down { 1 } else { all.len() - 1 };
         let index = all.iter().position(|button| *button == selected);
         index.map(|index| all[(index + step) % all.len()])

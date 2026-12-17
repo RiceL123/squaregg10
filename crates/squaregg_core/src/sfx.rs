@@ -30,6 +30,8 @@ pub enum Sfx {
     /// One of the last seconds went by.
     Hurry,
     TimeUp,
+    /// There are enough points for a puzzle.
+    Solved,
 }
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -47,6 +49,7 @@ struct Sounds {
     miss: Handle<AudioSource>,
     hurry: Handle<AudioSource>,
     time_up: Handle<AudioSource>,
+    solved: Handle<AudioSource>,
 }
 
 /// A note that glides between two pitches and dies away. `square` mixes a sine with a square wave.
@@ -120,6 +123,13 @@ fn synthesize(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) 
             note(0.2, 0.5, 784., 0.2, 4., 0.4),
             note(0.3, 0.7, 1046.5, 0.22, 3., 0.4),
         ]),
+        solved: sound(&[
+            note(0.1, 0.12, 784., 0.2, 12., 0.4),
+            note(0.2, 0.12, 784., 0.2, 12., 0.4),
+            note(0.3, 0.3, 1046.5, 0.2, 6., 0.4),
+            note(0.45, 0.8, 1318.5, 0.22, 4., 0.4),
+            note(0.45, 0.8, 1568., 0.12, 4., 0.2),
+        ]),
     });
 }
 
@@ -152,6 +162,7 @@ fn play(
             Sfx::Miss => (&sounds.miss, 0),
             Sfx::Hurry => (&sounds.hurry, 0),
             Sfx::TimeUp => (&sounds.time_up, 0),
+            Sfx::Solved => (&sounds.solved, 0),
         };
         commands.spawn((
             AudioPlayer(sound.clone()),

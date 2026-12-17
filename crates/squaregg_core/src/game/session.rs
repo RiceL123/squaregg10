@@ -1,4 +1,4 @@
-//! What the current round is: played alone, together, or a recording.
+//! What the current round is: played alone, together, a recording, or a puzzle.
 
 use std::time::Duration;
 
@@ -6,13 +6,15 @@ use bevy::prelude::*;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
-use super::squaregg::{generate_board, DURATION, MAPS};
+use super::squaregg::{generate_board, PuzzleId, DURATION, MAPS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Solo,
     Coop,
     Replay,
+    /// Alone and without a clock, until there are enough points.
+    Puzzle(PuzzleId),
 }
 
 #[derive(Resource)]
@@ -27,6 +29,18 @@ impl Session {
         Self {
             mode: Mode::Solo,
             round: Round::new(map),
+        }
+    }
+
+    pub fn puzzle(id: PuzzleId) -> Self {
+        Self {
+            mode: Mode::Puzzle(id),
+            round: Round {
+                board: id.puzzle().board.clone(),
+                starts_in_ms: 0,
+                // it isn't on any map, so this is only what the maps in the menu begin with
+                ..Round::new(random_map())
+            },
         }
     }
 }
@@ -76,6 +90,15 @@ pub fn map_name(map: u32) -> String {
 
 pub fn is_replay(session: Res<Session>) -> bool {
     session.mode == Mode::Replay
+}
+
+pub fn is_puzzle(session: Res<Session>) -> bool {
+    matches!(session.mode, Mode::Puzzle(_))
+}
+
+/// Puzzles aren't: they can take as long as they want, and a pop that is taken back never happened.
+pub fn is_recorded(session: Res<Session>) -> bool {
+    matches!(session.mode, Mode::Solo | Mode::Coop)
 }
 
 #[cfg(test)]
