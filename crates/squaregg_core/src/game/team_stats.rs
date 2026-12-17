@@ -1,4 +1,4 @@
-//! Who did what in a co-op round, for the results.
+//! Where the points of a round came from, and who in a team got them, for the results.
 
 use std::collections::BTreeMap;
 
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::background::PANEL_COLOR;
 
 use super::{
-    game_ui::action_text::AREA_COLOR as BEST_COLOR,
+    game_ui::action_text::{AREA_COLOR, COMBO_COLOR},
     playing::TilesPoppedEvent,
     pointers::player_color,
     replay::Playback,
@@ -18,22 +18,38 @@ use super::{
 
 pub fn team_stats_plugin(app: &mut App) {
     app.init_resource::<TeamStats>()
-        .add_systems(OnEnter(GameState::Starting), forget_last_round);
+        .add_systems(OnEnter(GameState::Starting), forget_last_round)
+        .add_observer(count_own);
 }
 
-/// They come when the round ends, but a replay already has them.
+/// A team gets them when the round ends, and a replay already has them.
 fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playback: Res<Playback>) {
     *team = match session.mode {
-        Mode::Replay => playback.team().clone(),
-        Mode::Solo | Mode::Coop => TeamStats::default(),
+        Mode::Replay => playback.team(),
+        Mode::Solo => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
+        Mode::Coop => TeamStats::default(),
     };
 }
 
+fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session: Res<Session>) {
+    if let (Mode::Solo, [own]) = (session.mode, team.players.as_mut_slice()) {
+        own.count(&popped);
+    }
+}
+
+/// The number of a player without a team.
+pub const ALONE: i32 = 1;
+
 /// The Phoenix app counts these too, in `site/lib/squaregg_site/coop/room.ex`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlayerStats {
     pub player: i32,
+    /// The sum of the next three.
     pub points: i32,
+    pub eggs: i32,
+    pub area: i32,
+    pub combos: i32,
     pub pops: i32,
     pub best_combo: i32,
     pub biggest_area: i32,
@@ -47,10 +63,12 @@ impl PlayerStats {
         }
     }
 
-    // the server does this for the native build
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn count(&mut self, popped: &TilesPoppedEvent) {
-        self.points += popped.tiles.len() as i32 + popped.area_points + popped.combo_points;
+        let eggs = popped.tiles.len() as i32;
+        self.points += eggs + popped.area_points + popped.combo_points;
+        self.eggs += eggs;
+        self.area += popped.area_points;
+        self.combos += popped.combo_points;
         self.pops += 1;
         self.best_combo = self.best_combo.max(popped.combo);
         self.biggest_area = self.biggest_area.max(popped.area_points);
@@ -58,13 +76,16 @@ impl PlayerStats {
 
     fn add(&mut self, other: &PlayerStats) {
         self.points += other.points;
+        self.eggs += other.eggs;
+        self.area += other.area;
+        self.combos += other.combos;
         self.pops += other.pops;
         self.best_combo = self.best_combo.max(other.best_combo);
         self.biggest_area = self.biggest_area.max(other.biggest_area);
     }
 }
 
-/// Of the round that just ended. Nobody is in it after playing alone.
+/// Of the round that just ended. Someone who plays alone is the only one in it.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamStats {
     /// The number of the player who sees this.
@@ -97,13 +118,34 @@ impl TeamStats {
         &self.players
     }
 
-    /// There is nobody to compare with when playing alone.
+    /// Old recordings of a team don't have any.
+    pub fn is_empty(&self) -> bool {
+        self.players.is_empty()
+    }
+
     pub fn is_team(&self) -> bool {
         self.players.len() > 1
     }
 
+    fn everyone(&self) -> PlayerStats {
+        let mut everyone = PlayerStats::default();
+        for stats in &self.players {
+            everyone.add(stats);
+        }
+        everyone
+    }
+
     pub fn total(&self) -> i32 {
-        self.players.iter().map(|stats| stats.points).sum()
+        self.everyone().points
+    }
+
+    fn name(&self, player: i32) -> String {
+        match player {
+            _ if player == self.own => "You".to_string(),
+            // someone whose number never got here
+            0 => "P?".to_string(),
+            _ => format!("P{player}"),
+        }
     }
 
     fn headline(&self) -> String {
@@ -113,12 +155,7 @@ impl TeamStats {
         }
         let most = self.players[0].points;
         let best = self.players.iter().filter(|stats| stats.points == most);
-        let names: Vec<_> = best
-            .map(|stats| match stats.player == self.own {
-                true => "You".to_string(),
-                false => name(stats.player),
-            })
-            .collect();
+        let names: Vec<_> = best.map(|stats| self.name(stats.player)).collect();
         let percent = (most as f32 / total as f32 * 100.).round() as i32;
         match names.as_slice() {
             [one] if percent >= CARRIED => format!("{one} carried with {percent}%!!"),
@@ -140,23 +177,16 @@ impl TeamStats {
     }
 }
 
-fn name(player: i32) -> String {
-    match player {
-        // someone whose number never got here
-        0 => "P?".to_string(),
-        _ => format!("P{player}"),
-    }
-}
-
 /// Percent of the points, from where on it isn't teamwork any more.
 const CARRIED: i32 = 60;
-const MOST_ROWS: usize = 5;
-const WIDTH: f32 = 320.;
+const MOST_ROWS: usize = 4;
+const COLUMN_GAP: f32 = 10.;
 const BAR_HEIGHT: f32 = 12.;
 const HEADER_COLOR: Color = Color::srgb(0.7, 0.7, 0.72);
+const BEST_COLOR: Color = AREA_COLOR;
+const EGGS_COLOR: Color = Color::srgb(0.96, 0.86, 0.74);
 
 pub fn spawn_team_stats(parent: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
-    let font = TextFont::from_font_size(16.);
     parent
         .spawn((
             Node {
@@ -168,77 +198,122 @@ pub fn spawn_team_stats(parent: &mut ChildSpawnerCommands<'_>, team: &TeamStats)
             },
             BackgroundColor(PANEL_COLOR),
         ))
-        .with_children(|panel| {
-            panel.spawn((
-                Text::new(team.headline()),
-                font.clone(),
-                TextColor(BEST_COLOR),
-            ));
-            panel
-                .spawn(Node {
-                    width: Val::Px(WIDTH),
-                    height: Val::Px(BAR_HEIGHT),
-                    ..default()
-                })
-                .with_children(|bar| {
-                    for stats in &team.players {
-                        bar.spawn((
-                            Node {
-                                flex_grow: stats.points as f32,
-                                ..default()
-                            },
-                            BackgroundColor(player_color(stats.player)),
-                        ));
-                    }
-                });
-            panel
-                .spawn(Node {
-                    display: Display::Grid,
-                    grid_template_columns: RepeatedGridTrack::auto(5),
-                    justify_content: JustifyContent::SpaceBetween,
-                    justify_items: JustifyItems::End,
-                    row_gap: Val::Px(3.),
-                    width: Val::Px(WIDTH),
-                    ..default()
-                })
-                .with_children(|table| {
-                    let mut cell = |text: String, color: Color| {
-                        table.spawn((Text::new(text), font.clone(), TextColor(color)));
-                    };
-                    for title in ["", "Points", "Pops", "Combo", "Area"] {
-                        cell(title.to_string(), HEADER_COLOR);
-                    }
+        .with_children(|panel| match team.players.as_slice() {
+            [] => {}
+            [alone] => spawn_own_stats(panel, alone),
+            _ => spawn_comparison(panel, team),
+        });
+}
 
-                    let columns: [fn(&PlayerStats) -> i32; 4] = [
-                        |stats| stats.points,
-                        |stats| stats.pops,
-                        |stats| stats.best_combo,
-                        |stats| stats.biggest_area,
-                    ];
-                    let best = columns.map(|column| team.players.iter().map(column).max());
-                    for stats in team.rows() {
-                        let you = if stats.player == team.own {
-                            " (you)"
-                        } else {
-                            ""
-                        };
-                        cell(name(stats.player) + you, player_color(stats.player));
-                        for (column, best) in columns.iter().zip(best) {
-                            let value = column(stats);
-                            let is_best = value > 0 && Some(value) == best;
-                            cell(
-                                value.to_string(),
-                                if is_best { BEST_COLOR } else { Color::WHITE },
-                            );
-                        }
-                    }
-                });
-            let more = team.players.len().saturating_sub(MOST_ROWS);
-            if more > 0 {
-                let text = Text::new(format!("and {more} more"));
-                panel.spawn((text, font.clone(), TextColor(HEADER_COLOR)));
+/// Where the points came from, when there is nobody to compare with.
+fn spawn_own_stats(panel: &mut ChildSpawnerCommands<'_>, stats: &PlayerStats) {
+    let sources = [
+        ("Eggs", stats.eggs, EGGS_COLOR),
+        ("Area", stats.area, AREA_COLOR),
+        ("Combos", stats.combos, COMBO_COLOR),
+    ];
+    let others = [
+        ("Pops", stats.pops),
+        ("Highest combo", stats.best_combo),
+        ("Biggest area", stats.biggest_area),
+    ];
+    spawn_bar(panel, sources.map(|(_, points, color)| (points, color)));
+    panel.spawn(table(4)).with_children(|table| {
+        for ((source, points, color), (other, value)) in sources.into_iter().zip(others) {
+            spawn_cell(table, source, color);
+            spawn_cell(table, points.to_string(), Color::WHITE);
+            spawn_cell(table, other, HEADER_COLOR);
+            spawn_cell(table, value.to_string(), Color::WHITE);
+        }
+    });
+}
+
+/// What to show of everyone, with its title.
+const COLUMNS: [(&str, fn(&PlayerStats) -> i32); 7] = [
+    ("Points", |stats| stats.points),
+    ("Eggs", |stats| stats.eggs),
+    ("Area", |stats| stats.area),
+    ("Combo", |stats| stats.combos),
+    ("Pops", |stats| stats.pops),
+    ("Top\ncombo", |stats| stats.best_combo),
+    ("Top\narea", |stats| stats.biggest_area),
+];
+
+fn spawn_comparison(panel: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
+    spawn_cell(panel, team.headline(), BEST_COLOR);
+    let shares = team.players.iter();
+    spawn_bar(
+        panel,
+        shares.map(|stats| (stats.points, player_color(stats.player))),
+    );
+
+    let columns = COLUMNS.len() as u16 + 1;
+    panel.spawn(table(columns)).with_children(|table| {
+        spawn_cell(table, "", HEADER_COLOR);
+        for (title, _) in COLUMNS {
+            spawn_cell(table, title, HEADER_COLOR);
+        }
+        for stats in team.rows() {
+            spawn_cell(table, team.name(stats.player), player_color(stats.player));
+            for (_, column) in COLUMNS {
+                let value = column(stats);
+                let best = team.players.iter().map(column).max();
+                let is_best = value > 0 && Some(value) == best;
+                let color = if is_best { BEST_COLOR } else { Color::WHITE };
+                spawn_cell(table, value.to_string(), color);
+            }
+        }
+        spawn_cell(table, "All", HEADER_COLOR);
+        let everyone = team.everyone();
+        for (_, column) in COLUMNS {
+            spawn_cell(table, column(&everyone).to_string(), HEADER_COLOR);
+        }
+    });
+
+    let more = team.players.len().saturating_sub(MOST_ROWS);
+    if more > 0 {
+        spawn_cell(panel, format!("and {more} more"), HEADER_COLOR);
+    }
+}
+
+/// A bar that is divided like the points are.
+fn spawn_bar(panel: &mut ChildSpawnerCommands<'_>, parts: impl IntoIterator<Item = (i32, Color)>) {
+    panel
+        .spawn(Node {
+            width: Val::Percent(100.),
+            height: Val::Px(BAR_HEIGHT),
+            ..default()
+        })
+        .with_children(|bar| {
+            for (points, color) in parts {
+                let part = Node {
+                    flex_grow: points as f32,
+                    ..default()
+                };
+                bar.spawn((part, BackgroundColor(color)));
             }
         });
+}
+
+fn table(columns: u16) -> Node {
+    Node {
+        display: Display::Grid,
+        grid_template_columns: RepeatedGridTrack::auto(columns),
+        justify_items: JustifyItems::End,
+        align_items: AlignItems::End,
+        row_gap: Val::Px(3.),
+        column_gap: Val::Px(COLUMN_GAP),
+        ..default()
+    }
+}
+
+fn spawn_cell(parent: &mut ChildSpawnerCommands<'_>, text: impl Into<String>, color: Color) {
+    parent.spawn((
+        Text::new(text),
+        TextFont::from_font_size(16.),
+        TextColor(color),
+        TextLayout::justify(Justify::Right),
+    ));
 }
 
 #[cfg(test)]
@@ -292,7 +367,7 @@ mod tests {
             let team = team(own, &points);
             team.rows().iter().map(|s| s.player).collect()
         };
-        assert_eq!(rows(2), [1, 2, 3, 4, 5]);
-        assert_eq!(rows(7), [1, 2, 3, 4, 7]);
+        assert_eq!(rows(2), [1, 2, 3, 4]);
+        assert_eq!(rows(7), [1, 2, 3, 7]);
     }
 }

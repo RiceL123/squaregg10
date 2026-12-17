@@ -56,7 +56,7 @@ fn game_finished_setup(
 ) {
     let shown_at = time.elapsed();
     commands
-        .spawn((OnFinished { shown_at }, background(team.is_team())))
+        .spawn((OnFinished { shown_at }, background(!team.is_empty())))
         .with_children(|parent| {
             parent.spawn(column()).with_children(|texts| {
                 let score = Text::new(format!("Score: {}", internal_game_state.0.score));
@@ -72,6 +72,9 @@ fn game_finished_setup(
                     Text::new(format!("good job?? or bad job nice\nMap {map}")),
                     TextLayout::justify(Justify::Center),
                 ));
+                if !team.is_empty() {
+                    spawn_team_stats(texts, &team);
+                }
             });
             parent.spawn(column()).with_children(|buttons| {
                 let retry = (ReultsButtonAction::Retry, AutoFocus);

@@ -8,6 +8,17 @@ defmodule SquareggSiteWeb.CoopChannelTest do
 
   @endpoint SquareggSiteWeb.Endpoint
 
+  @no_stats %{
+    player: nil,
+    points: 0,
+    eggs: 0,
+    area: 0,
+    combos: 0,
+    pops: 0,
+    best_combo: 0,
+    biggest_area: 0
+  }
+
   # Restarting the room also stops the previous test's channels, which log that the room is down.
   @moduletag :capture_log
 
@@ -172,9 +183,18 @@ defmodule SquareggSiteWeb.CoopChannelTest do
     assert_push "finished", %{score: 13, stats: stats}
 
     assert Enum.sort_by(stats, & &1.player) == [
-             %{player: 1, points: 4, pops: 1, best_combo: 0, biggest_area: 2},
-             %{player: 2, points: 9, pops: 2, best_combo: 1, biggest_area: 2},
-             %{player: 3, points: 0, pops: 0, best_combo: 0, biggest_area: 0}
+             %{@no_stats | player: 1, points: 4, eggs: 2, area: 2, pops: 1, biggest_area: 2},
+             %{
+               player: 2,
+               points: 9,
+               eggs: 4,
+               area: 4,
+               combos: 1,
+               pops: 2,
+               best_combo: 1,
+               biggest_area: 2
+             },
+             %{@no_stats | player: 3}
            ]
   end
 

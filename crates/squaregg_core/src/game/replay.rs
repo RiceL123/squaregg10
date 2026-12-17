@@ -23,7 +23,7 @@ use super::{
     scrubber::{is_scrubbing, ScrubberSystems},
     session::{is_replay, Mode, Round, Session},
     squaregg::{Squaregg, DURATION},
-    team_stats::TeamStats,
+    team_stats::{PlayerStats, TeamStats, ALONE},
     view::Pressing,
     GameState, InternalGameState,
 };
@@ -85,7 +85,7 @@ pub struct Recording {
     pub score: i32,
     /// The player's number in co-op, and 1 when playing alone.
     player: i32,
-    /// Who did what in co-op. Older recordings don't have it.
+    /// Who got which points. Older recordings don't have it.
     #[serde(default)]
     team: TeamStats,
     /// What was recorded last of everyone who is here.
@@ -162,8 +162,22 @@ impl Playback {
         };
     }
 
-    pub fn team(&self) -> &TeamStats {
-        &self.recording.team
+    pub fn team(&self) -> TeamStats {
+        let Recording { team, events, .. } = &self.recording;
+        if !team.is_empty() {
+            return team.clone();
+        }
+        let mut alone = PlayerStats::new(ALONE);
+        for (_, event) in events {
+            if let Event::Popped(popped) = event {
+                alone.count(popped);
+            }
+        }
+        // it's different if there was a team
+        match alone.points == self.recording.score {
+            true => TeamStats::new(ALONE, [alone]),
+            false => TeamStats::default(),
+        }
     }
 
     /// What the round and everyone's pointers were like after this time. It goes on from there.

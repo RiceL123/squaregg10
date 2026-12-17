@@ -11,6 +11,7 @@ defmodule SquareggSite.Coop.Room do
 
   @countdown_ms 3_000
   @play_ms 200_000
+  @no_stats %{points: 0, eggs: 0, area: 0, combos: 0, pops: 0, best_combo: 0, biggest_area: 0}
 
   def start_link(_opts) do
     GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -121,30 +122,23 @@ defmodule SquareggSite.Coop.Room do
 
   # The game counts these too when it's without a server, in `team_stats.rs`.
   defp count(stats, number, popped) do
-    points = length(popped.tiles) + popped.area_points + popped.combo_points
+    eggs = length(popped.tiles)
+    before = Map.get(stats, number, @no_stats)
 
-    Map.update(
-      stats,
-      number,
-      %{
-        points: points,
-        pops: 1,
-        best_combo: popped.combo,
-        biggest_area: popped.area_points
-      },
-      &%{
-        points: &1.points + points,
-        pops: &1.pops + 1,
-        best_combo: max(&1.best_combo, popped.combo),
-        biggest_area: max(&1.biggest_area, popped.area_points)
-      }
-    )
+    Map.put(stats, number, %{
+      points: before.points + eggs + popped.area_points + popped.combo_points,
+      eggs: before.eggs + eggs,
+      area: before.area + popped.area_points,
+      combos: before.combos + popped.combo_points,
+      pops: before.pops + 1,
+      best_combo: max(before.best_combo, popped.combo),
+      biggest_area: max(before.biggest_area, popped.area_points)
+    })
   end
 
   # Everyone who popped something or is here now.
   defp stats_payload(state) do
-    nothing = %{points: 0, pops: 0, best_combo: 0, biggest_area: 0}
-    here = for {_pid, player} <- state.players, into: %{}, do: {player.number, nothing}
+    here = for {_pid, player} <- state.players, into: %{}, do: {player.number, @no_stats}
 
     here
     |> Map.merge(state.round.stats)
