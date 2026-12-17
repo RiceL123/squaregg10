@@ -31,8 +31,8 @@ pub fn replay_plugin(app: &mut App) {
             next: 0,
             before_bot: None,
         })
-        .add_observer(record_pop)
-        .add_observer(record_correction)
+        .add_observer(record_pop.run_if(not(is_replay)))
+        .add_observer(record_correction.run_if(not(is_replay)))
         .add_observer(go_to)
         .add_observer(watch_bot)
         .add_observer(go_back)
@@ -409,24 +409,18 @@ fn record_pop(
     popped: On<TilesPoppedEvent>,
     mut recording: ResMut<Recording>,
     state: Res<InternalGameState>,
-    session: Res<Session>,
 ) {
-    if session.mode != Mode::Replay {
-        let event = Event::Popped(popped.clone());
-        recording.events.push((now(&state), event));
-    }
+    let event = Event::Popped(popped.clone());
+    recording.events.push((now(&state), event));
 }
 
 fn record_correction(
     corrected: On<BoardCorrectedEvent>,
     mut recording: ResMut<Recording>,
     state: Res<InternalGameState>,
-    session: Res<Session>,
 ) {
-    if session.mode != Mode::Replay {
-        let event = Event::Corrected(corrected.clone());
-        recording.events.push((now(&state), event));
-    }
+    let event = Event::Corrected(corrected.clone());
+    recording.events.push((now(&state), event));
 }
 
 #[derive(Clone)]

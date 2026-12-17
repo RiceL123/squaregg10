@@ -16,6 +16,7 @@ mod sfx;
 mod skin_choice;
 mod skins;
 mod splash;
+mod warm_up;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
 pub enum SystemState {
@@ -64,6 +65,7 @@ fn main() {
             menu::menu_plugin,
             game::game_plugin,
             route::route_plugin,
+            warm_up::warm_up_plugin,
         ))
         .run();
 }

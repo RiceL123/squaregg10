@@ -99,7 +99,7 @@ fn spawn_handle(
             HudPosition {
                 side: 0.,
                 offset: Vec2::Y * BAR_ABOVE_BOARD,
-                stretch: false,
+                stretch: None,
             },
         ))
         .with_child((

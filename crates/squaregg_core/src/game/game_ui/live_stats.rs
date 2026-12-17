@@ -82,7 +82,7 @@ fn setup(mut commands: Commands) {
             HudPosition {
                 side: -1.,
                 offset: Vec2::new(-FROM_BOARD, 0.),
-                stretch: false,
+                stretch: None,
             },
         ))
         .with_children(|text| {

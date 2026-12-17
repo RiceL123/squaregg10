@@ -77,11 +77,6 @@ const fail = (message) => {
   status.querySelector("span").textContent = message;
 };
 
-const started = () => {
-  status.hidden = true;
-  keepUp();
-};
-
 // Phones take the graphics away from pages that were in the background for long.
 document.getElementById("squaregg").addEventListener("webglcontextlost", () => {
   fail("The graphics of the game were stopped. Reload the page to continue.");
@@ -99,11 +94,11 @@ if (!graphics) {
 } else {
   try {
     await init();
-    started();
+    keepUp();
   } catch (error) {
     // winit throws this on purpose to hand control to the browser's event loop.
     if (String(error).includes("Using exceptions for control flow")) {
-      started();
+      keepUp();
     } else {
       console.error(error);
       fail("Squaregg couldn't start. Reload the page to try again.");

@@ -1,4 +1,11 @@
-use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_widgets::Activate};
+use bevy::{
+    asset::RenderAssetUsages,
+    image::{ImageLoaderSettings, ImageSampler},
+    input_focus::AutoFocus,
+    prelude::*,
+    settings::SaveSettingsSync,
+    ui_widgets::Activate,
+};
 
 use crate::{
     button::{button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
@@ -71,7 +78,17 @@ pub fn menu_plugin(app: &mut App) {
         .add_observer(menu_action);
 
     #[cfg(target_arch = "wasm32")]
-    app.add_plugins(links::links_plugin);
+    app.add_plugins(links::links_plugin)
+        .add_systems(OnExit(MenuState::Disabled), hide_loading_screen);
+}
+
+/// The page shows a wobbling egg until the first menu is there.
+#[cfg(target_arch = "wasm32")]
+fn hide_loading_screen() {
+    let page = web_sys::window().and_then(|window| window.document());
+    if let Some(status) = page.and_then(|page| page.get_element_by_id("status")) {
+        let _ = status.set_attribute("hidden", "");
+    }
 }
 
 #[derive(Resource)]
@@ -107,9 +124,16 @@ pub fn no_menu(menu_state: Res<State<MenuState>>) -> bool {
 }
 
 fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
-    commands.insert_resource(MenuImages {
-        squarea_chan: asset_server.load("squaregg-chan.png"),
-    });
+    let art = asset_server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            // some screens have more pixels than the art, so it has to look good when it's enlarged
+            settings.sampler = ImageSampler::linear();
+            // the graphics card gets the pixels themselves and not a copy, which saves time and memory
+            settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        })
+        .load("squaregg-chan.png");
+    commands.insert_resource(MenuImages { squarea_chan: art });
 }
 
 fn menu_setup(
@@ -198,7 +222,7 @@ const BUTTON_COUNT: usize = 8 + CAN_QUIT as usize;
 const BUTTON_GAP: f32 = 12.;
 
 /// The width of the art, divided by its height.
-const ART_ASPECT: f32 = 2045. / 1909.;
+const ART_ASPECT: f32 = 1714. / 1600.;
 
 fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Res<Layout>) {
     let button_slide = |index| button_slide(index, &layout);
