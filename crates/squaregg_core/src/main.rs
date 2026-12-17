@@ -6,6 +6,8 @@ use bevy::{
 
 mod appearance;
 mod background;
+#[cfg(any(target_arch = "wasm32", test))]
+mod browser_keys;
 mod button;
 mod controls;
 mod eggs;
@@ -60,6 +62,8 @@ fn main() {
         .add_plugins((
             #[cfg(target_arch = "wasm32")]
             straight_to_screen::straight_to_screen_plugin,
+            #[cfg(target_arch = "wasm32")]
+            browser_keys::browser_keys_plugin,
             layout::layout_plugin,
             button::button_plugin,
             eggs::eggs_plugin,

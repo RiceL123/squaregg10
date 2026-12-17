@@ -29,7 +29,7 @@ mod demo;
 mod how_to_play;
 mod in_round;
 #[cfg(target_arch = "wasm32")]
-mod links;
+pub(crate) mod links;
 pub(crate) mod maps;
 pub(crate) mod number;
 mod own_skin;

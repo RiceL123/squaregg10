@@ -45,7 +45,8 @@ thread_local! {
     static PRESSED: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
-fn listen<E: FromWasmAbi + 'static>(event: &str, react: impl Fn(E) + 'static) {
+/// The browser's own events, before anything else on the page gets them.
+pub fn listen<E: FromWasmAbi + 'static>(event: &str, react: impl Fn(E) + 'static) {
     let Some(window) = web_sys::window() else {
         return;
     };

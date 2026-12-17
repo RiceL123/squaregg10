@@ -17,7 +17,8 @@ gamepad:
 
 Moving off one side of the board comes back on at the other.
 
-All of these can be changed under Settings in the game, and are saved.
+All of these can be changed under Settings in the game, and are saved. In the browser, keys that the game has no use for
+do what they do on every page, such as F5 and everything with Ctrl, Alt or Cmd.
 
 Escape, Start on a gamepad, or ☰ beside the score opens a menu to restart, get a new map, see how to play, and change the
 skin and the settings. When there is nothing left to pop, End round goes straight to the results. The round isn't paused
