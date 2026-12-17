@@ -9,6 +9,8 @@ mod layout;
 mod menu;
 mod route;
 mod sfx;
+mod skin_choice;
+mod skins;
 mod splash;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
@@ -42,6 +44,7 @@ fn main() {
         )
         .register_type::<controls::Controls>()
         .register_type::<game::replay::SavedReplays>()
+        .register_type::<skin_choice::SkinChoice>()
         .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
         .add_systems(Startup, setup)

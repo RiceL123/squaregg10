@@ -39,7 +39,6 @@ struct ResetButton;
 pub struct GameConfig {
     pub tile_size: f32,
     pub tile_gap: f32,
-    pub tile_text_color: Color,
 }
 
 impl Default for GameConfig {
@@ -47,7 +46,6 @@ impl Default for GameConfig {
         Self {
             tile_size: 40.,
             tile_gap: 5.,
-            tile_text_color: Color::hsl(0., 0., 0.1),
         }
     }
 }

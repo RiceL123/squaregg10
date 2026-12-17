@@ -14,7 +14,7 @@ use bevy::{
 use rand::RngExt;
 
 use crate::{
-    eggs::{relative_size, EggImages, NUMBERS},
+    eggs::{relative_size, use_new_sheet, EggImages, PaintEggs, NUMBERS},
     SystemState,
 };
 
@@ -28,6 +28,12 @@ pub fn background_plugin(app: &mut App) {
                 fit_to_window.run_if(in_state(SystemState::Menu)),
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            use_new_sheet::<EggMaterial>
+                .run_if(resource_exists_and_changed::<EggImages>)
+                .before(PaintEggs),
         )
         // too distracting while playing
         .add_systems(

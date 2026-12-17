@@ -1,11 +1,15 @@
 //! The egg art. Every number on the board has its own egg, made from `egg.png`: the colour, and the
-//! number itself, as that's far less to draw than a text on top of every egg.
+//! number itself, as that's far less to draw than a text on top of every egg. When the player
+//! chooses another skin they are painted again, in the same image.
+
+use std::{ops::Range, time::Duration};
 
 use bevy::{
     asset::RenderAssetUsages,
     image::{ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    platform::time::Instant,
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
     text::DEFAULT_FONT_DATA,
 };
 use swash::{
@@ -13,12 +17,26 @@ use swash::{
     FontRef,
 };
 
-use crate::menu::settings::GameConfig;
+use crate::{
+    skin_choice::{Look, SkinChoice},
+    skins::{Pixel, SKINS},
+};
 
 pub fn eggs_plugin(app: &mut App) {
-    app.add_systems(Startup, load_egg)
-        .add_systems(Update, paint_eggs.run_if(not(resource_exists::<EggImages>)));
+    app.add_systems(Startup, load_egg).add_systems(
+        Update,
+        (
+            start_painting
+                .run_if(resource_changed::<SkinChoice>.or_else(not(resource_exists::<EggImages>))),
+            paint_eggs.run_if(resource_exists::<Painting>),
+        )
+            .chain()
+            .in_set(PaintEggs),
+    );
 }
+
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct PaintEggs;
 
 pub const NUMBERS: i32 = 9;
 const DEFAULT_NUMBER: i32 = 5;
@@ -31,16 +49,36 @@ const NUMBER_DOWN: f32 = 0.045;
 /// Smaller copies for the GPU to pick from, as a tile is usually far smaller than a cell.
 const MIP_LEVELS: u32 = 4;
 
+/// How long painting may take in a frame, after which it goes on in the next one.
+pub const PAINT_TIME: Duration = Duration::from_millis(5);
+
 #[derive(Resource)]
-struct EggSource(Handle<Image>);
+pub struct EggSource {
+    egg: Handle<Image>,
+    /// The egg as big as a cell, once it has loaded.
+    pixels: Vec<u8>,
+    /// And as big as it is in the samples.
+    small: Vec<u8>,
+}
 
 /// Exists once `egg.png` has loaded.
 #[derive(Resource)]
 pub struct EggImages {
+    /// An egg without a number.
     pub egg: Handle<Image>,
     /// The eggs for 1 to 9 side by side, so that the whole board draws from one texture.
     sheet: Handle<Image>,
     layout: Handle<TextureAtlasLayout>,
+}
+
+/// An egg at every size from the biggest to the smallest.
+pub type Egg = Vec<Vec<u8>>;
+
+/// The eggs that have been painted so far, until all of them are shown at once.
+#[derive(Resource)]
+struct Painting {
+    look: Look,
+    eggs: Vec<Egg>,
 }
 
 impl EggImages {
@@ -67,29 +105,86 @@ impl EggImages {
     }
 }
 
+/// Materials go on using the old sheet until they change too. The new one is on the graphics card by
+/// the next frame, so this has to run before it's painted, when it has changed in the frame before.
+pub fn use_new_sheet<M: Asset>(mut materials: ResMut<Assets<M>>) {
+    // this counts as changing all of them
+    materials.iter_mut().for_each(drop);
+}
+
 /// Bigger numbers are slightly bigger eggs: 10% either way from 5 to 1 and to 9.
 pub fn relative_size(number: i32) -> f32 {
     1. + (number - DEFAULT_NUMBER) as f32 * 0.025
 }
 
 fn load_egg(mut commands: Commands, asset_server: Res<AssetServer>) {
-    commands.insert_resource(EggSource(asset_server.load("egg.png")));
+    commands.insert_resource(EggSource {
+        egg: asset_server.load("egg.png"),
+        pixels: Vec::new(),
+        small: Vec::new(),
+    });
+}
+
+fn start_painting(
+    mut commands: Commands,
+    mut source: ResMut<EggSource>,
+    choice: Res<SkinChoice>,
+    images: Res<Assets<Image>>,
+) {
+    if source.pixels.is_empty() {
+        let egg = images.get(&source.egg);
+        let egg = egg.and_then(|egg| egg.convert(TextureFormat::Rgba8UnormSrgb));
+        let Some((pixels, size)) = egg.and_then(|egg| Some((egg.data.clone()?, egg.size()))) else {
+            return;
+        };
+        source.pixels = shrink(&pixels, size, CELL);
+        source.small = shrink(&pixels, size, SAMPLE_CELL);
+    }
+    commands.insert_resource(Painting {
+        look: choice.look(),
+        eggs: Vec::new(),
+    });
 }
 
 fn paint_eggs(
     mut commands: Commands,
     source: Res<EggSource>,
-    config: Res<GameConfig>,
+    mut painting: ResMut<Painting>,
+    shown: Option<ResMut<EggImages>>,
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
-    let egg = images.get(&source.0);
-    let Some(sheet) = egg.and_then(|egg| paint_sheet(egg, config.tile_text_color)) else {
-        return;
-    };
+    // the last one is without a number, and the natural one of those is there already
+    let is_natural = painting.look.id() == SKINS[0].id;
+    let count = NUMBERS + !is_natural as i32;
+    let start = Instant::now();
+    while painting.eggs.len() < count as usize {
+        // the game waits for the first ones, so those are painted without a break
+        if shown.is_some() && start.elapsed() > PAINT_TIME {
+            return;
+        }
+        let number = painting.eggs.len() as i32 + 1;
+        let egg = match number <= NUMBERS {
+            true => paint_egg(&source.pixels, CELL, painting.look, number, true),
+            false => paint_egg(&source.pixels, CELL, painting.look, DEFAULT_NUMBER, false),
+        };
+        painting.eggs.push(scale_down(&egg, CELL, MIP_LEVELS));
+    }
+    commands.remove_resource::<Painting>();
 
+    let without_number = painting.eggs.split_off(NUMBERS as usize);
+    let egg = match is_natural {
+        true => source.egg.clone(),
+        false => images.add(side_by_side(&without_number, CELL, 0..CELL)),
+    };
+    let sheet = side_by_side(&painting.eggs, CELL, 0..CELL);
+    if let Some(mut shown) = shown {
+        let _ = images.insert(&shown.sheet, sheet);
+        shown.egg = egg;
+        return;
+    }
     commands.insert_resource(EggImages {
-        egg: source.0.clone(),
+        egg,
         sheet: images.add(sheet),
         layout: layouts.add(TextureAtlasLayout::from_grid(
             UVec2::splat(CELL),
@@ -101,90 +196,121 @@ fn paint_eggs(
     });
 }
 
-/// Only the colours that eggs really have: white at 1, cream, the original at 5, and brown at 9.
-fn shade(color: Srgba, number: i32) -> Srgba {
-    let mut hsla = Hsla::from(color);
-    // the outline is white and grey, and stays like that
-    let strength = (hsla.saturation / 0.4).min(1.);
-    let t = (number - DEFAULT_NUMBER) as f32 / (NUMBERS - DEFAULT_NUMBER) as f32;
+/// The eggs that are in a sample of a skin, which is one small picture.
+pub const SAMPLE: [i32; 5] = [1, 3, 5, 7, 9];
+const SAMPLE_CELL: u32 = 96;
+/// An egg is narrower than it is high.
+const SAMPLE_CROP: Range<u32> = 8..88;
+/// The width of the picture, divided by its height.
+pub const SAMPLE_ASPECT: f32 =
+    (SAMPLE.len() as u32 * (SAMPLE_CROP.end - SAMPLE_CROP.start)) as f32 / SAMPLE_CELL as f32;
 
-    let (hue, saturation, lightness) = if t < 0. {
-        (-8. * t, 1. + 0.8 * t, hsla.lightness.powf(1. + 0.62 * t))
-    } else {
-        (-9. * t, 1. - 0.5 * t, hsla.lightness * (1. - 0.34 * t))
-    };
-    hsla.hue = (hsla.hue + hue).rem_euclid(360.);
-    hsla.saturation *= 1. + (saturation - 1.) * strength;
-    hsla.lightness += (lightness - hsla.lightness) * strength;
-    hsla.into()
+impl EggSource {
+    pub fn paint_for_sample(&self, look: Look, number: i32) -> Egg {
+        let egg = paint_egg(&self.small, SAMPLE_CELL, look, number, true);
+        scale_down(&egg, SAMPLE_CELL, 3)
+    }
 }
 
-fn paint_sheet(egg: &Image, number_color: Color) -> Option<Image> {
-    let egg = egg.convert(TextureFormat::Rgba8UnormSrgb)?;
-    let egg = shrink(egg.data.as_ref()?, egg.size(), CELL);
-    let cells: Vec<Vec<u8>> = (1..=NUMBERS)
-        .map(|number| {
-            let pixels = egg.chunks_exact(4).flat_map(|pixel| {
-                let color = Srgba::from_u8_array([pixel[0], pixel[1], pixel[2], pixel[3]]);
-                shade(color, number).to_u8_array()
-            });
-            let mut cell = pixels.collect();
-            draw_number(&mut cell, number, number_color.to_srgba());
-            cell
-        })
-        .collect();
+pub fn sample_image(eggs: &[Egg]) -> Image {
+    side_by_side(eggs, SAMPLE_CELL, SAMPLE_CROP)
+}
 
+/// `egg` has `size` pixels on each side.
+fn paint_egg(egg: &[u8], size: u32, look: Look, number: i32, with_number: bool) -> Vec<u8> {
+    let (mut painted, number_color) = match look {
+        Look::BuiltIn(skin) => (
+            paint_shell(egg, size, number, skin.paint),
+            skin.number_color,
+        ),
+        Look::Own(own) => {
+            let own = own.egg(number);
+            let painted = paint_shell(egg, size, number, |pixel| own.paint(pixel));
+            (painted, own.number_color)
+        }
+    };
+    if with_number {
+        draw_number(&mut painted, size, number, number_color);
+    }
+    painted
+}
+
+fn paint_shell(egg: &[u8], size: u32, number: i32, paint: impl Fn(Pixel) -> Srgba) -> Vec<u8> {
+    let pixels = egg.chunks_exact(4).enumerate().flat_map(|(i, pixel)| {
+        // around the egg
+        if pixel[3] == 0 {
+            return [0; 4];
+        }
+        let place = UVec2::new(i as u32 % size, i as u32 / size).as_vec2() + 0.5;
+        let pixel = Pixel {
+            number,
+            position: (place / size as f32 * 2. - 1.) * Vec2::new(1., -1.),
+            color: Srgba::from_u8_array([pixel[0], pixel[1], pixel[2], pixel[3]]),
+        };
+        paint(pixel).to_u8_array()
+    });
+    pixels.collect()
+}
+
+fn scale_down(egg: &[u8], size: u32, levels: u32) -> Egg {
+    (0..levels)
+        .map(|level| shrink(egg, UVec2::splat(size), size >> level))
+        .collect()
+}
+
+/// `size` is the height of the eggs, and `crop` is the part of their width to use.
+fn side_by_side(eggs: &[Egg], size: u32, crop: Range<u32>) -> Image {
+    let levels = eggs.first().map_or(0, Vec::len);
     let mut data = Vec::new();
-    for level in 0..MIP_LEVELS {
-        let size = CELL >> level;
-        let cells = cells
-            .iter()
-            .map(|cell| shrink(cell, UVec2::splat(CELL), size));
-        let cells: Vec<_> = cells.collect();
-        let row = size as usize * 4;
-        for start in (0..size as usize).map(|y| y * row) {
-            for cell in &cells {
-                data.extend(&cell[start..start + row]);
+    for level in 0..levels {
+        let row = (size as usize >> level) * 4;
+        let part = [crop.start, crop.end].map(|x| (x as usize >> level) * 4);
+        for start in (0..size as usize >> level).map(|y| y * row) {
+            for egg in eggs {
+                data.extend(&egg[level][start + part[0]..start + part[1]]);
             }
         }
     }
 
     let size = Extent3d {
-        width: CELL * NUMBERS as u32,
-        height: CELL,
+        width: (crop.end - crop.start) * eggs.len() as u32,
+        height: size,
         depth_or_array_layers: 1,
     };
-    let mut sheet = Image::new_uninit(
+    let mut image = Image::new_uninit(
         size,
         TextureDimension::D2,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
-    sheet.data = Some(data);
-    sheet.texture_descriptor.mip_level_count = MIP_LEVELS;
-    sheet.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels as u32;
+    // If Bevy could copy to it, it would replace only the biggest size when the eggs are painted
+    // again. Like this it makes a new texture.
+    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         mipmap_filter: ImageFilterMode::Linear,
         ..ImageSamplerDescriptor::linear()
     });
-    Some(sheet)
+    image
 }
 
-fn draw_number(cell: &mut Vec<u8>, number: i32, color: Srgba) -> Option<()> {
+fn draw_number(cell: &mut [u8], cell_size: u32, number: i32, color: Srgba) -> Option<()> {
     let font = FontRef::from_index(DEFAULT_FONT_DATA, 0)?;
     let digit = char::from_digit(number as u32, 10)?;
     let mut context = ScaleContext::new();
     // the same size on every egg, also once those are drawn at their different sizes
-    let size = CELL as f32 * NUMBER_SIZE / relative_size(number);
+    let size = cell_size as f32 * NUMBER_SIZE / relative_size(number);
     let mut scaler = context.builder(font).size(size).build();
     let glyph = Render::new(&[Source::Outline]).render(&mut scaler, font.charmap().map(digit))?;
 
     let (width, height) = (glyph.placement.width, glyph.placement.height);
-    let left = (CELL - width) / 2;
-    let top = (CELL - height) / 2 + (CELL as f32 * NUMBER_DOWN) as u32;
+    let left = (cell_size - width) / 2;
+    let top = (cell_size - height) / 2 + (cell_size as f32 * NUMBER_DOWN) as u32;
     let color = color.to_u8_array();
     for (i, coverage) in glyph.data.iter().enumerate() {
         let (x, y) = (left + i as u32 % width, top + i as u32 / width);
-        let pixel = ((y * CELL + x) * 4) as usize;
+        let pixel = ((y * cell_size + x) * 4) as usize;
         for channel in 0..3 {
             let (under, over) = (cell[pixel + channel] as u32, color[channel] as u32);
             let coverage = *coverage as u32;
@@ -234,7 +360,7 @@ mod tests {
         let mut painted = Vec::new();
         for number in 1..=NUMBERS {
             let mut cell = pixels.clone();
-            draw_number(&mut cell, number, Srgba::BLACK).unwrap();
+            draw_number(&mut cell, CELL, number, Srgba::BLACK).unwrap();
 
             let black = cell.chunks_exact(4).filter(|p| p[..3] == [0, 0, 0]).count();
             assert!(black > 500, "{number} is hardly there");

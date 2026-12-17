@@ -12,6 +12,7 @@ use crate::{
         squaregg::MAPS,
     },
     menu::{number::Number, MenuState},
+    skin_choice::{find_skin, OWN},
     SystemState,
 };
 
@@ -34,6 +35,9 @@ pub enum Route {
     Replays,
     /// Recordings are only on this device, so a link to one can't open it.
     Replay,
+    /// With the one to put on, when it's a link to one.
+    Skins(Option<&'static str>),
+    OwnSkin,
     Settings,
     About,
 }
@@ -51,6 +55,9 @@ impl Route {
             Route::Coop(Some(room)) => format!("#/co-op/{}", map_name(room)),
             Route::Replays => "#/replays".to_string(),
             Route::Replay => "#/replays/watch".to_string(),
+            Route::Skins(None) => "#/skins".to_string(),
+            Route::Skins(Some(skin)) => format!("#/skins/{skin}"),
+            Route::OwnSkin => format!("#/skins/{OWN}"),
             Route::Settings => "#/settings".to_string(),
             Route::About => "#/about".to_string(),
         }
@@ -72,6 +79,10 @@ impl Route {
             "co-op" => Route::Coop(parts.next().and_then(map)),
             "replays" if parts.next().is_some() => Route::Replay,
             "replays" => Route::Replays,
+            "skins" => match parts.next() {
+                Some(OWN) => Route::OwnSkin,
+                skin => Route::Skins(skin.and_then(find_skin).map(|skin| skin.id)),
+            },
             "settings" => Route::Settings,
             "about" => Route::About,
             _ => query
@@ -124,6 +135,9 @@ fn show_route(
             MenuState::Maps => Route::Maps(number.iter().find_map(Number::get)),
             MenuState::Coop | MenuState::Rooms => Route::Coop(room.number()),
             MenuState::Replays => Route::Replays,
+            // going back to it later shouldn't put on the one from before
+            MenuState::Skins => Route::Skins(None),
+            MenuState::OwnSkin => Route::OwnSkin,
             MenuState::Settings => Route::Settings,
             MenuState::About => Route::About,
             MenuState::InRound | MenuState::Disabled => return,
@@ -246,6 +260,9 @@ mod tests {
             Route::Coop(Some(4217)),
             Route::Replays,
             Route::Replay,
+            Route::Skins(None),
+            Route::Skins(Some("natural")),
+            Route::OwnSkin,
             Route::Settings,
             Route::About,
         ] {
@@ -268,6 +285,7 @@ mod tests {
         assert_eq!(Route::parse("", "#/play/egg"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/maps/1000000"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/co-op/egg"), Route::Coop(None));
+        assert_eq!(Route::parse("", "#/skins/scrambled"), Route::Skins(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);
         assert_eq!(Route::parse("", "#/settings/"), Route::Settings);
     }

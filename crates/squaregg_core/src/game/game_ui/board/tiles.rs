@@ -17,7 +17,7 @@ use bevy::{
 };
 
 use crate::{
-    eggs::{relative_size, EggImages},
+    eggs::{relative_size, use_new_sheet, EggImages, PaintEggs},
     game::{
         playing::{BoardCorrectedEvent, TilesPoppedEvent},
         pointers::{OtherPointers, Pointer},
@@ -45,6 +45,12 @@ pub fn tiles_plugin(app: &mut App) {
             update_tiles
                 .after(super::hint::give_hints)
                 .run_if(in_state(GameState::Playing)),
+        )
+        .add_systems(
+            Update,
+            use_new_sheet::<TileMaterial>
+                .run_if(resource_exists_and_changed::<EggImages>)
+                .before(PaintEggs),
         )
         .add_observer(let_tiles_fly)
         .add_observer(correct_tiles)
