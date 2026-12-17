@@ -24,13 +24,16 @@ use crate::{
 };
 
 use super::{
+    bot::Bot,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
-    pointers::{OtherPointers, OwnPointer, Pointer},
+    pointers::{player_name, OtherPointers, OwnPointer, Pointer, BOT},
     session::{Mode, Round, Session},
     squaregg::Area,
     team_stats::TeamStats,
     GameState,
 };
+
+use teammate::{Speed, Teammate};
 
 #[cfg(target_arch = "wasm32")]
 mod peers;
@@ -38,6 +41,7 @@ mod phoenix;
 #[cfg(any(target_arch = "wasm32", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod room;
+pub mod teammate;
 
 pub fn coop_plugin(app: &mut App) {
     app.init_non_send::<Connection>()
@@ -45,22 +49,21 @@ pub fn coop_plugin(app: &mut App) {
         .init_resource::<Status>()
         .init_resource::<CurrentRoom>()
         .insert_resource(NextRoom(None))
-        .add_systems(
-            OnEnter(MenuState::Coop),
-            (
-                enter_room,
-                lobby_setup,
-                copy_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
-            )
-                .chain(),
-        )
+        .add_plugins(teammate::teammate_plugin)
+        .add_systems(OnEnter(MenuState::Coop), (enter_room, lobby_setup).chain())
         .add_systems(OnExit(MenuState::Coop), despawn_screen::<OnLobby>)
         .add_systems(OnEnter(MenuState::Main), disconnect)
         .add_systems(
             Update,
             (
                 receive,
-                show_lobby.run_if(in_state(MenuState::Coop)),
+                (
+                    show_bot_buttons,
+                    show_lobby,
+                    copy_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+                )
+                    .chain()
+                    .run_if(in_state(MenuState::Coop)),
                 (send_pointer, show_team)
                     .run_if(in_state(GameState::Playing))
                     .run_if(is_coop),
@@ -69,6 +72,7 @@ pub fn coop_plugin(app: &mut App) {
         .add_systems(OnEnter(GameState::Playing), team_setup.run_if(is_coop))
         .add_systems(OnExit(GameState::Playing), despawn_screen::<TeamText>)
         .add_observer(lobby_action)
+        .add_observer(bot_action)
         .add_observer(change_room)
         .add_observer(copy_link);
 }
@@ -111,12 +115,24 @@ impl CoopPlayers {
         numbers.sort();
         // someone who just came back may still be here from before, too
         numbers.dedup();
-        let names: Vec<_> = numbers.iter().map(|number| format!("P{number}")).collect();
+        let names: Vec<_> = numbers.iter().map(|number| player_name(*number)).collect();
         match names.is_empty() {
             true => "nobody else yet".to_string(),
             false => names.join(", "),
         }
     }
+
+    /// Without the bots.
+    fn people(&self) -> usize {
+        let people = self.players.iter().filter(|player| player.number < BOT);
+        people.count()
+    }
+}
+
+/// What the bot of this player is called between the players.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn bot_of(id: &str) -> String {
+    format!("{id} bot")
 }
 
 /// What a room is called, if the players are connected to each other.
@@ -192,6 +208,11 @@ trait Transport {
     fn start(&mut self, map: Option<u32>);
     fn pop(&mut self, area: &Area);
     fn point(&mut self, pointer: Pointer);
+
+    // the server doesn't know bots
+    fn bring_bot(&mut self, _here: bool) {}
+    fn pop_as_bot(&mut self, _area: &Area) {}
+    fn point_as_bot(&mut self, _pointer: Pointer) {}
 }
 
 /// Not a resource, as what a browser connects with has to stay on one thread.
@@ -239,17 +260,30 @@ fn open_transport(_room: RoomChoice) -> Result<Box<dyn Transport>, String> {
     Ok(Box::new(phoenix::Socket::connect()?))
 }
 
+/// A room for this player and a bot, which needs no connection to anything.
+#[cfg(target_arch = "wasm32")]
+fn open_room_alone() -> Option<Box<dyn Transport>> {
+    Some(Box::new(peers::Peers::alone()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_room_alone() -> Option<Box<dyn Transport>> {
+    None
+}
+
 fn connect(
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut players: ResMut<CoopPlayers>,
     mut room: ResMut<CurrentRoom>,
+    teammate: Res<Teammate>,
 ) {
     *players = CoopPlayers::default();
     room.name = None;
     room.trouble = None;
     *status = match open_transport(room.wanted) {
-        Ok(transport) => {
+        Ok(mut transport) => {
+            transport.bring_bot(teammate.speed.is_some());
             connection.0 = Some(transport);
             Status::Connecting
         }
@@ -262,6 +296,7 @@ fn enter_room(
     status: ResMut<Status>,
     players: ResMut<CoopPlayers>,
     mut room: ResMut<CurrentRoom>,
+    teammate: Res<Teammate>,
     mut next: ResMut<NextRoom>,
 ) {
     let is_there = match next.0.take().filter(|_| has_rooms()) {
@@ -273,7 +308,7 @@ fn enter_room(
         }
     };
     if !is_there {
-        connect(connection, status, players, room);
+        connect(connection, status, players, room, teammate);
     }
 }
 
@@ -282,8 +317,12 @@ fn disconnect(
     mut status: ResMut<Status>,
     mut players: ResMut<CoopPlayers>,
     mut room: ResMut<CurrentRoom>,
+    mut teammate: ResMut<Teammate>,
+    mut bot: NonSendMut<Bot>,
 ) {
     connection.0 = None;
+    *teammate = Teammate::default();
+    bot.stop();
     *status = Status::Offline;
     *players = CoopPlayers::default();
     room.name = None;
@@ -298,6 +337,7 @@ fn receive(
     mut pointers: ResMut<OtherPointers>,
     mut session: ResMut<Session>,
     mut team_stats: ResMut<TeamStats>,
+    mut teammate: ResMut<Teammate>,
     system_state: Res<State<SystemState>>,
     game_state: Res<State<GameState>>,
     mut next_system_state: ResMut<NextState<SystemState>>,
@@ -380,6 +420,7 @@ fn receive(
 
     if let Some(message) = lost {
         connection.0 = None;
+        *teammate = Teammate::default();
         // the results and replays go on without it
         if in_game && (*game_state.get() == GameState::Finished || session.mode != Mode::Coop) {
             *status = Status::Offline;
@@ -429,6 +470,17 @@ struct CopyLinkButton;
 #[derive(Component)]
 struct OtherRoomButton;
 
+/// In these it's different when there is a bot.
+#[derive(Component)]
+struct LobbyButtons;
+
+#[derive(Component, Clone, Copy)]
+enum BotButton {
+    Add,
+    ChangeSpeed,
+    Remove,
+}
+
 fn lobby_setup(mut commands: Commands) {
     commands
         .spawn((
@@ -462,20 +514,89 @@ fn lobby_setup(mut commands: Commands) {
                 spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
                 return;
             }
-            parent.spawn(button_list(4, 16.)).with_children(|buttons| {
-                let start = (LobbyButton, AutoFocus);
-                spawn_button(buttons, start, COMPACT_BUTTON_SIZE, "");
-                spawn_button(buttons, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
-                let other = OtherRoomButton;
-                spawn_button(buttons, other, COMPACT_BUTTON_SIZE, "Another room");
-                let back = MenuButtonAction::MainMenu;
-                spawn_button(buttons, back, COMPACT_BUTTON_SIZE, "Back To Menu");
-            });
+            // show_bot_buttons fills it
+            parent.spawn((LobbyButtons, Node::default()));
         });
 }
 
+fn show_bot_buttons(
+    mut commands: Commands,
+    bot: Res<Teammate>,
+    list: Single<(Entity, Option<&Children>), With<LobbyButtons>>,
+    mut shown: Local<Option<Speed>>,
+) {
+    let (list, buttons) = *list;
+    if buttons.is_some() && *shown == bot.speed {
+        return;
+    }
+    let is_new = buttons.is_none();
+    *shown = bot.speed;
+
+    let bot_buttons = match bot.speed {
+        None => vec![(BotButton::Add, "Add bot".to_string())],
+        Some(speed) => vec![
+            (BotButton::ChangeSpeed, format!("Bot: {}", speed.name())),
+            (BotButton::Remove, "Remove bot".to_string()),
+        ],
+    };
+    commands
+        .entity(list)
+        .insert(button_list(4 + bot_buttons.len(), 12.))
+        .despawn_children()
+        .with_children(|list| {
+            match is_new {
+                true => spawn_button(list, (LobbyButton, AutoFocus), COMPACT_BUTTON_SIZE, ""),
+                false => spawn_button(list, LobbyButton, COMPACT_BUTTON_SIZE, ""),
+            }
+            for (index, (button, text)) in bot_buttons.into_iter().enumerate() {
+                match index == 0 && !is_new {
+                    // in place of the one that was pressed
+                    true => spawn_button(list, (button, AutoFocus), COMPACT_BUTTON_SIZE, text),
+                    false => spawn_button(list, button, COMPACT_BUTTON_SIZE, text),
+                }
+            }
+            spawn_button(list, CopyLinkButton, COMPACT_BUTTON_SIZE, "Copy link");
+            spawn_button(list, OtherRoomButton, COMPACT_BUTTON_SIZE, "Another room");
+            let back = MenuButtonAction::MainMenu;
+            spawn_button(list, back, COMPACT_BUTTON_SIZE, "Back To Menu");
+        });
+}
+
+fn bot_action(
+    activate: On<Activate>,
+    buttons: Query<&BotButton>,
+    mut teammate: ResMut<Teammate>,
+    mut bot: NonSendMut<Bot>,
+    mut connection: NonSendMut<Connection>,
+    mut status: ResMut<Status>,
+    mut room: ResMut<CurrentRoom>,
+) {
+    let Ok(button) = buttons.get(activate.entity) else {
+        return;
+    };
+    teammate.trouble = None;
+    teammate.speed = match button {
+        BotButton::Add => Some(Speed::Normal),
+        BotButton::ChangeSpeed => teammate.speed.map(Speed::next),
+        BotButton::Remove => None,
+    };
+    if let Status::Failed(trouble) = &*status {
+        // nobody else is needed for this
+        room.trouble = Some(trouble.clone());
+        connection.0 = open_room_alone();
+        *status = Status::Connecting;
+    }
+    if let Some(transport) = &mut connection.0 {
+        transport.bring_bot(teammate.speed.is_some());
+    }
+    match teammate.speed {
+        Some(_) => bot.wake(),
+        None => bot.stop(),
+    }
+}
+
 /// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
-fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, With<CopyLinkButton>>) {
+fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, Added<CopyLinkButton>>) {
     for button in &buttons {
         commands.entity(button).remove::<ActivateOnPress>();
     }
@@ -485,6 +606,7 @@ fn show_lobby(
     status: Res<Status>,
     players: Res<CoopPlayers>,
     room: Res<CurrentRoom>,
+    teammate: Res<Teammate>,
     mut text: Single<&mut Text, With<LobbyText>>,
     button: Single<&Children, With<LobbyButton>>,
     mut labels: Query<&mut Text, Without<LobbyText>>,
@@ -494,7 +616,7 @@ fn show_lobby(
             ("Looking for the room...".to_string(), "...")
         }
         Status::Offline | Status::Connecting => (phoenix::connecting_message(), "..."),
-        Status::Joined => (joined_message(&players, &room), "Start"),
+        Status::Joined => (joined_message(&players, &room, &teammate), "Start"),
         Status::Failed(message) => (message.clone(), "Try again"),
     };
 
@@ -505,15 +627,17 @@ fn show_lobby(
     }
 }
 
-fn joined_message(players: &CoopPlayers, room: &CurrentRoom) -> String {
+fn joined_message(players: &CoopPlayers, room: &CurrentRoom, teammate: &Teammate) -> String {
     let (own, team) = (players.own_number, players.teammates());
     let you = format!("You are P{own}. With you: {team}.");
     let Some(name) = room.name else {
-        return format!("{you}\n\n{SHARED}");
+        let hint = teammate.trouble.as_ref().or(room.trouble.as_ref());
+        return format!("{you}\n\n{}", hint.map_or(SHARED, String::as_str));
     };
 
     let hint = match &room.trouble {
-        _ if players.players.len() > 1 => SHARED,
+        _ if teammate.trouble.is_some() => teammate.trouble.as_deref().unwrap_or_default(),
+        _ if players.people() > 1 => SHARED,
         Some(trouble) => trouble,
         None if name.is_networks => {
             "Others on this network only have to open Co-op, too.\n\
@@ -533,13 +657,14 @@ fn lobby_action(
     status: ResMut<Status>,
     players: ResMut<CoopPlayers>,
     room: ResMut<CurrentRoom>,
+    teammate: Res<Teammate>,
 ) {
     if !button.contains(activate.entity) {
         return;
     }
     match *status {
         Status::Joined => connection.start(None),
-        Status::Failed(_) => connect(connection, status, players, room),
+        Status::Failed(_) => connect(connection, status, players, room, teammate),
         Status::Offline | Status::Connecting => {}
     }
 }
@@ -605,7 +730,12 @@ fn team_setup(mut commands: Commands) {
     ));
 }
 
-fn show_team(players: Res<CoopPlayers>, mut text: Single<&mut Text, With<TeamText>>) {
+fn show_team(
+    players: Res<CoopPlayers>,
+    teammate: Res<Teammate>,
+    mut text: Single<&mut Text, With<TeamText>>,
+) {
     let (own, team) = (players.own_number, players.teammates());
-    text.set_if_neq(Text(format!("You are P{own}. With you: {team}.")));
+    let trouble = teammate.trouble.as_deref().unwrap_or_default();
+    text.set_if_neq(Text(format!("You are P{own}. With you: {team}. {trouble}")));
 }

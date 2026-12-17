@@ -17,13 +17,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::game::{
     playing::BoardCorrectedEvent,
-    pointers::Pointer,
+    pointers::{Pointer, BOT},
     session::{random_map, Round},
     squaregg::{Area, Squaregg, COLS, DURATION, MAPS, ROWS},
     team_stats::{PlayerStats, TeamStats},
 };
 
-use super::{Message, Player, RoomName};
+use super::{bot_of, Message, Player, RoomName};
 
 /// Changes when the players of two versions wouldn't understand each other.
 pub const VERSION: u32 = 1;
@@ -36,7 +36,8 @@ const MISSED: Duration = Duration::from_secs(1);
 
 /// More than fit on a board. They come from others, so there has to be an end to it.
 const MAX_POPS: usize = 400;
-const MAX_NUMBER: i32 = 999;
+/// From [`BOT`] on they are those of bots.
+const MAX_NUMBER: i32 = 2 * BOT - 1;
 /// Well outside the board, but not so far that it can't be drawn.
 const MAX_DISTANCE: f32 = 10_000.;
 
@@ -63,6 +64,10 @@ enum Say {
     Hello {
         number: i32,
         since: Since,
+        /// The random number of the bot that this player brought. The bot's other number follows from
+        /// the one of the player.
+        #[serde(default)]
+        bot: Option<u32>,
     },
     /// The answer is the round that is going on, if there is one.
     Ask,
@@ -85,6 +90,8 @@ enum Say {
         number: i32,
     },
     Pointer(Pointer),
+    /// Of the bot that this player brought. Older versions don't know this, and don't show it.
+    BotPointer(Pointer),
 }
 
 struct Shared {
@@ -188,18 +195,33 @@ fn on_board(area: &Area) -> bool {
     within(area.left, area.right, COLS) && within(area.lower, area.upper, ROWS)
 }
 
+fn is_near(pointer: &Pointer) -> bool {
+    let sides = pointer.selection.unwrap_or_default();
+    let mut all = sides.iter().chain([&pointer.x, &pointer.y]);
+    all.all(|value| value.abs() <= MAX_DISTANCE)
+}
+
 /// Something to send to these players.
 pub struct Letter {
     pub to: Vec<String>,
     pub text: String,
 }
 
+/// Someone there is a connection with.
+#[derive(Default)]
+struct Peer {
+    /// Once they said it.
+    number: Option<i32>,
+    has_bot: bool,
+}
+
 pub struct Room {
     number: i32,
     since: Since,
+    /// The random number of the bot, if this player brought one.
+    bot: Option<u32>,
     opened: Instant,
-    /// Everyone there is a connection with, and their numbers once they said them.
-    peers: BTreeMap<String, Option<i32>>,
+    peers: BTreeMap<String, Peer>,
     /// The numbers of everyone who ever was here, by their random ones.
     names: BTreeMap<u32, i32>,
     round: Option<Shared>,
@@ -218,6 +240,7 @@ impl Room {
         Self {
             number: 1,
             since: (time, random()),
+            bot: None,
             opened: now,
             peers: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -230,8 +253,9 @@ impl Room {
         }
     }
 
-    pub fn open(&mut self, name: RoomName, now: Instant) {
-        self.tell(Message::Joined(Some(name)), now);
+    /// Without a name nobody else can come here.
+    pub fn open(&mut self, name: Option<RoomName>, now: Instant) {
+        self.tell(Message::Joined(name), now);
         self.tell_players(now);
     }
 
@@ -272,25 +296,44 @@ impl Room {
         Say::Hello {
             number: self.number,
             since: self.since,
+            bot: self.bot,
         }
     }
 
     fn tell_players(&mut self, now: Instant) {
-        let own = Player {
-            id: String::new(),
-            number: self.number,
-        };
-        let others = self.peers.iter().filter_map(|(id, number)| {
-            Some(Player {
-                id: id.clone(),
-                number: (*number)?,
-            })
-        });
-        let message = Message::Players {
-            own: self.number,
-            all: others.chain([own]).collect(),
-        };
-        self.tell(message, now);
+        let own = ("", self.number, self.bot.is_some());
+        let others = self
+            .peers
+            .iter()
+            .filter_map(|(id, peer)| Some((id.as_str(), peer.number?, peer.has_bot)));
+        let mut all = Vec::new();
+        for (id, number, has_bot) in others.chain([own]) {
+            let id = id.to_string();
+            if has_bot {
+                let (id, number) = (bot_of(&id), number + BOT);
+                all.push(Player { id, number });
+            }
+            all.push(Player { id, number });
+        }
+        let own = self.number;
+        self.tell(Message::Players { own, all }, now);
+    }
+
+    /// Brings a bot, or sends it away again. It plays here, and everyone gets to see it.
+    pub fn bring_bot(&mut self, here: bool, now: Instant) {
+        if here == self.bot.is_some() {
+            return;
+        }
+        self.bot = here.then(random);
+        self.number_bot();
+        self.say(self.everyone(), &self.hello());
+        self.tell_players(now);
+    }
+
+    fn number_bot(&mut self) {
+        if let Some(bot) = self.bot {
+            self.names.insert(bot, self.number + BOT);
+        }
     }
 
     /// The round that is going on.
@@ -340,8 +383,15 @@ impl Room {
 
     /// Everyone who popped something in this round or is here now.
     fn team_stats(&self) -> TeamStats {
-        let here = self.peers.values().flatten().chain([&self.number]);
-        let mut players: Vec<_> = here.map(|number| PlayerStats::new(*number)).collect();
+        let peers = self.peers.values();
+        let here = peers.filter_map(|peer| Some((peer.number?, peer.has_bot)));
+        let mut players = Vec::new();
+        for (number, has_bot) in here.chain([(self.number, self.bot.is_some())]) {
+            players.push(PlayerStats::new(number));
+            if has_bot {
+                players.push(PlayerStats::new(number + BOT));
+            }
+        }
         if let Some(round) = &self.round {
             let mut game = Squaregg::from_round(&Round::new(round.map));
             for ((_, player), area) in &round.pops {
@@ -357,7 +407,7 @@ impl Room {
     }
 
     pub fn connected(&mut self, id: &str, now: Instant) {
-        self.peers.insert(id.to_string(), None);
+        self.peers.insert(id.to_string(), Peer::default());
         self.say(vec![id.to_string()], &self.hello());
         self.say_round(id, now);
     }
@@ -394,22 +444,33 @@ impl Room {
     }
 
     pub fn pop(&mut self, area: &Area, now: Instant) {
+        if !self.pop_as(self.since.1, self.number, area, now) {
+            self.tell(Message::Refused, now);
+        }
+    }
+
+    pub fn pop_as_bot(&mut self, area: &Area, now: Instant) {
+        if let Some(bot) = self.bot {
+            self.pop_as(bot, self.number + BOT, area, now);
+        }
+    }
+
+    /// Says whether that's possible.
+    fn pop_as(&mut self, player: u32, number: i32, area: &Area, now: Instant) -> bool {
         let playing = COUNTDOWN..COUNTDOWN + DURATION;
         let round = self.round.as_mut().filter(|round| {
             playing.contains(&round.passed(now)) && round.game.try_pop(area).is_some()
         });
         let Some(round) = round else {
-            self.tell(Message::Refused, now);
-            return;
+            return false;
         };
 
         let last = round.pops.last_key_value().map_or(0, |(turn, _)| turn.0);
-        let turn = (last.saturating_add(1), self.since.1);
+        let turn = (last.saturating_add(1), player);
         let new = round.add(vec![(turn, area.clone())]);
         let messages = round.replay(&new);
         let round = round.key.id;
         for (turn, area) in new {
-            let number = self.number;
             let pop = Say::Pop {
                 round,
                 turn,
@@ -421,10 +482,17 @@ impl Room {
         for message in messages {
             self.tell(message, now);
         }
+        true
     }
 
     pub fn point(&mut self, pointer: Pointer) {
         self.say(self.everyone(), &Say::Pointer(pointer));
+    }
+
+    /// The player who brought it sees it like everyone else.
+    pub fn point_as_bot(&mut self, pointer: Pointer, now: Instant) {
+        self.say(self.everyone(), &Say::BotPointer(pointer));
+        self.hear_pointer(bot_of(""), pointer, now);
     }
 
     /// From another player, so it can be anything.
@@ -434,7 +502,9 @@ impl Room {
         }
         self.finish(now);
         match serde_json::from_str(text) {
-            Ok(Say::Hello { number, since }) => self.hear_hello(from, number, since, now),
+            Ok(Say::Hello { number, since, bot }) => {
+                self.hear_hello(from, number, since, bot, now);
+            }
             Ok(Say::Ask) => self.say_round(from, now),
             Ok(Say::Round {
                 key,
@@ -465,28 +535,42 @@ impl Room {
                     _ => {}
                 }
             }
-            Ok(Say::Pointer(pointer)) => {
-                let sides = pointer.selection.unwrap_or_default();
-                let mut all = sides.iter().chain([&pointer.x, &pointer.y]);
-                if all.all(|value| value.abs() <= MAX_DISTANCE) {
-                    self.hear_pointer(from, pointer, now);
-                }
+            Ok(Say::Pointer(pointer)) if is_near(&pointer) => {
+                self.hear_pointer(from.to_string(), pointer, now);
+            }
+            Ok(Say::BotPointer(pointer)) if is_near(&pointer) => {
+                self.hear_pointer(bot_of(from), pointer, now);
             }
             _ => {}
         }
     }
 
-    fn hear_hello(&mut self, from: &str, number: i32, since: Since, now: Instant) {
-        if !(1..=MAX_NUMBER).contains(&number) {
+    fn hear_hello(
+        &mut self,
+        from: &str,
+        number: i32,
+        since: Since,
+        bot: Option<u32>,
+        now: Instant,
+    ) {
+        if !(1..BOT).contains(&number) {
             return;
         }
-        self.peers.insert(from.to_string(), Some(number));
+        let peer = Peer {
+            number: Some(number),
+            has_bot: bot.is_some(),
+        };
+        self.peers.insert(from.to_string(), peer);
         self.learn(since.1, number);
+        if let Some(bot) = bot {
+            self.learn(bot, number + BOT);
+        }
 
         // whoever was here first keeps the number
         if number == self.number && since < self.since {
-            let taken = |number| self.peers.values().any(|n| *n == Some(number));
+            let taken = |number| self.peers.values().any(|p| p.number == Some(number));
             self.number = (1..).find(|number| !taken(*number)).unwrap_or(1);
+            self.number_bot();
             self.say(self.everyone(), &self.hello());
         }
         self.tell_players(now);
@@ -550,12 +634,11 @@ impl Room {
         }
     }
 
-    fn hear_pointer(&mut self, from: &str, pointer: Pointer, now: Instant) {
+    fn hear_pointer(&mut self, from: String, pointer: Pointer, now: Instant) {
         // without frames nobody takes the messages out, and only the last one matters
         self.messages.retain(
-            |(_, message)| !matches!(message, Message::Pointer { from: f, .. } if f == from),
+            |(_, message)| !matches!(message, Message::Pointer { from: f, .. } if *f == from),
         );
-        let from = from.to_string();
         self.tell(Message::Pointer { from, pointer }, now);
     }
 }
@@ -588,6 +671,9 @@ mod tests {
         rounds: usize,
         finished: usize,
         stats: TeamStats,
+        /// The numbers of everyone who is here, also the bots.
+        here: Vec<i32>,
+        pointing: BTreeMap<String, Pointer>,
         refused: usize,
         left: bool,
         /// Nothing happens there until then.
@@ -620,6 +706,8 @@ mod tests {
                 rounds: 0,
                 finished: 0,
                 stats: TeamStats::default(),
+                here: Vec::new(),
+                pointing: BTreeMap::new(),
                 refused: 0,
                 left: false,
                 frozen: None,
@@ -727,20 +815,42 @@ mod tests {
             self.deliver(player);
         }
 
+        fn bring_bot(&mut self, player: usize, here: bool) {
+            self.players[player].room.bring_bot(here, self.now);
+            self.players[player].look();
+            self.deliver(player);
+        }
+
+        /// The bot of this player pops something.
+        fn pop_as_bot(&mut self, player: usize) {
+            let areas = poppable(self.players[player].screen.as_ref().unwrap());
+            let area = areas.get(self.random.random_range(0..areas.len().max(1)));
+            if let Some(area) = area {
+                self.players[player].room.pop_as_bot(area, self.now);
+                self.players[player].look();
+                self.deliver(player);
+            }
+        }
+
         fn assert_same(&self) {
             let here = self.players.iter().filter(|player| !player.left);
-            let state = |game: &Squaregg| {
-                let left = game.board.iter().flatten().flatten().count();
-                (game.board.clone(), game.score, game.combo, left)
-            };
-            let states: Vec<_> = here
-                .clone()
-                .map(|player| state(player.screen.as_ref().unwrap()))
-                .collect();
-            for (player, shown) in here.zip(&states) {
-                let round = player.room.round.as_ref().unwrap();
-                assert_eq!(*shown, state(&round.game), "the screen isn't up to date");
-                assert_eq!(*shown, states[0], "the players see different things");
+            let mut states = Vec::new();
+            for player in here {
+                let (screen, round) = (player.screen.as_ref(), player.room.round.as_ref());
+                let (screen, game) = (screen.unwrap(), &round.unwrap().game);
+                let state = |game: &Squaregg| {
+                    let left = game.board.iter().flatten().flatten().count();
+                    (game.board.clone(), game.score, left)
+                };
+                assert_eq!(state(screen), state(game), "the screen isn't up to date");
+                // who came after the last pop isn't told that it was a combo
+                if screen.prev_area != Area::default() {
+                    assert_eq!(screen.combo, game.combo, "the combo isn't up to date");
+                }
+                states.push((state(game), game.combo));
+            }
+            for state in &states {
+                assert_eq!(*state, states[0], "the players see different things");
             }
         }
 
@@ -758,6 +868,8 @@ mod tests {
                     Message::Players { own, all } => {
                         assert!(all.iter().any(|player| player.number == own));
                         self.number = own;
+                        self.here = all.iter().map(|player| player.number).collect();
+                        self.here.sort();
                     }
                     Message::Round(round) => {
                         self.rounds += 1;
@@ -770,6 +882,9 @@ mod tests {
                     Message::Finished(stats) => {
                         self.finished += 1;
                         self.stats = stats;
+                    }
+                    Message::Pointer { from, pointer } => {
+                        self.pointing.insert(from, pointer);
                     }
                     Message::Refused => self.refused += 1,
                     _ => {}
@@ -999,6 +1114,7 @@ mod tests {
             let mut net = Net::new(2);
             net.random = StdRng::seed_from_u64(seed);
             net.delay = secs(net.random.random_range(0.01..0.6));
+            net.bring_bot(0, true);
             net.start(0, seed as u32);
             net.run(4.);
             let mut cut = None;
@@ -1023,6 +1139,7 @@ mod tests {
                             net.connect(a, b);
                         }
                     }
+                    5 | 6 if net.players[0].frozen.is_none() => net.pop_as_bot(0),
                     _ if net.players[player].frozen.is_none() => {
                         net.pop(player);
                     }
@@ -1078,6 +1195,152 @@ mod tests {
             // the one who came last got the number that was free again
             assert_eq!(pops, [(1, 2), (2, 4), (3, 2)]);
         }
+    }
+
+    #[test]
+    fn a_bot_plays_alone_with_the_player_who_brought_it() {
+        let mut net = Net::new(1);
+        net.bring_bot(0, true);
+        assert_eq!(net.players[0].here, [1, 101]);
+        net.start(0, 7);
+        net.run(1.);
+        // not before the round has begun, and nobody hears that
+        net.pop_as_bot(0);
+        assert_eq!(net.players[0].screen.as_ref().unwrap().score, 0);
+        net.run(3.);
+        net.pop(0).unwrap();
+        for _ in 0..3 {
+            net.pop_as_bot(0);
+            net.run(1.);
+        }
+        net.assert_same();
+        net.run(200.);
+        let TestPlayer { stats, refused, .. } = &net.players[0];
+        let mut pops: Vec<_> = stats.players().iter().map(|s| (s.player, s.pops)).collect();
+        pops.sort();
+        assert_eq!((pops, *refused), (vec![(1, 1), (101, 3)], 0));
+        assert_eq!(stats.total(), net.players[0].screen.as_ref().unwrap().score);
+    }
+
+    #[test]
+    fn a_bot_is_there_for_everyone_until_its_player_leaves() {
+        let mut net = Net::new(2);
+        net.bring_bot(1, true);
+        net.run(1.);
+        // also for someone who comes later
+        net.enter();
+        net.run(1.);
+        for player in &net.players {
+            assert_eq!(player.here, [1, 2, 3, 102]);
+        }
+
+        net.start(0, 7);
+        net.run(4.);
+        net.pop(0).unwrap();
+        net.pop_as_bot(1);
+        let pointer = Pointer::new(bevy::math::Vec2::new(10., 20.), None);
+        net.players[1].room.point_as_bot(pointer, net.now);
+        net.players[1].look();
+        net.deliver(1);
+        net.run(1.);
+        net.assert_same();
+        for (player, from) in [(0, "1"), (1, ""), (2, "1")] {
+            let pointing = &net.players[player].pointing;
+            assert_eq!(pointing.get(&bot_of(from)), Some(&pointer));
+        }
+
+        net.leave(1);
+        net.run(1.);
+        assert_eq!(net.players[0].here, [1, 3]);
+        net.run(200.);
+        for player in [0, 2] {
+            // what it popped still counts
+            let stats = net.players[player].stats.players();
+            assert!(stats.iter().any(|s| (s.player, s.pops) == (102, 1)));
+        }
+    }
+
+    #[test]
+    fn a_bot_can_be_sent_away() {
+        let mut net = Net::new(2);
+        net.bring_bot(0, true);
+        net.run(1.);
+        net.bring_bot(0, false);
+        net.run(1.);
+        for player in &net.players {
+            assert_eq!(player.here, [1, 2]);
+        }
+        net.start(0, 7);
+        net.run(4.);
+        net.pop_as_bot(0);
+        net.run(1.);
+        assert_eq!(net.players[1].screen.as_ref().unwrap().score, 0);
+    }
+
+    #[test]
+    fn a_bot_gets_another_number_together_with_its_player() {
+        let mut net = Net::new(0);
+        for player in 0..2 {
+            net.enter_alone();
+            net.bring_bot(player, true);
+        }
+        net.start(1, 7);
+        net.run(4.);
+        net.pop_as_bot(1);
+        net.connect(0, 1);
+        net.run(1.);
+        net.assert_same();
+        net.pop_as_bot(0);
+        net.pop_as_bot(1);
+        net.run(1.);
+        net.assert_same();
+        net.run(200.);
+        for player in &net.players {
+            assert_eq!(player.here, [1, 2, 101, 102]);
+            let stats = player.stats.players().iter();
+            let mut pops: Vec<_> = stats.map(|s| (s.player, s.pops)).collect();
+            pops.sort();
+            assert_eq!(pops, [(1, 0), (2, 0), (101, 1), (102, 2)]);
+        }
+    }
+
+    #[test]
+    fn versions_without_bots_still_understand_the_rest() {
+        #[derive(Deserialize, Debug, PartialEq)]
+        enum OldSay {
+            Hello { number: i32, since: Since },
+            Pop { turn: Turn, number: i32 },
+            Pointer(Pointer),
+        }
+        let mut net = Net::new(1);
+        net.players[0].room.connected("9", net.now);
+        net.bring_bot(0, true);
+        net.start(0, 7);
+        net.run(4.);
+        let room = &mut net.players[0].room;
+        let area = poppable(&room.round.as_ref().unwrap().game).remove(0);
+        room.take_letters();
+        room.say(vec!["9".into()], &room.hello());
+        room.point_as_bot(Pointer::default(), net.now);
+        room.pop_as_bot(&area, net.now);
+        let heard: Vec<_> = room
+            .take_letters()
+            .iter()
+            .filter_map(|letter| serde_json::from_str::<OldSay>(&letter.text).ok())
+            .collect();
+        let since = room.since;
+        let turn = (1, room.bot.unwrap());
+        let expected = [
+            OldSay::Hello { number: 1, since },
+            OldSay::Pop { turn, number: 101 },
+        ];
+        assert_eq!(heard, expected);
+
+        // and they say nothing about a bot
+        let hello = r#"{"Hello":{"number":2,"since":[5,5]}}"#;
+        room.receive("9", hello, net.now);
+        net.players[0].look();
+        assert_eq!(net.players[0].here, [1, 2, 101]);
     }
 
     #[test]

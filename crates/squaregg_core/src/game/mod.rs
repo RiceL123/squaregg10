@@ -66,7 +66,7 @@ fn game_setup(mut game_state: ResMut<NextState<GameState>>) {
     game_state.set(GameState::Starting);
 }
 
-fn new_round(session: Res<Session>, mut internal_game_state: ResMut<InternalGameState>) {
+pub fn new_round(session: Res<Session>, mut internal_game_state: ResMut<InternalGameState>) {
     internal_game_state.0 = Squaregg::from_round(&session.round);
 }
 
