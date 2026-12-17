@@ -52,7 +52,7 @@ fn settings_setup(mut commands: Commands) {
             let back = (MenuButtonAction::MainMenu, AutoFocus);
             spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
             let appearance = MenuButtonAction::Appearance;
-            spawn_button(parent, appearance, ROW_SIZE, "Appearance");
+            spawn_button(parent, appearance, ROW_SIZE, "Appearance: what you see");
             parent.spawn((
                 Text::new("Pick a control, then press the new key or gamepad button for it"),
                 TextLayout::justify(Justify::Center),
