@@ -6,14 +6,14 @@ use crate::{
     despawn_screen,
     game::{
         session::{Mode, Session},
+        view::HudPosition,
         GameState, InternalGameState,
     },
-    menu::settings::GameConfig,
     sfx::Sfx,
     SystemState,
 };
 
-use super::{board::conversions::board_size, HUD_HEIGHT};
+use super::HUD_HEIGHT;
 
 pub fn timer_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), timer_setup)
@@ -43,9 +43,7 @@ const HURRY_SECONDS: f32 = 10.;
 const CALM_COLOR: Color = Color::srgb(1., 0.82, 0.37);
 const HURRY_COLOR: Color = Color::srgb(0.94, 0.31, 0.24);
 
-fn timer_setup(mut commands: Commands, config: Res<GameConfig>) {
-    let board = board_size(&config);
-
+fn timer_setup(mut commands: Commands) {
     commands.spawn((
         OnTimer,
         Clock,
@@ -55,24 +53,28 @@ fn timer_setup(mut commands: Commands, config: Res<GameConfig>) {
             ..default()
         },
         Anchor::CENTER_RIGHT,
-        Transform::from_xyz(board.x / 2., board.y / 2. + HUD_HEIGHT, 0.),
+        HudPosition {
+            side: 1.,
+            offset: Vec2::new(0., HUD_HEIGHT),
+            stretch: false,
+        },
     ));
 
-    let bar = Vec2::new(board.x, BAR_HEIGHT);
-    let position = Transform::from_xyz(-board.x / 2., board.y / 2. + 18., 0.);
-    commands.spawn((
-        OnTimer,
-        Sprite::from_color(Color::srgb(0.1, 0.1, 0.11), bar),
-        Anchor::CENTER_LEFT,
-        position,
-    ));
-    commands.spawn((
-        OnTimer,
-        TimeBar,
-        Sprite::from_color(CALM_COLOR, bar),
-        Anchor::CENTER_LEFT,
-        position.with_translation(position.translation + Vec3::Z),
-    ));
+    let bar = |color, z| {
+        (
+            OnTimer,
+            Sprite::from_color(color, Vec2::new(1., BAR_HEIGHT)),
+            Anchor::CENTER_LEFT,
+            Transform::from_xyz(0., 0., z),
+            HudPosition {
+                side: -1.,
+                offset: Vec2::new(0., 18.),
+                stretch: true,
+            },
+        )
+    };
+    commands.spawn(bar(Color::srgb(0.1, 0.1, 0.11), 0.));
+    commands.spawn((TimeBar, bar(CALM_COLOR, 1.)));
 }
 
 /// Partly gone seconds still count, so that it only says 0 once the time is up.
@@ -112,7 +114,6 @@ fn run_timer(
 
 fn show_timer(
     internal_game_state: Res<InternalGameState>,
-    config: Res<GameConfig>,
     clock: Single<(&mut Text2d, &mut TextColor), With<Clock>>,
     mut bar: Single<&mut Sprite, With<TimeBar>>,
 ) {
@@ -129,6 +130,5 @@ fn show_timer(
     text_color.set_if_neq(TextColor(if hurry { HURRY_COLOR } else { Color::WHITE }));
 
     bar.color = color;
-    let width = board_size(&config).x * timer.fraction_remaining();
-    bar.custom_size = Some(Vec2::new(width, BAR_HEIGHT));
+    bar.custom_size = Some(Vec2::new(timer.fraction_remaining(), BAR_HEIGHT));
 }

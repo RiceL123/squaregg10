@@ -2,16 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2b2c2f">
 <meta name="description" content="Squaregg: clear tiles in a rectangle that add up to 10.">
 <title>Squaregg</title>
 <link rel="icon" type="image/png" href="assets/egg.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="Squaregg">
 <link rel="modulepreload" href="pkg/squaregg.js">
 <link rel="preload" href="pkg/squaregg_bg.wasm" as="fetch" type="application/wasm" crossorigin>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2c2f; color: #ececec; font: 16px/1.5 system-ui, sans-serif; }
-  #game { position: fixed; inset: 0; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #2b2c2f; color: #ececec; font: 16px/1.5 system-ui, sans-serif; }
+  /* not under a phone's notch or its home bar */
+  #game { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* a finger plays the game, and doesn't scroll, zoom or select */
+  #game, #squaregg { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #squaregg { display: block; outline: none; }
   #status { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; text-align: center; padding: 24px; pointer-events: none; }
   #status img { width: 80px; height: 80px; image-rendering: pixelated; animation: wobble 1.6s ease-in-out infinite; }
@@ -69,6 +75,11 @@ const fail = (message) => {
   status.className = "error";
   status.querySelector("span").textContent = message;
 };
+
+// Phones take the graphics away from pages that were in the background for long.
+document.getElementById("squaregg").addEventListener("webglcontextlost", () => {
+  fail("The graphics of the game were stopped. Reload the page to continue.");
+});
 
 if (!document.createElement("canvas").getContext("webgl2")) {
   fail("Squaregg needs WebGL 2, which this browser doesn't support or has turned off.");

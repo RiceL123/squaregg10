@@ -4,13 +4,13 @@ use crate::{
     despawn_screen,
     game::{
         session::{map_name, Session},
+        view::HudPosition,
         InternalGameState,
     },
-    menu::settings::GameConfig,
     SystemState,
 };
 
-use super::{board::conversions::board_size, HUD_HEIGHT};
+use super::{menu_button, HUD_HEIGHT};
 
 pub fn score_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), score_setup)
@@ -30,8 +30,7 @@ struct ScoreText;
 #[derive(Component)]
 struct MapText;
 
-fn score_setup(mut commands: Commands, config: Res<GameConfig>) {
-    let board = board_size(&config);
+fn score_setup(mut commands: Commands) {
     commands.spawn((
         ScoreText,
         Text2d::default(),
@@ -40,7 +39,11 @@ fn score_setup(mut commands: Commands, config: Res<GameConfig>) {
             ..default()
         },
         Anchor::CENTER_LEFT,
-        Transform::from_xyz(-board.x / 2., board.y / 2. + HUD_HEIGHT, 0.),
+        HudPosition {
+            side: -1.,
+            offset: Vec2::new(menu_button::WIDTH, HUD_HEIGHT),
+            stretch: false,
+        },
     ));
     commands.spawn((
         MapText,
@@ -50,7 +53,13 @@ fn score_setup(mut commands: Commands, config: Res<GameConfig>) {
             ..default()
         },
         TextColor(Color::srgb(0.6, 0.6, 0.62)),
-        Transform::from_xyz(0., board.y / 2. + HUD_HEIGHT, 0.),
+        Anchor::CENTER_RIGHT,
+        // beside the clock, which leaves enough room for the score on a narrow screen
+        HudPosition {
+            side: 1.,
+            offset: Vec2::new(-90., HUD_HEIGHT),
+            stretch: false,
+        },
     ));
 }
 

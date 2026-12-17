@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::GameState;
+use super::{view::View, GameState};
 
 pub fn pointers_plugin(app: &mut App) {
     app.init_resource::<OwnPointer>()
@@ -169,9 +169,11 @@ fn add_and_remove(
 fn move_cursors(
     time: Res<Time>,
     pointers: Res<OtherPointers>,
+    view: Res<View>,
     mut cursors: Query<(&PointerCursor, &mut Transform)>,
 ) {
     for (cursor, mut transform) in &mut cursors {
+        transform.rotation = view.upright;
         if let Some(pointer) = pointers.0.get(&cursor.0) {
             let target = pointer.position().extend(CURSOR_Z);
             transform

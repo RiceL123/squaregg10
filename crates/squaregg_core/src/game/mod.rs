@@ -15,6 +15,7 @@ mod pointers;
 pub mod replay;
 pub mod session;
 mod starting;
+pub mod view;
 
 pub fn game_plugin(app: &mut App) {
     let session = Session::solo(random_map());
@@ -26,6 +27,7 @@ pub fn game_plugin(app: &mut App) {
             pointers::pointers_plugin,
             replay::replay_plugin,
             coop::coop_plugin,
+            view::view_plugin,
         ))
         .add_systems(OnEnter(SystemState::Game), game_setup)
         .add_systems(OnExit(SystemState::Game), game_cleanup)

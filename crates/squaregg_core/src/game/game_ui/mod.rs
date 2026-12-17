@@ -2,6 +2,7 @@ use bevy::prelude::*;
 
 pub mod action_text;
 pub mod board;
+mod menu_button;
 mod score;
 mod timer;
 
@@ -14,5 +15,6 @@ pub fn game_ui_plugin(app: &mut App) {
         score::score_plugin,
         timer::timer_plugin,
         action_text::action_text_plugin,
+        menu_button::menu_button_plugin,
     ));
 }

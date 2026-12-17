@@ -1,9 +1,9 @@
-//! Selecting tiles: drag with the mouse, or move the cursor with the keyboard or a gamepad and
-//! select one corner and then the other. Both end up in the same [`Selection`].
+//! Selecting tiles: drag with the mouse or a finger, or move the cursor with the keyboard or a
+//! gamepad and select one corner and then the other. All of them end up in the same [`Selection`].
 
 use std::time::Duration;
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use crate::{
     controls::{Action, ActionInput},
@@ -12,6 +12,7 @@ use crate::{
         pointers::{OtherPointers, OwnPointer, Pointer},
         session::{is_replay, Mode, Session},
         squaregg::{Area, COLS, ROWS},
+        view::{Pressing, View},
         GameState, InternalGameState,
     },
     menu::settings::GameConfig,
@@ -20,7 +21,7 @@ use crate::{
 
 use super::{
     animate_tiles::TileAnimating,
-    conversions::{area_rect, cell_center, cells_in, cover},
+    conversions::{area_rect, cell_at, cell_center, cells_in, cover, near_board},
     Rectangle, Tile, CURSOR_Z, RECTANGLE_Z, SELECTED_SCALE, SELECTED_Z,
 };
 
@@ -31,12 +32,7 @@ pub fn input_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (
-                    drag_with_mouse,
-                    select_with_keys,
-                    share_pointer,
-                    finish_selection,
-                )
+                (drag, select_with_keys, share_pointer, finish_selection)
                     .chain()
                     .run_if(not(is_replay)),
                 (show_selection, show_cursor),
@@ -49,7 +45,7 @@ pub fn input_plugin(app: &mut App) {
 #[derive(Resource, Default)]
 struct Selection {
     area: Option<Rect>,
-    /// Where the mouse was pressed, while it still is.
+    /// Where the mouse or a finger was pressed, while it still is.
     drag_start: Option<Vec2>,
     /// Set for the frame in which the selected tiles should be checked.
     finished: bool,
@@ -61,7 +57,7 @@ struct Cursor {
     cell: IVec2,
     /// The first corner of the selection, once there is one.
     corner: Option<IVec2>,
-    /// Stays hidden for people who play with the mouse.
+    /// Stays hidden for people who play with the mouse or by touch.
     visible: bool,
     /// Runs while a direction is held down.
     repeat: Timer,
@@ -90,22 +86,27 @@ fn reset_selection(mut selection: ResMut<Selection>, mut cursor: ResMut<Cursor>)
     cursor.corner = None;
 }
 
-fn drag_with_mouse(
-    mouse: Res<ButtonInput<MouseButton>>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+fn drag(
+    pressing: Pressing,
+    config: Res<GameConfig>,
     mut selection: ResMut<Selection>,
     mut cursor: ResMut<Cursor>,
 ) {
-    let (camera, camera_transform) = *camera;
-    let position = window
-        .cursor_position()
-        .and_then(|position| camera.viewport_to_world_2d(camera_transform, position).ok());
+    let position = pressing.position();
 
-    if mouse.just_pressed(MouseButton::Left) {
-        selection.drag_start = position;
+    if pressing.just_pressed() {
+        selection.drag_start = match position {
+            // a finger beside the board wants something else
+            Some(position) if pressing.is_finger() && !near_board(position, &config) => None,
+            position => position,
+        };
         cursor.visible = false;
         cursor.corner = None;
+    }
+
+    if selection.drag_start.is_some() && pressing.cancelled() {
+        selection.drag_start = None;
+        selection.area = None;
     }
 
     let Some(start) = selection.drag_start else {
@@ -114,10 +115,16 @@ fn drag_with_mouse(
 
     // outside of the window there is no position, so the last one stays
     if let Some(position) = position {
-        selection.area = Some(Rect::from_corners(start, position));
+        selection.area = Some(if pressing.is_finger() {
+            // fingers aren't precise, so every egg that they touch counts
+            let (first, last) = (cell_at(start, &config), cell_at(position, &config));
+            area_rect(&Area::between(first, last), &config)
+        } else {
+            Rect::from_corners(start, position)
+        });
     }
 
-    if !mouse.pressed(MouseButton::Left) {
+    if !pressing.pressed() {
         selection.drag_start = None;
         selection.finished = true;
     }
@@ -127,6 +134,7 @@ fn select_with_keys(
     input: ActionInput,
     time: Res<Time>,
     config: Res<GameConfig>,
+    view: Res<View>,
     mut cursor: ResMut<Cursor>,
     mut selection: ResMut<Selection>,
     mut sfx: MessageWriter<Sfx>,
@@ -160,6 +168,7 @@ fn select_with_keys(
     cursor.visible = true;
 
     // off one side of the board comes back on at the other
+    let step = view.to_world(step.as_vec2()).round().as_ivec2();
     let cell = (cursor.cell + step).rem_euclid(IVec2::new(COLS as i32, ROWS as i32));
     if cell != cursor.cell {
         cursor.cell = cell;
@@ -188,6 +197,7 @@ fn select_with_keys(
 fn show_selection(
     selection: Res<Selection>,
     others: Res<OtherPointers>,
+    view: Res<View>,
     rectangle: Single<(&mut Transform, &mut Visibility), With<Rectangle>>,
     mut tiles: Query<
         (&Tile, &mut Transform, &mut Sprite),
@@ -215,6 +225,7 @@ fn show_selection(
             false => (1., 0.),
         };
         transform.translation.z = z + tile.depth();
+        transform.rotation = view.upright;
         sprite.custom_size = Some(Vec2::splat(tile.size * scale));
     }
 }
@@ -236,20 +247,16 @@ fn show_cursor(
 }
 
 fn share_pointer(
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    pressing: Pressing,
     config: Res<GameConfig>,
     cursor: Res<Cursor>,
     selection: Res<Selection>,
     mut own: ResMut<OwnPointer>,
 ) {
-    let (camera, camera_transform) = *camera;
     let position = if cursor.visible {
         Some(cell_center(cursor.cell.x, cursor.cell.y, &config))
     } else {
-        window
-            .cursor_position()
-            .and_then(|position| camera.viewport_to_world_2d(camera_transform, position).ok())
+        pressing.position()
     };
     own.0 = Pointer::new(position.unwrap_or(own.0.position()), selection.area);
 }

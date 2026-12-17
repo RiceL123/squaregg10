@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     controls::{Action, ActionInput},
     despawn_screen,
+    layout::Touchscreen,
     sfx::Sfx,
 };
 
@@ -18,6 +19,7 @@ use super::{
     playing::TilesPoppedEvent,
     pointers::{OtherPointers, OwnPointer, Pointer},
     session::{is_replay, Mode, Round, Session},
+    view::Pressing,
     GameState, InternalGameState,
 };
 
@@ -268,23 +270,27 @@ fn play(
 
 fn change_speed(
     input: ActionInput,
-    mouse: Res<ButtonInput<MouseButton>>,
+    pressing: Pressing,
+    touchscreen: Res<Touchscreen>,
     mut time: ResMut<Time<Virtual>>,
     mut text: Single<&mut Text, With<SpeedText>>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    if input.just_pressed(Action::Select) || mouse.just_pressed(MouseButton::Left) {
+    if input.just_pressed(Action::Select) || pressing.just_pressed() {
         let current = SPEEDS.iter().position(|s| *s == time.relative_speed());
         let next = current.map_or(0, |index| (index + 1) % SPEEDS.len());
         time.set_relative_speed(SPEEDS[next]);
         sfx.write(Sfx::Move);
     }
 
-    text.set_if_neq(Text(format!(
-        "REPLAY {}x   {} or click: speed   Escape: menu",
-        time.relative_speed(),
-        input.key_name(Action::Select),
-    )));
+    let speed = time.relative_speed();
+    text.set_if_neq(Text(match touchscreen.0 {
+        true => format!("REPLAY {speed}x   Tap: speed"),
+        false => format!(
+            "REPLAY {speed}x   {} or click: speed   Escape: menu",
+            input.key_name(Action::Select)
+        ),
+    }));
 }
 
 fn stop_playback(mut time: ResMut<Time<Virtual>>) {
