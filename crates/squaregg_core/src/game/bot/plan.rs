@@ -28,7 +28,7 @@ impl Plan {
         bot.start(game, PACE);
         bot.suggest(think);
         Self {
-            game: copy(game),
+            game: game.clone(),
             pops: Vec::new(),
             is_unmoved: true,
         }
@@ -60,7 +60,7 @@ impl Plan {
             }
         }
 
-        let mut game = copy(&self.game);
+        let mut game = self.game.clone();
         for popped in &pops {
             play(&mut game, popped);
         }
@@ -86,7 +86,7 @@ impl Plan {
 /// What popping these one after another does, as far as there is time for it, or nothing if one of
 /// them isn't possible.
 pub fn follow(game: &Squaregg, line: &[Area]) -> Option<Vec<TilesPoppedEvent>> {
-    let mut game = copy(game);
+    let mut game = game.clone();
     let mut pops = Vec::new();
     for area in line {
         if game.timer.remaining() < PACE {
@@ -102,14 +102,4 @@ pub fn follow(game: &Squaregg, line: &[Area]) -> Option<Vec<TilesPoppedEvent>> {
 fn play(game: &mut Squaregg, popped: &TilesPoppedEvent) {
     game.apply(popped);
     game.timer.tick(PACE);
-}
-
-fn copy(game: &Squaregg) -> Squaregg {
-    Squaregg {
-        board: game.board.clone(),
-        score: game.score,
-        combo: game.combo,
-        timer: game.timer.clone(),
-        prev_area: game.prev_area.clone(),
-    }
 }

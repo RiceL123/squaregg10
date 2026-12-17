@@ -12,7 +12,7 @@ pub use squaregg_rules::{
 };
 
 /// A round with its clock. What can be popped and what that scores is in `squaregg_rules`.
-#[derive(Deref, DerefMut)]
+#[derive(Clone, Deref, DerefMut)]
 pub struct Squaregg {
     #[deref]
     pub rules: squaregg_rules::Game,

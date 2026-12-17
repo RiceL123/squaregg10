@@ -533,7 +533,10 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::squaregg::{Area, Position},
+        super::{
+            game_ui::board::hint::areas_to_pop,
+            squaregg::{Area, Position},
+        },
         *,
     };
 
@@ -679,15 +682,14 @@ mod tests {
         assert_eq!(add("9", MAX_SAVED_LENGTH + 1), "8");
     }
 
-    /// Pairs of eggs that can be popped one after another.
     fn some_pops(game: &mut Squaregg, count: usize) -> Vec<TilesPoppedEvent> {
         let mut next = || {
-            let mut cells = (0..11).flat_map(|row| (0..17).map(move |col| IVec2::new(col, row)));
-            let pop = cells.find_map(|cell| game.try_pop(&Area::between(cell, cell + IVec2::X)))?;
+            let (area, _) = areas_to_pop(&game.board).swap_remove(0);
+            let pop = game.try_pop(&area).unwrap();
             game.apply(&pop);
-            Some(pop)
+            pop
         };
-        (0..count).map(|_| next().unwrap()).collect()
+        (0..count).map(|_| next()).collect()
     }
 
     fn playback(recording: Recording) -> Playback {
@@ -710,7 +712,8 @@ mod tests {
             assert!(Duration::from_millis(*times.last().unwrap() as u64) < DURATION);
 
             let (end, pointers) = replay.go_to(DURATION);
-            assert_eq!((end.board, end.score), (game.board, replay.score()));
+            assert_eq!(end.board, game.board);
+            assert_eq!(end.score, replay.score());
             assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
             assert_eq!(replay.team().total(), replay.score());
             assert!(replay.is_all_bots() && !replay.can_go_back());
@@ -739,7 +742,8 @@ mod tests {
 
         assert_eq!(replay.go_to(moment).0.score, before);
         let (end, pointers) = replay.go_to(DURATION);
-        assert_eq!((end.board, end.score), (game.board, replay.score()));
+        assert_eq!(end.board, game.board);
+        assert_eq!(end.score, replay.score());
         // the player is gone, and the points are still theirs
         assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
         let stats = replay.team();
