@@ -8,11 +8,15 @@ defmodule SquareggSiteWeb.LandingPage do
   @messages 50
 
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Plays.subscribe()
+    if connected?(socket) do
+      Plays.subscribe()
+      Chat.subscribe()
+    end
 
     {:ok,
      socket
      |> assign(:user, "guest" <> Integer.to_string(:rand.uniform(9_999_999)))
+     |> assign(:message_form, to_form(Chat.change_message()))
      |> stream(:recent_scores, Plays.list_recent_scores(@scores))
      |> stream(:chat, Chat.list_recent_messages(@messages))}
   end
@@ -48,10 +52,21 @@ defmodule SquareggSiteWeb.LandingPage do
             </div>
           </div>
 
-          <form>
-            <input class="bg-base-200 p-2" />
-            <button>Send</button>
-          </form>
+          <.form
+            for={@message_form}
+            id="message-form"
+            phx-change="validate-message"
+            phx-submit="send-message"
+            class="flex items-start"
+          >
+            <.input
+              field={@message_form[:message]}
+              class="bg-base-200 p-2 text-base"
+              aria-label="Message"
+              autocomplete="off"
+            />
+            <button class="px-1 py-3">Send</button>
+          </.form>
         </div>
       </div>
     </Layouts.app>
@@ -64,10 +79,29 @@ defmodule SquareggSiteWeb.LandingPage do
     {:noreply, socket}
   end
 
+  def handle_event("validate-message", %{"message" => params}, socket) do
+    form = params |> Chat.change_message() |> to_form(action: :validate)
+    {:noreply, assign(socket, :message_form, form)}
+  end
+
+  def handle_event("send-message", %{"message" => params}, socket) do
+    changeset =
+      case Chat.create_message(socket.assigns.user, params) do
+        {:ok, _message} -> Chat.change_message()
+        {:error, changeset} -> changeset
+      end
+
+    {:noreply, assign(socket, :message_form, to_form(changeset))}
+  end
+
   def handle_info({:created, %Plays.Score{} = score}, socket) do
     {:noreply,
      socket
      |> stream_insert(:recent_scores, score, at: 0, limit: @scores)
      |> put_flash(:info, "#{score.user} uploaded a new score")}
+  end
+
+  def handle_info({:created, %Chat.Message{} = message}, socket) do
+    {:noreply, stream_insert(socket, :chat, message, at: 0, limit: @messages)}
   end
 end

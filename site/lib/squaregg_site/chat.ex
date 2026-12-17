@@ -31,4 +31,11 @@ defmodule SquareggSite.Chat do
       {:ok, message}
     end
   end
+
+  @doc """
+  A changeset for the form that a message is written in.
+  """
+  def change_message(attrs \\ %{}) do
+    Message.changeset(%Message{}, attrs)
+  end
 end

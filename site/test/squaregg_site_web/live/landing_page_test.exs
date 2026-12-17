@@ -42,4 +42,33 @@ defmodule SquareggSiteWeb.LandingPageTest do
     refute has_element?(view, "#recent-score-container > div", "score: 102")
     assert has_element?(view, "#recent-score-container > div", "score: 103")
   end
+
+  test "a sent message is there for everyone, and the field is empty again", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, other, _html} = live(conn, ~p"/")
+    params = %{message: %{message: "hello <b>there</b>"}}
+
+    view |> form("#message-form", params) |> render_change()
+    assert has_element?(view, "#message-form input[value]")
+    view |> form("#message-form", params) |> render_submit()
+
+    [%{user: user}] = Chat.list_recent_messages(5)
+    assert has_element?(view, "#chat-container > div", "user: #{user}")
+    assert has_element?(other, "#chat-container > div", "message: hello <b>there</b>")
+    refute has_element?(view, "#message-form input[value]")
+  end
+
+  test "an empty or too long message isn't sent", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    for {message, error} <- [
+          {"", "can't be blank"},
+          {String.duplicate("a", 256), "should be at most 255 character(s)"}
+        ] do
+      view |> form("#message-form", message: %{message: message}) |> render_submit()
+      assert has_element?(view, "#message-form", error)
+    end
+
+    assert Chat.list_recent_messages(5) == []
+  end
 end
