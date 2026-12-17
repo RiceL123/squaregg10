@@ -8,7 +8,10 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use crate::{
     controls::{Action, ActionInput},
     game::{
-        squaregg::{Area, Position, COLS, ROWS},
+        coop::Connection,
+        pointers::{OtherPointers, OwnPointer, Pointer},
+        session::{is_replay, Mode, Session},
+        squaregg::{Area, COLS, ROWS},
         GameState, InternalGameState,
     },
     menu::settings::GameConfig,
@@ -16,9 +19,9 @@ use crate::{
 };
 
 use super::{
-    animate_tiles::{StartTileAnimationEvent, TileAnimating},
-    conversions::{area_rect, cell_center, cover},
-    Rectangle, Tile, CURSOR_Z, RECTANGLE_Z, SELECTED_SCALE,
+    animate_tiles::TileAnimating,
+    conversions::{area_rect, cell_center, cells_in, cover},
+    Rectangle, Tile, CURSOR_Z, RECTANGLE_Z, SELECTED_SCALE, SELECTED_Z,
 };
 
 pub fn input_plugin(app: &mut App) {
@@ -28,10 +31,15 @@ pub fn input_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                drag_with_mouse,
-                select_with_keys,
+                (
+                    drag_with_mouse,
+                    select_with_keys,
+                    share_pointer,
+                    finish_selection,
+                )
+                    .chain()
+                    .run_if(not(is_replay)),
                 (show_selection, show_cursor),
-                finish_selection,
             )
                 .chain()
                 .run_if(in_state(GameState::Playing)),
@@ -151,8 +159,8 @@ fn select_with_keys(
     }
     cursor.visible = true;
 
-    let last = IVec2::new(COLS as i32, ROWS as i32) - 1;
-    let cell = (cursor.cell + step).clamp(IVec2::ZERO, last);
+    // off one side of the board comes back on at the other
+    let cell = (cursor.cell + step).rem_euclid(IVec2::new(COLS as i32, ROWS as i32));
     if cell != cursor.cell {
         cursor.cell = cell;
         sfx.write(Sfx::Move);
@@ -179,9 +187,10 @@ fn select_with_keys(
 
 fn show_selection(
     selection: Res<Selection>,
+    others: Res<OtherPointers>,
     rectangle: Single<(&mut Transform, &mut Visibility), With<Rectangle>>,
     mut tiles: Query<
-        (&Tile, &Transform, &mut Sprite),
+        (&Tile, &mut Transform, &mut Sprite),
         (Without<Rectangle>, Without<TileAnimating>),
     >,
 ) {
@@ -194,77 +203,82 @@ fn show_selection(
         None => *visibility = Visibility::Hidden,
     }
 
-    for (tile, transform, mut sprite) in &mut tiles {
-        let selected = selection
-            .area
-            .is_some_and(|area| area.contains(transform.translation.xy()));
-        let scale = if selected { SELECTED_SCALE } else { 1. };
+    for (tile, mut transform, mut sprite) in &mut tiles {
+        let selected = others
+            .0
+            .values()
+            .filter_map(Pointer::rect)
+            .chain(selection.area)
+            .any(|area| area.contains(transform.translation.xy()));
+        let (scale, z) = match selected {
+            true => (SELECTED_SCALE, SELECTED_Z),
+            false => (1., 0.),
+        };
+        transform.translation.z = z + tile.depth();
         sprite.custom_size = Some(Vec2::splat(tile.size * scale));
     }
 }
 
 fn show_cursor(
     cursor: Res<Cursor>,
+    session: Res<Session>,
     config: Res<GameConfig>,
     sprite: Single<(&mut Transform, &mut Visibility), With<CursorSprite>>,
 ) {
     let (mut transform, mut visibility) = sprite.into_inner();
     let center = cell_center(cursor.cell.x, cursor.cell.y, &config);
     transform.translation = center.extend(CURSOR_Z);
-    *visibility = if cursor.visible {
+    *visibility = if cursor.visible && session.mode != Mode::Replay {
         Visibility::Visible
     } else {
         Visibility::Hidden
     };
 }
 
+fn share_pointer(
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    config: Res<GameConfig>,
+    cursor: Res<Cursor>,
+    selection: Res<Selection>,
+    mut own: ResMut<OwnPointer>,
+) {
+    let (camera, camera_transform) = *camera;
+    let position = if cursor.visible {
+        Some(cell_center(cursor.cell.x, cursor.cell.y, &config))
+    } else {
+        window
+            .cursor_position()
+            .and_then(|position| camera.viewport_to_world_2d(camera_transform, position).ok())
+    };
+    own.0 = Pointer::new(position.unwrap_or(own.0.position()), selection.area);
+}
+
 fn finish_selection(
     mut commands: Commands,
     mut selection: ResMut<Selection>,
-    // popped tiles keep flying for a moment and must not be selectable again
-    tiles: Query<(Entity, &Transform, &Tile), Without<TileAnimating>>,
-    mut internal_game_state: ResMut<InternalGameState>,
-    mut animations: MessageWriter<StartTileAnimationEvent>,
+    config: Res<GameConfig>,
+    session: Res<Session>,
+    internal_game_state: Res<InternalGameState>,
+    mut coop: NonSendMut<Connection>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     if !selection.finished {
         return;
     }
     selection.finished = false;
-    let Some(area) = selection.area.take() else {
+
+    let game = &internal_game_state.0;
+    let area = selection.area.take().and_then(|r| cells_in(r, &config));
+    let Some(area) = area.filter(|area| !game.tiles_in(area).is_empty()) else {
         return;
     };
 
-    let selected: Vec<_> = tiles
-        .iter()
-        .filter(|(_, transform, _)| area.contains(transform.translation.xy()))
-        .collect();
-    if selected.is_empty() {
-        return;
-    }
-
-    let positions: Vec<_> = selected
-        .iter()
-        .map(|(_, _, tile)| Position {
-            row: tile.row as usize,
-            col: tile.col as usize,
-        })
-        .collect();
-
-    let Some(popped) = internal_game_state.0.try_pop_tiles(&positions) else {
+    if session.mode == Mode::Coop {
+        coop.pop(&area);
+    } else if let Some(popped) = game.try_pop(&area) {
+        commands.trigger(popped);
+    } else {
         sfx.write(Sfx::Miss);
-        return;
-    };
-
-    sfx.write(Sfx::Pop);
-    if popped.combo > 0 {
-        sfx.write(Sfx::Combo(popped.combo));
     }
-    commands.trigger(popped);
-    animations.write(StartTileAnimationEvent(
-        selected
-            .iter()
-            .map(|(entity, transform, _)| (*entity, **transform))
-            .collect(),
-    ));
 }

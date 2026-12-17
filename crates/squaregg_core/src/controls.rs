@@ -51,9 +51,12 @@ impl Binding {
     }
 
     pub fn label(self) -> String {
+        format!("{} / {:?}", self.key_name(), self.button)
+    }
+
+    pub fn key_name(self) -> String {
         let key = format!("{:?}", self.key);
-        let key = key.strip_prefix("Key").unwrap_or(&key);
-        format!("{key} / {:?}", self.button)
+        key.strip_prefix("Key").unwrap_or(&key).to_string()
     }
 }
 
@@ -91,6 +94,12 @@ impl Controls {
             Action::Select => self.select,
             Action::Cancel => self.cancel,
         }
+    }
+
+    pub fn moves_with_arrows(&self) -> bool {
+        let moves = [Action::Up, Action::Down, Action::Left, Action::Right];
+        let default = Controls::default();
+        moves.map(|a| self.get(a).key) == moves.map(|a| default.get(a).key)
     }
 
     fn get_mut(&mut self, action: Action) -> &mut Binding {
@@ -142,6 +151,10 @@ impl ActionInput<'_, '_> {
     pub fn pressed(&self, action: Action) -> bool {
         let Binding { key, button } = self.controls.get(action);
         self.keys.pressed(key) || self.gamepads.iter().any(|pad| pad.pressed(button))
+    }
+
+    pub fn key_name(&self, action: Action) -> String {
+        self.controls.get(action).key_name()
     }
 
     pub fn just_pressed(&self, action: Action) -> bool {

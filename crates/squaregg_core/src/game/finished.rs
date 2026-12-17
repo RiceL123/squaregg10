@@ -3,11 +3,16 @@ use std::time::Duration;
 use bevy::{clipboard::Clipboard, input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{spawn_button, BUTTON_SIZE},
+    button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
     despawn_screen, SystemState,
 };
 
-use super::{GameState, InternalGameState};
+use super::{
+    coop::{Connection, Status},
+    replay::{Playback, Recording},
+    session::{map_name, random_map, Mode, Session},
+    GameState, InternalGameState,
+};
 
 pub fn finished_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Finished), game_finished_setup)
@@ -30,6 +35,7 @@ fn game_finished_setup(
     mut commands: Commands,
     time: Res<Time>,
     internal_game_state: Res<InternalGameState>,
+    session: Res<Session>,
 ) {
     let shown_at = time.elapsed();
     commands
@@ -42,11 +48,25 @@ fn game_finished_setup(
                     ..default()
                 },
             ));
-            parent.spawn(Text::new("good job?? or bad job nice"));
-            let retry = (ReultsButtonAction::Play, AutoFocus);
-            spawn_button(parent, retry, BUTTON_SIZE, "Retry");
-            spawn_button(parent, ReultsButtonAction::Menu, BUTTON_SIZE, "Menu");
-            spawn_button(parent, ReultsButtonAction::Share, BUTTON_SIZE, "Share");
+            let map = map_name(session.round.map);
+            parent.spawn((
+                Text::new(format!("good job?? or bad job nice\nMap {map}")),
+                TextLayout::justify(Justify::Center),
+            ));
+            spawn_button(
+                parent,
+                (ReultsButtonAction::Retry, AutoFocus),
+                SIZE,
+                "Retry",
+            );
+            for (action, text) in [
+                (ReultsButtonAction::NewMap, "New map"),
+                (ReultsButtonAction::Replay, "Watch replay"),
+                (ReultsButtonAction::Share, "Share"),
+                (ReultsButtonAction::Menu, "Menu"),
+            ] {
+                spawn_button(parent, action, SIZE, text);
+            }
         });
 }
 
@@ -57,22 +77,25 @@ fn background() -> (Node, ZIndex, BackgroundColor) {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-            row_gap: Val::Px(20.),
+            row_gap: Val::Px(14.),
             height: Val::Percent(100.),
             width: Val::Percent(100.),
             ..default()
         },
         ZIndex(50),
-        BackgroundColor(Color::srgba(0.05, 0.12, 0.12, 0.7)),
+        BackgroundColor(Color::srgba(0., 0.2, 0.2, 0.2)),
     )
 }
 
 // All actions that can be triggered from a button click
 #[derive(Component)]
 enum ReultsButtonAction {
-    Play,
-    Menu,
+    /// The same map again.
+    Retry,
+    NewMap,
+    Replay,
     Share,
+    Menu,
 }
 
 fn results_action(
@@ -81,6 +104,11 @@ fn results_action(
     screen: Single<&OnFinished>,
     time: Res<Time>,
     internal_game_state: Res<InternalGameState>,
+    recording: Res<Recording>,
+    mut playback: ResMut<Playback>,
+    mut session: ResMut<Session>,
+    coop_status: Res<Status>,
+    mut coop: NonSendMut<Connection>,
     mut clipboard: ResMut<Clipboard>,
     mut texts: Query<&mut Text>,
     mut game_state: ResMut<NextState<GameState>>,
@@ -97,12 +125,33 @@ fn results_action(
         ReultsButtonAction::Menu => {
             system_state.set(SystemState::Menu);
         }
-        ReultsButtonAction::Play => {
+        ReultsButtonAction::Retry | ReultsButtonAction::NewMap => {
+            let map = match action {
+                ReultsButtonAction::Retry => session.round.map,
+                _ => random_map(),
+            };
+            if *coop_status == Status::Joined {
+                // the round begins for everyone once the server says so
+                coop.start(Some(map));
+            } else {
+                *session = Session::solo(map);
+                game_state.set(GameState::Starting);
+            }
+        }
+        ReultsButtonAction::Replay => {
+            // after a replay that's the same one again, and otherwise the round that just ended
+            match session.mode {
+                Mode::Replay => playback.watch_again(&mut session),
+                _ => playback.watch(recording.clone(), &mut session),
+            }
             game_state.set(GameState::Starting);
         }
         ReultsButtonAction::Share => {
             let score = internal_game_state.0.score;
-            let copied = clipboard.set_text(format!("I scored {score} in Squaregg! {WEBSITE}"));
+            let map = map_name(session.round.map);
+            let copied = clipboard.set_text(format!(
+                "I scored {score} on map {map} in Squaregg! Beat me: {WEBSITE}?map={map}"
+            ));
             let mut texts = texts.iter_many_mut(children);
             if let Some(Ok(mut text)) = texts.fetch_next() {
                 text.0 = if copied.is_ok() {

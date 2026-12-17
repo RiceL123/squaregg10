@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
-mod action_text;
-mod board;
+pub mod action_text;
+pub mod board;
 mod score;
 mod timer;
 

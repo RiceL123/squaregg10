@@ -3,7 +3,7 @@
 //! selected button gets an egg on each side.
 
 use bevy::{
-    input_focus::{FocusCause, InputFocus},
+    input_focus::{AutoFocus, FocusCause, InputFocus},
     picking::hover::Hovered,
     prelude::*,
     ui_widgets::{Activate, ActivateOnPress, Button},
@@ -37,6 +37,8 @@ const EGG_SIZE: f32 = 80.;
 const EGG_GAP: f32 = 65.;
 
 pub const BUTTON_SIZE: Vec2 = Vec2::new(300., 80.);
+/// For the screens with many buttons.
+pub const COMPACT_BUTTON_SIZE: Vec2 = Vec2::new(300., 62.);
 
 /// An egg beside the selected button, on the left (-1) or the right (1).
 #[derive(Component)]
@@ -88,26 +90,31 @@ fn select_with_keys(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
+    first: Query<Entity, (With<Button>, With<AutoFocus>)>,
     buttons: Query<&ChildOf, With<Button>>,
     children: Query<&Children>,
     mut focus: ResMut<InputFocus>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let Some(selected) = focus.get() else { return };
-    if !buttons.contains(selected) {
-        return;
-    }
-
     let pressed = |button| gamepads.iter().any(|pad| pad.just_pressed(button));
-    if pressed(GamepadButton::South) {
-        commands.trigger(Activate { entity: selected });
-        return;
-    }
-
     let up =
         keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]) || pressed(GamepadButton::DPadUp);
     let down = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS])
         || pressed(GamepadButton::DPadDown);
+
+    let Some(selected) = focus.get().filter(|entity| buttons.contains(*entity)) else {
+        // clicking beside the buttons takes the focus away from them
+        if let (true, Some(first)) = (up || down, first.iter().next()) {
+            focus.set(first, FocusCause::Navigated);
+            sfx.write(Sfx::Move);
+        }
+        return;
+    };
+
+    if pressed(GamepadButton::South) {
+        commands.trigger(Activate { entity: selected });
+        return;
+    }
     if up == down {
         return;
     }

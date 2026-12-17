@@ -25,6 +25,25 @@
 <div id="game"><canvas id="squaregg"></canvas></div>
 <div id="status" role="status"><img src="assets/egg.png" alt=""><span>Loading Squaregg…</span></div>
 <script>
+// Browsers only offer the clipboard to secure pages, which a co-op host's plain http address isn't.
+if (!navigator.clipboard) {
+  Object.defineProperty(navigator, "clipboard", {
+    value: {
+      async writeText(text) {
+        const focused = document.activeElement;
+        const field = document.createElement("textarea");
+        field.value = text;
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        focused?.focus();
+        if (!copied) throw new Error("the browser refused to copy");
+      },
+    },
+  });
+}
+
 // Browsers keep audio suspended until the player clicks or presses a key. The game opens its audio
 // before that, so wake it up at the first chance. This has to run before the game's script does.
 const audioContexts = [];

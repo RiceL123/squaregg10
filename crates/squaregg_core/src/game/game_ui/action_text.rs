@@ -28,10 +28,10 @@ struct ActionText {
 const SECONDS: f32 = 1.2;
 const RISE: f32 = 50.;
 /// In front of the eggs, including the ones flying away.
-const Z: f32 = 200.;
+const Z: f32 = 700.;
 
-const AREA_COLOR: Color = Color::srgb(1., 0.88, 0.3);
-const COMBO_COLOR: Color = Color::srgb(1., 0.62, 0.23);
+pub const AREA_COLOR: Color = Color::srgb(1., 0.88, 0.3);
+pub const COMBO_COLOR: Color = Color::srgb(1., 0.62, 0.23);
 const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 
 fn spawn(commands: &mut Commands, text: String, color: Color, size: f32, position: Vec2) {

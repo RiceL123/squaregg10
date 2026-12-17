@@ -1,5 +1,4 @@
-//! The egg art. Every number on the board has its own egg colour, made from `egg.png` by turning
-//! its hue: 5 keeps the original colour, and it turns one way towards 9 and the other towards 1.
+//! The egg art. Every number on the board has its own egg colour, made from `egg.png`.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -15,8 +14,6 @@ pub fn eggs_plugin(app: &mut App) {
 
 pub const NUMBERS: i32 = 9;
 const DEFAULT_NUMBER: i32 = 5;
-/// Far enough apart to tell neighbours apart, close enough that 1 and 9 don't meet again.
-const DEGREES_PER_NUMBER: f32 = 30.;
 
 const CELL: u32 = 128;
 /// Smaller copies for the GPU to pick from, as a tile is usually far smaller than a cell.
@@ -38,13 +35,18 @@ impl EggImages {
     pub fn sprite(&self, number: i32, size: f32) -> Sprite {
         Sprite {
             custom_size: Some(Vec2::splat(size)),
-            ..Sprite::from_atlas_image(
-                self.sheet.clone(),
-                TextureAtlas {
-                    layout: self.layout.clone(),
-                    index: (number - 1) as usize,
-                },
-            )
+            ..Sprite::from_atlas_image(self.sheet.clone(), self.atlas(number))
+        }
+    }
+
+    pub fn image_node(&self, number: i32) -> ImageNode {
+        ImageNode::from_atlas_image(self.sheet.clone(), self.atlas(number))
+    }
+
+    fn atlas(&self, number: i32) -> TextureAtlas {
+        TextureAtlas {
+            layout: self.layout.clone(),
+            index: (number - 1) as usize,
         }
     }
 }
@@ -81,8 +83,22 @@ fn paint_eggs(
     });
 }
 
-fn hue_shift(number: i32) -> f32 {
-    (DEFAULT_NUMBER - number) as f32 * DEGREES_PER_NUMBER
+/// Only the colours that eggs really have: white at 1, cream, the original at 5, and brown at 9.
+fn shade(color: Srgba, number: i32) -> Srgba {
+    let mut hsla = Hsla::from(color);
+    // the outline is white and grey, and stays like that
+    let strength = (hsla.saturation / 0.4).min(1.);
+    let t = (number - DEFAULT_NUMBER) as f32 / (NUMBERS - DEFAULT_NUMBER) as f32;
+
+    let (hue, saturation, lightness) = if t < 0. {
+        (-8. * t, 1. + 0.8 * t, hsla.lightness.powf(1. + 0.62 * t))
+    } else {
+        (-9. * t, 1. - 0.5 * t, hsla.lightness * (1. - 0.34 * t))
+    };
+    hsla.hue = (hsla.hue + hue).rem_euclid(360.);
+    hsla.saturation *= 1. + (saturation - 1.) * strength;
+    hsla.lightness += (lightness - hsla.lightness) * strength;
+    hsla.into()
 }
 
 fn paint_sheet(egg: &Image) -> Option<Image> {
@@ -95,8 +111,7 @@ fn paint_sheet(egg: &Image) -> Option<Image> {
         for row in small.chunks(cell as usize) {
             for number in 1..=NUMBERS {
                 for pixel in row {
-                    let turned: Srgba = Hsla::from(*pixel).rotate_hue(hue_shift(number)).into();
-                    data.extend(turned.to_u8_array());
+                    data.extend(shade(*pixel, number).to_u8_array());
                 }
             }
         }

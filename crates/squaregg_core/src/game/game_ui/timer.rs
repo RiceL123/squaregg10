@@ -4,7 +4,10 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     despawn_screen,
-    game::{GameState, InternalGameState},
+    game::{
+        session::{Mode, Session},
+        GameState, InternalGameState,
+    },
     menu::settings::GameConfig,
     sfx::Sfx,
     SystemState,
@@ -78,7 +81,9 @@ fn seconds_left(timer: &Timer) -> u32 {
 }
 
 fn run_timer(
+    session: Res<Session>,
     time: Res<Time>,
+    real_time: Res<Time<Real>>,
     mut internal_game_state: ResMut<InternalGameState>,
     mut game_state: ResMut<NextState<GameState>>,
     mut sfx: MessageWriter<Sfx>,
@@ -86,9 +91,20 @@ fn run_timer(
     let timer = &mut internal_game_state.0.timer;
     let before = seconds_left(timer);
 
-    if timer.tick(time.delta()).is_finished() {
+    let coop = session.mode == Mode::Coop;
+    // The server's clock doesn't wait for a browser tab that is in the background.
+    let delta = if coop {
+        real_time.delta()
+    } else {
+        time.delta()
+    };
+
+    if timer.tick(delta).just_finished() {
         sfx.write(Sfx::TimeUp);
-        game_state.set(GameState::Finished);
+        // in co-op the server says when the round is over
+        if !coop {
+            game_state.set(GameState::Finished);
+        }
     } else if seconds_left(timer) < before && seconds_left(timer) as f32 <= HURRY_SECONDS {
         sfx.write(Sfx::Hurry);
     }

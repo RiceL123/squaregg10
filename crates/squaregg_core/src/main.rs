@@ -39,6 +39,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest()),
         )
         .register_type::<controls::Controls>()
+        .register_type::<game::replay::SavedReplays>()
         .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
         .add_systems(Startup, setup)

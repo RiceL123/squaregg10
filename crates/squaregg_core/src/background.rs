@@ -1,9 +1,9 @@
-//! The eggs behind every screen: a tilted, repeating pattern with a wave running through it, in
+//! The eggs behind the menus: a tilted, repeating pattern with a wave running through it, in
 //! which every now and then an egg bounces.
 
 use std::f32::consts::TAU;
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::{camera::visibility::NoFrustumCulling, prelude::*, window::PrimaryWindow};
 use rand::RngExt;
 
 use crate::{
@@ -17,10 +17,25 @@ pub fn background_plugin(app: &mut App) {
         Update,
         (
             spawn_pattern.run_if(resource_added::<EggImages>),
-            (fit_to_window, move_eggs, dim),
+            (fit_to_window, move_eggs).run_if(in_state(SystemState::Menu)),
         )
             .chain(),
+    )
+    // too distracting while playing
+    .add_systems(
+        OnEnter(SystemState::Game),
+        set_visibility(Visibility::Hidden),
+    )
+    .add_systems(
+        OnExit(SystemState::Game),
+        set_visibility(Visibility::Inherited),
     );
+}
+
+fn set_visibility(
+    visibility: Visibility,
+) -> impl Fn(Single<&mut Visibility, With<Pattern>>) + Send + Sync + 'static {
+    move |mut pattern| **pattern = visibility
 }
 
 /// The root of all the eggs. Tilting this tilts the direction of the wave with them.
@@ -31,44 +46,34 @@ struct Pattern;
 struct PatternEgg {
     /// Where the egg is when nothing moves it.
     rest: Vec2,
+    /// Different for every egg, as they can overlap.
+    depth: f32,
     /// Seconds until it bounces, which go below zero while it does.
     bounce_in: f32,
 }
 
-/// Goes behind text and tiles that would be hard to read on top of the eggs.
+/// Goes behind text that would be hard to read on top of the eggs.
 pub const PANEL_COLOR: Color = Color::srgba(0.1, 0.1, 0.11, 0.92);
 
-/// Covers the eggs in the colour of the background, so that they don't distract.
-#[derive(Component)]
-struct Dim;
-
 /// Eggs per side. The pattern grows with the window, so there are never more than this.
-const SIDE: i32 = 18;
-const SPACING: f32 = 90.;
-const EGG_SIZE: f32 = 64.;
+const SIDE: i32 = 24;
+const SPACING: f32 = 66.;
+const EGG_SIZE: f32 = 60.;
+/// Darker than they are, so that the menu stands out.
+const TINT: Color = Color::srgb(0.5, 0.5, 0.5);
 const TILT_DEGREES: f32 = -30.;
 
 const WAVE_HEIGHT: f32 = 26.;
-const WAVE_LENGTH: f32 = 7. * SPACING;
+const WAVE_LENGTH: f32 = 630.;
 const WAVE_SECONDS: f32 = 5.;
 
 const BOUNCE_HEIGHT: f32 = 48.;
 const BOUNCE_SECONDS: f32 = 0.9;
 const SECONDS_BETWEEN_BOUNCES: std::ops::Range<f32> = 0.5..9.;
 
-const MENU_DIM: f32 = 0.6;
-/// The eggs on the board have to stand out from these.
-const GAME_DIM: f32 = 0.88;
-
-/// Behind everything on the board.
 const Z: f32 = -100.;
 
-fn spawn_pattern(
-    mut commands: Commands,
-    eggs: Res<EggImages>,
-    config: Res<GameConfig>,
-    clear_color: Res<ClearColor>,
-) {
+fn spawn_pattern(mut commands: Commands, eggs: Res<EggImages>, config: Res<GameConfig>) {
     let mut rng = rand::rng();
     commands
         .spawn((Pattern, Transform::default(), Visibility::default()))
@@ -85,9 +90,13 @@ fn spawn_pattern(
                         .spawn((
                             PatternEgg {
                                 rest: rest * SPACING,
+                                depth: (row * SIDE + col) as f32 / (SIDE * SIDE) as f32,
                                 bounce_in: rng.random_range(SECONDS_BETWEEN_BOUNCES),
                             },
-                            eggs.sprite(number, EGG_SIZE * relative_size(number)),
+                            Sprite {
+                                color: TINT,
+                                ..eggs.sprite(number, EGG_SIZE * relative_size(number))
+                            },
                         ))
                         .with_child((
                             Text2d::new(number.to_string()),
@@ -97,22 +106,17 @@ fn spawn_pattern(
                             },
                             TextColor(config.tile_text_color),
                             Transform::from_xyz(0., -3., 1.),
+                            // it would already disappear before its egg is off the screen
+                            NoFrustumCulling,
                         ));
                 }
             }
         });
-
-    commands.spawn((
-        Dim,
-        Sprite::from_color(clear_color.0.with_alpha(MENU_DIM), Vec2::ONE),
-        Transform::from_xyz(0., 0., Z + 2.),
-    ));
 }
 
 fn fit_to_window(
     window: Single<&Window, With<PrimaryWindow>>,
-    mut pattern: Single<&mut Transform, (With<Pattern>, Without<Dim>)>,
-    mut dim: Single<&mut Transform, (With<Dim>, Without<Pattern>)>,
+    mut pattern: Single<&mut Transform, With<Pattern>>,
 ) {
     // However it is tilted, a square as wide as the window's diagonal covers the window. The outer
     // eggs don't count, as the wave moves them.
@@ -122,7 +126,6 @@ fn fit_to_window(
     **pattern = Transform::from_xyz(0., 0., Z)
         .with_rotation(Quat::from_rotation_z(TILT_DEGREES.to_radians()))
         .with_scale(Vec3::new(scale, scale, 1.));
-    dim.scale = window.size().extend(1.);
 }
 
 fn move_eggs(time: Res<Time>, mut eggs: Query<(&mut Transform, &mut PatternEgg)>) {
@@ -138,7 +141,9 @@ fn move_eggs(time: Res<Time>, mut eggs: Query<(&mut Transform, &mut PatternEgg)>
         let phase = TAU * (egg.rest.x / WAVE_LENGTH - cycles);
         let height = bounce_height((-egg.bounce_in / BOUNCE_SECONDS).max(0.));
         let up = WAVE_HEIGHT * phase.sin() + BOUNCE_HEIGHT * height;
-        transform.translation = (egg.rest + Vec2::Y * up).extend(0.);
+        // in front of the ones that it bounces over, with their numbers
+        let z = if height > 0. { 2. } else { 0. } + egg.depth;
+        transform.translation = (egg.rest + Vec2::Y * up).extend(z);
         // the eggs lean along with the slope they are on, and stretch while they are in the air
         transform.rotation = Quat::from_rotation_z(0.25 * phase.cos());
         transform.scale = Vec3::new(1. - 0.1 * height, 1. + 0.1 * height, 1.);
@@ -154,14 +159,4 @@ fn bounce_height(progress: f32) -> f32 {
         ((progress - SECOND) / (1. - SECOND), 0.3)
     };
     top * 4. * progress * (1. - progress)
-}
-
-fn dim(time: Res<Time>, state: Res<State<SystemState>>, mut dim: Single<&mut Sprite, With<Dim>>) {
-    let target = match state.get() {
-        SystemState::Game => GAME_DIM,
-        _ => MENU_DIM,
-    };
-    let mut alpha = dim.color.alpha();
-    alpha.smooth_nudge(&target, 6., time.delta_secs());
-    dim.color.set_alpha(alpha);
 }

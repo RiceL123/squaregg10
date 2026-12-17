@@ -14,7 +14,23 @@ A round lasts 200 seconds. Drag over the tiles with the mouse, or use the keyboa
 | Start a selection, and again to finish it | Space | South (A / Cross) |
 | Cancel the selection | Backspace | East (B / Circle) |
 
+Moving off one side of the board comes back on at the other.
+
 All of these can be changed under Settings in the game, and are saved. Escape goes back to the menu.
+
+## Maps
+
+Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board for
+everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in `?map=123456`. Share
+copies such a link, and Retry plays the same map again.
+
+## Co-op and replays
+
+In co-op everyone shares the board, the score and the combos, and sees what the others are pointing at and selecting.
+The [main README](../../README.md#co-op) explains how to host it.
+
+The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
+a click makes a replay go faster.
 
 ## Scoring
 

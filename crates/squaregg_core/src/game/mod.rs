@@ -1,20 +1,32 @@
 use bevy::{input::common_conditions::input_just_pressed, prelude::*};
+use session::{random_map, Session};
 use squaregg::Squaregg;
 
 use crate::{controls::Rebinding, SystemState};
 
-mod squaregg; // internal game board state
+pub mod squaregg; // internal game board state
 
-mod game_ui; // board with tiles - requires InternalGameState
+pub mod game_ui; // board with tiles - requires InternalGameState
 
+pub mod coop;
 mod finished;
 mod playing;
+mod pointers;
+pub mod replay;
+pub mod session;
 mod starting;
 
 pub fn game_plugin(app: &mut App) {
+    let session = Session::solo(random_map());
     app.init_state::<GameState>()
-        .insert_resource(InternalGameState(Squaregg::new()))
-        .add_plugins(game_ui::game_ui_plugin)
+        .insert_resource(InternalGameState(Squaregg::from_round(&session.round)))
+        .insert_resource(session)
+        .add_plugins((
+            game_ui::game_ui_plugin,
+            pointers::pointers_plugin,
+            replay::replay_plugin,
+            coop::coop_plugin,
+        ))
         .add_systems(OnEnter(SystemState::Game), game_setup)
         .add_systems(OnExit(SystemState::Game), game_cleanup)
         .add_systems(OnEnter(GameState::Starting), new_round)
@@ -43,8 +55,8 @@ fn game_setup(mut game_state: ResMut<NextState<GameState>>) {
     game_state.set(GameState::Starting);
 }
 
-fn new_round(mut internal_game_state: ResMut<InternalGameState>) {
-    internal_game_state.0 = Squaregg::new();
+fn new_round(session: Res<Session>, mut internal_game_state: ResMut<InternalGameState>) {
+    internal_game_state.0 = Squaregg::from_round(&session.round);
 }
 
 fn game_cleanup(mut game_state: ResMut<NextState<GameState>>) {

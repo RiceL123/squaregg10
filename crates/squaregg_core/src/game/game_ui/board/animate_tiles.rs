@@ -1,9 +1,12 @@
 use bevy::{prelude::*, time::Stopwatch};
 use rand::random;
 
-use crate::game::GameState;
+use crate::game::{
+    squaregg::{COLS, ROWS},
+    GameState,
+};
 
-use super::Tile;
+use super::{Tile, FLYING_Z, NUMBER_Z};
 
 pub fn animate_plugin(app: &mut App) {
     app.add_systems(Update, animate_tiles.run_if(in_state(GameState::Playing)))
@@ -46,10 +49,10 @@ pub fn begin_tile_animation(
 fn animate_tiles(
     mut commands: Commands,
     time: Res<Time>,
-    mut sprite_query: Query<(&mut TileAnimating, &mut Transform, Entity), With<Tile>>,
+    mut sprite_query: Query<(&mut TileAnimating, &mut Transform, Entity, &Tile)>,
     window: Query<&Window>,
 ) {
-    for (mut tile_animating, mut transform, entity) in &mut sprite_query {
+    for (mut tile_animating, mut transform, entity, tile) in &mut sprite_query {
         tile_animating.stopwatch.tick(time.delta());
 
         let t = tile_animating.stopwatch.elapsed_secs();
@@ -77,6 +80,7 @@ fn animate_tiles(
             commands.entity(entity).despawn();
         };
 
-        transform.translation.z = 100.; // put above ui elements and board
+        // above the board, and far enough apart for every number to stay with its own egg
+        transform.translation.z = FLYING_Z + tile.depth() * 2. * NUMBER_Z * (ROWS * COLS) as f32;
     }
 }

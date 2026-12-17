@@ -1,16 +1,16 @@
-use core::fmt;
+use core::{fmt, time::Duration};
 
 use bevy::prelude::*;
 
-use rand::RngExt;
+use serde::{Deserialize, Serialize};
 
-use super::playing::TilesPoppedEvent;
+use super::{playing::TilesPoppedEvent, session::Round};
 
 pub const ROWS: usize = 11;
 pub const COLS: usize = 18;
-const DURATION: f32 = 200.;
+pub const DURATION: Duration = Duration::from_secs(200);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Area {
     pub upper: i32,
     pub lower: i32,
@@ -40,6 +40,11 @@ impl Area {
         }
     }
 
+    pub fn contains(&self, row: usize, col: usize) -> bool {
+        let (row, col) = (row as i32, col as i32);
+        (self.lower..=self.upper).contains(&row) && (self.left..=self.right).contains(&col)
+    }
+
     pub fn intersect(&self, other: &Area) -> bool {
         if self.right < other.left || other.right < self.left {
             return false;
@@ -53,10 +58,24 @@ impl Area {
     }
 }
 
-#[derive(Debug, Clone)]
+/// In JSON this is `[row, col]`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(from = "(usize, usize)", into = "(usize, usize)")]
 pub struct Position {
     pub row: usize,
     pub col: usize,
+}
+
+impl From<(usize, usize)> for Position {
+    fn from((row, col): (usize, usize)) -> Self {
+        Self { row, col }
+    }
+}
+
+impl From<Position> for (usize, usize) {
+    fn from(position: Position) -> Self {
+        (position.row, position.col)
+    }
 }
 
 pub struct Squaregg {
@@ -95,80 +114,96 @@ impl fmt::Debug for Squaregg {
 }
 
 impl Squaregg {
-    pub fn new() -> Self {
-        let mut rng_generator = rand::rng();
-
+    pub fn from_round(round: &Round) -> Self {
+        let mut timer = Timer::new(DURATION, TimerMode::Once);
+        timer.set_elapsed(DURATION.saturating_sub(Duration::from_millis(round.left_ms)));
         Squaregg {
-            board: (0..ROWS)
-                .map(|_| {
-                    (0..COLS)
-                        .map(|_| Some(rng_generator.random_range(1..10)))
-                        .collect()
-                })
-                .collect(),
-            score: 0,
+            board: round.board.clone(),
+            score: round.score,
             combo: 0,
-            timer: Timer::from_seconds(DURATION, TimerMode::Once),
+            timer,
             prev_area: Area::default(),
         }
     }
 
-    /// Pops the tiles if they add up to 10, and otherwise leaves everything as it is.
-    pub fn try_pop_tiles(&mut self, tiles: &[Position]) -> Option<TilesPoppedEvent> {
-        let mut bounds = Area::default();
-
-        for pos in tiles {
-            if (pos.row as i32) < bounds.lower {
-                bounds.lower = pos.row as i32
-            }
-
-            if (pos.row as i32) > bounds.upper {
-                bounds.upper = pos.row as i32
-            }
-
-            if (pos.col as i32) < bounds.left {
-                bounds.left = pos.col as i32
-            }
-
-            if (pos.col as i32) > bounds.right {
-                bounds.right = pos.col as i32
+    /// The tiles that are still there in this part of the board.
+    pub fn tiles_in(&self, area: &Area) -> Vec<Position> {
+        let mut tiles = Vec::new();
+        for (row, numbers) in self.board.iter().enumerate() {
+            for (col, number) in numbers.iter().enumerate() {
+                if number.is_some() && area.contains(row, col) {
+                    tiles.push(Position { row, col });
+                }
             }
         }
+        tiles
+    }
 
-        let sum = tiles.iter().try_fold(0i32, |acc, tile| {
-            // a tile that was already popped fails the whole selection
-            acc.checked_add(self.board[tile.row][tile.col]?)
-        })?;
+    /// What popping this part of the board does, if its tiles add up to 10.
+    pub fn try_pop(&self, selection: &Area) -> Option<TilesPoppedEvent> {
+        let tiles = self.tiles_in(selection);
+        let sum: i32 = tiles
+            .iter()
+            .filter_map(|tile| self.board[tile.row][tile.col])
+            .sum();
         if sum != 10 {
             return None;
         }
 
-        for pos in tiles {
-            self.board[pos.row][pos.col] = None;
+        // only as far as there are tiles, however big the selection was
+        let mut area = Area::default();
+        for tile in &tiles {
+            area.lower = area.lower.min(tile.row as i32);
+            area.upper = area.upper.max(tile.row as i32);
+            area.left = area.left.min(tile.col as i32);
+            area.right = area.right.max(tile.col as i32);
         }
 
-        let combo_points = match combo_multiplier(&bounds, &self.prev_area, self.combo) {
-            Some(combo_points) => {
-                self.combo += 1;
-                combo_points
-            }
-            None => {
-                self.combo = 0;
-                0
-            }
+        let area_points = area_multiplier(&area);
+        let combo = match area.intersect(&self.prev_area) {
+            true => self.combo + 1,
+            false => 0,
         };
-        let area_points = area_multiplier(&bounds);
-
-        self.score += tiles.len() as i32 + area_points + combo_points;
-        self.prev_area = bounds.clone();
+        let combo_points = combo_points(combo);
 
         Some(TilesPoppedEvent {
-            area: bounds,
+            score: self.score + tiles.len() as i32 + area_points + combo_points,
+            tiles,
+            area,
             area_points,
-            combo: self.combo,
+            combo,
             combo_points,
         })
     }
+
+    pub fn apply(&mut self, popped: &TilesPoppedEvent) {
+        for tile in &popped.tiles {
+            self.board[tile.row][tile.col] = None;
+        }
+        self.score = popped.score;
+        self.combo = popped.combo;
+        self.prev_area = popped.area.clone();
+    }
+}
+
+/// How many maps there are: their numbers have up to 6 digits.
+pub const MAPS: u32 = 1_000_000;
+
+/// The same map is the same board for everyone, so this must not change. The co-op server makes
+/// the same boards in `site/lib/squaregg_site/coop/game.ex`. The random numbers are splitmix32.
+pub fn generate_board(map: u32) -> Vec<Vec<Option<i32>>> {
+    let mut state = map;
+    let mut number = || {
+        state = state.wrapping_add(0x9E37_79B9);
+        let mut z = state;
+        z = (z ^ (z >> 16)).wrapping_mul(0x21F0_AAAD);
+        z = (z ^ (z >> 15)).wrapping_mul(0x735A_2D97);
+        z ^= z >> 15;
+        1 + ((z as u64 * 9) >> 32) as i32
+    };
+    (0..ROWS)
+        .map(|_| (0..COLS).map(|_| Some(number())).collect())
+        .collect()
 }
 
 fn area_multiplier(area: &Area) -> i32 {
@@ -177,17 +212,11 @@ fn area_multiplier(area: &Area) -> i32 {
     height * width
 }
 
-fn combo_multiplier(area: &Area, prev_area: &Area, curr_combo: i32) -> Option<i32> {
-    match area.intersect(prev_area) {
-        true => {
-            let n_combo = curr_combo + 1;
-            let combo_bonus = match n_combo {
-                0..6 => (n_combo as f32).powf(1.5 as f32) as i32,
-                _ => n_combo * 2,
-            };
-            Some(combo_bonus)
-        }
-        false => None,
+/// What the n-th pop in a row that touches the one before it earns.
+pub fn combo_points(combo: i32) -> i32 {
+    match combo {
+        0..6 => (combo as f32).powf(1.5) as i32,
+        _ => combo * 2,
     }
 }
 
@@ -195,22 +224,24 @@ fn combo_multiplier(area: &Area, prev_area: &Area, curr_combo: i32) -> Option<i3
 mod tests {
     use super::*;
 
-    fn with_top_row(numbers: &[i32]) -> Squaregg {
-        let mut game = Squaregg::new();
+    fn with_bottom_row(numbers: &[i32]) -> Squaregg {
+        let mut game = Squaregg::from_round(&Round::new(0));
         for (col, number) in numbers.iter().enumerate() {
             game.board[0][col] = Some(*number);
         }
         game
     }
 
-    fn tiles(cols: &[usize]) -> Vec<Position> {
-        cols.iter().map(|&col| Position { row: 0, col }).collect()
+    fn pop(game: &mut Squaregg, left: i32, right: i32) -> Option<TilesPoppedEvent> {
+        let popped = game.try_pop(&Area::between(IVec2::new(left, 0), IVec2::new(right, 0)))?;
+        game.apply(&popped);
+        Some(popped)
     }
 
     #[test]
     fn popping_scores_the_tiles_and_their_area() {
-        let mut game = with_top_row(&[3, 7]);
-        let popped = game.try_pop_tiles(&tiles(&[0, 1])).unwrap();
+        let mut game = with_bottom_row(&[3, 7]);
+        let popped = pop(&mut game, 0, 1).unwrap();
 
         assert_eq!((popped.area_points, popped.combo), (2, 0));
         assert_eq!(game.score, 2 + 2);
@@ -219,9 +250,9 @@ mod tests {
 
     #[test]
     fn touching_the_previous_area_is_a_combo() {
-        let mut game = with_top_row(&[4, 3, 7, 6]);
-        game.try_pop_tiles(&tiles(&[1, 2])).unwrap();
-        let popped = game.try_pop_tiles(&tiles(&[0, 3])).unwrap();
+        let mut game = with_bottom_row(&[4, 3, 7, 6]);
+        pop(&mut game, 1, 2).unwrap();
+        let popped = pop(&mut game, 0, 3).unwrap();
 
         assert_eq!(
             (popped.area_points, popped.combo, popped.combo_points),
@@ -231,11 +262,51 @@ mod tests {
     }
 
     #[test]
-    fn other_sums_and_popped_tiles_change_nothing() {
-        let mut game = with_top_row(&[3, 7, 1]);
-        assert_eq!(game.try_pop_tiles(&tiles(&[0, 2])), None);
-        game.try_pop_tiles(&tiles(&[0, 1])).unwrap();
-        assert_eq!(game.try_pop_tiles(&tiles(&[0, 1])), None);
+    fn the_area_only_reaches_as_far_as_there_are_tiles() {
+        let mut game = with_bottom_row(&[3, 7, 2, 8]);
+        pop(&mut game, 0, 1).unwrap();
+        assert_eq!(pop(&mut game, 0, 3).unwrap().area_points, 2);
+    }
+
+    #[test]
+    fn other_sums_change_nothing() {
+        let mut game = with_bottom_row(&[3, 7, 1]);
+        assert_eq!(pop(&mut game, 0, 2), None);
+        assert_eq!(game.score, 0);
+        assert!(game.board[0][0].is_some());
+    }
+
+    #[test]
+    fn a_round_can_be_joined_halfway() {
+        let mut round = Round::new(0);
+        round.left_ms = 150_000;
+        round.score = 4;
+        let game = Squaregg::from_round(&round);
+
         assert_eq!(game.score, 4);
+        assert_eq!(game.timer.remaining(), Duration::from_secs(150));
+    }
+
+    #[test]
+    fn maps_never_change() {
+        let bottom_row =
+            |map| -> Vec<_> { generate_board(map)[0].iter().flatten().copied().collect() };
+        assert_eq!(
+            bottom_row(0),
+            [4, 8, 7, 5, 7, 9, 5, 6, 9, 5, 2, 5, 6, 5, 7, 9, 6, 7]
+        );
+        assert_eq!(
+            bottom_row(123456),
+            [8, 6, 6, 3, 6, 7, 9, 2, 6, 4, 4, 6, 7, 2, 2, 3, 2, 3]
+        );
+        let top_row: Vec<_> = generate_board(999999)[10]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        assert_eq!(
+            top_row,
+            [9, 8, 7, 7, 2, 5, 4, 4, 7, 2, 3, 9, 6, 4, 6, 9, 8, 7]
+        );
     }
 }

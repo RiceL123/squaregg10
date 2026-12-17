@@ -1,13 +1,20 @@
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{spawn_button, BUTTON_SIZE},
+    button::{spawn_button, COMPACT_BUTTON_SIZE},
     despawn_screen,
     eggs::EggImages,
+    game::{
+        coop,
+        session::{random_map, Session},
+    },
     SystemState,
 };
 
 mod about;
+mod how_to_play;
+mod maps;
+mod replays;
 pub(crate) mod settings;
 
 pub fn menu_plugin(app: &mut App) {
@@ -20,7 +27,13 @@ pub fn menu_plugin(app: &mut App) {
         )
         .add_systems(OnEnter(MenuState::Loading), main_menu_setup)
         .add_systems(OnExit(MenuState::Main), despawn_screen::<OnMainMenuScreen>)
-        .add_plugins((settings::settings_plugin, about::about_plugin))
+        .add_plugins((
+            settings::settings_plugin,
+            about::about_plugin,
+            how_to_play::how_to_play_plugin,
+            maps::maps_plugin,
+            replays::replays_plugin,
+        ))
         .add_systems(
             Update,
             menu_intro_animation.run_if(in_state(MenuState::IntroSequence)),
@@ -44,6 +57,10 @@ pub enum MenuState {
     Loading,
     IntroSequence,
     Main,
+    HowToPlay,
+    Maps,
+    Coop,
+    Replays,
     Settings,
     About,
     #[default]
@@ -77,8 +94,17 @@ fn check_squarea_loaded(
     }
 }
 
-fn menu_setup(mut menu_state: ResMut<NextState<MenuState>>) {
-    menu_state.set(MenuState::Loading);
+fn menu_setup(
+    coop: Res<coop::Status>,
+    link: Res<maps::MapFromLink>,
+    mut menu_state: ResMut<NextState<MenuState>>,
+) {
+    menu_state.set(match *coop {
+        // a round that ended like this should say so
+        coop::Status::Failed(_) => MenuState::Coop,
+        _ if link.0.is_some() => MenuState::Maps,
+        _ => MenuState::Loading,
+    });
 }
 
 #[derive(Component)]
@@ -88,6 +114,10 @@ pub struct OnMainMenuScreen;
 #[derive(Component)]
 pub enum MenuButtonAction {
     Play,
+    HowToPlay,
+    Maps,
+    Coop,
+    Replays,
     Settings,
     About,
     Quit,
@@ -117,24 +147,22 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>) {
                 .spawn((ButtonContainer, buttons_container()))
                 .with_children(|button_container| {
                     let play = (MenuButtonAction::Play, AutoFocus);
-                    spawn_button(button_container, play, BUTTON_SIZE, "Play");
-                    spawn_button(
-                        button_container,
-                        MenuButtonAction::Settings,
-                        BUTTON_SIZE,
-                        "Settings",
-                    );
-                    spawn_button(
-                        button_container,
-                        MenuButtonAction::About,
-                        BUTTON_SIZE,
-                        "About",
-                    );
+                    spawn_button(button_container, play, COMPACT_BUTTON_SIZE, "Play");
+                    for (action, text) in [
+                        (MenuButtonAction::HowToPlay, "How to play"),
+                        (MenuButtonAction::Maps, "Maps"),
+                        (MenuButtonAction::Coop, "Co-op"),
+                        (MenuButtonAction::Replays, "Replays"),
+                        (MenuButtonAction::Settings, "Settings"),
+                        (MenuButtonAction::About, "About"),
+                    ] {
+                        spawn_button(button_container, action, COMPACT_BUTTON_SIZE, text);
+                    }
                     if CAN_QUIT {
                         spawn_button(
                             button_container,
                             MenuButtonAction::Quit,
-                            BUTTON_SIZE,
+                            COMPACT_BUTTON_SIZE,
                             "Quit",
                         );
                     }
@@ -150,6 +178,7 @@ fn menu_action(
     mut app_exit_events: MessageWriter<AppExit>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut game_state: ResMut<NextState<SystemState>>,
+    mut session: ResMut<Session>,
     menu: Query<Entity, With<OnMainMenuScreen>>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
@@ -161,16 +190,21 @@ fn menu_action(
             app_exit_events.write(AppExit::Success);
         }
         MenuButtonAction::Play => {
+            *session = Session::solo(random_map());
             game_state.set(SystemState::Game);
             menu_state.set(MenuState::Disabled);
         }
         MenuButtonAction::MainMenu => menu_state.set(MenuState::Loading),
-        MenuButtonAction::Settings | MenuButtonAction::About => {
+        _ => {
             // leaving the main menu cleans it up, but the intro isn't the main menu yet
             if *curr_menu_state.get() == MenuState::IntroSequence {
                 despawn_screen(menu, commands);
             }
             menu_state.set(match action {
+                MenuButtonAction::HowToPlay => MenuState::HowToPlay,
+                MenuButtonAction::Maps => MenuState::Maps,
+                MenuButtonAction::Coop => MenuState::Coop,
+                MenuButtonAction::Replays => MenuState::Replays,
                 MenuButtonAction::Settings => MenuState::Settings,
                 _ => MenuState::About,
             });
@@ -220,7 +254,7 @@ fn buttons_container() -> Node {
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        row_gap: Val::Px(40.),
+        row_gap: Val::Px(16.),
         height: Val::Percent(100.),
         width: Val::Auto,
         ..Default::default()
