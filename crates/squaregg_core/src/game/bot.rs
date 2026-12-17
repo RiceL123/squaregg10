@@ -9,6 +9,8 @@ use protocol::{FromBot, Suggestion, ToBot, VERSION};
 
 use super::squaregg::Squaregg;
 
+pub mod hand;
+pub mod plan;
 mod protocol;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -210,7 +212,7 @@ fn listen(mut bot: NonSendMut<Bot>, time: Res<Time<Real>>) {
 mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-    use super::*;
+    use super::{plan::Plan, *};
     use crate::game::{session::Round, squaregg::Area};
 
     /// What was said to it, and what it's going to say.
@@ -400,5 +402,60 @@ mod tests {
             talk.bot.listen(Duration::ZERO);
             assert_eq!(talk.bot.trouble(), Some(why));
         }
+    }
+
+    /// Two pairs of eggs, the second one only after the first.
+    fn line() -> Vec<Area> {
+        let mut game = game();
+        let mut next = || {
+            let mut cells = (0..11).flat_map(|row| (0..17).map(move |col| IVec2::new(col, row)));
+            let pop = cells.find_map(|cell| game.try_pop(&Area::between(cell, cell + IVec2::X)))?;
+            game.apply(&pop);
+            Some(pop.area)
+        };
+        [next(), next()].map(Option::unwrap).to_vec()
+    }
+
+    fn suggestion(position: u32, moves: &[Area], line: Option<&[Area]>) -> String {
+        let suggestion = serde_json::json!({
+            "type": "suggestion", "position": position, "moves": moves, "line": line,
+        });
+        suggestion.to_string()
+    }
+
+    #[test]
+    fn a_whole_line_is_taken_as_it_is() {
+        let (mut talk, line) = (Talk::ready(), line());
+        let mut plan = Plan::new(&mut talk.bot, &game(), SECOND);
+        assert!(!plan.go_on(&mut talk.bot));
+        talk.hears(&suggestion(1, &line[..1], Some(&line)));
+        assert!(plan.go_on(&mut talk.bot) && plan.is_unmoved());
+        let areas: Vec<_> = plan.pops.iter().map(|pop| pop.area.clone()).collect();
+        assert_eq!(areas, line);
+    }
+
+    #[test]
+    fn a_bot_that_says_one_move_at_a_time_is_asked_for_each() {
+        let (mut talk, line) = (Talk::ready(), line());
+        let mut plan = Plan::new(&mut talk.bot, &game(), SECOND);
+        for (index, area) in line.iter().enumerate() {
+            // the first one isn't possible
+            let moves = [Area::between(IVec2::ZERO, IVec2::ZERO), area.clone()];
+            talk.hears(&suggestion(index as u32 + 1, &moves, None));
+            assert!(!plan.go_on(&mut talk.bot));
+        }
+        talk.hears(&suggestion(3, &[], None));
+        assert!(plan.go_on(&mut talk.bot));
+        assert_eq!(plan.pops.len(), 2);
+    }
+
+    #[test]
+    fn a_bot_whose_moves_are_impossible_is_given_up() {
+        let mut talk = Talk::ready();
+        let mut plan = Plan::new(&mut talk.bot, &game(), SECOND);
+        let egg = Area::between(IVec2::ZERO, IVec2::ZERO);
+        talk.hears(&suggestion(1, &[egg.clone()], Some(&[egg])));
+        assert!(!plan.go_on(&mut talk.bot));
+        assert_eq!(talk.bot.trouble(), Some(IMPOSSIBLE));
     }
 }

@@ -10,7 +10,7 @@ use crate::background::PANEL_COLOR;
 use super::{
     game_ui::action_text::{AREA_COLOR, COMBO_COLOR},
     playing::TilesPoppedEvent,
-    pointers::player_color,
+    pointers::{player_color, player_name},
     replay::Playback,
     session::{Mode, Session},
     GameState,
@@ -144,7 +144,7 @@ impl TeamStats {
             _ if player == self.own => "You".to_string(),
             // someone whose number never got here
             0 => "P?".to_string(),
-            _ => format!("P{player}"),
+            _ => player_name(player),
         }
     }
 

@@ -12,15 +12,16 @@ use crate::{
     controls::{Action, ActionInput},
     despawn_screen,
     layout::Touchscreen,
-    menu::no_menu,
+    menu::{no_menu, settings::GameConfig},
     sfx::Sfx,
 };
 
 use super::{
+    bot::hand,
     game_ui::timer::run_timer,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
-    pointers::{OtherPointers, OwnPointer, Pointer},
-    scrubber::{is_scrubbing, ScrubberSystems},
+    pointers::{OtherPointers, OwnPointer, Pointer, BOT},
+    scrubber::{is_scrubbing, Scrubber, ScrubberSystems},
     session::{is_replay, Mode, Round, Session},
     squaregg::{Squaregg, DURATION},
     team_stats::{PlayerStats, TeamStats, ALONE},
@@ -88,6 +89,9 @@ pub struct Recording {
     /// Who got which points. Older recordings don't have it.
     #[serde(default)]
     team: TeamStats,
+    /// From when on a bot plays. These rounds aren't saved.
+    #[serde(skip)]
+    bot_from: Option<u32>,
     /// What was recorded last of everyone who is here.
     #[serde(skip)]
     last: BTreeMap<i32, LastPointer>,
@@ -101,10 +105,55 @@ impl Recording {
             score: 0,
             player,
             team: TeamStats::default(),
+            bot_from: None,
             last: BTreeMap::new(),
         }
     }
+
+    /// A whole round of a bot.
+    pub fn by_bot(map: u32, pops: Vec<TilesPoppedEvent>, config: &GameConfig) -> Self {
+        let start = Round {
+            starts_in_ms: 0,
+            ..Round::new(map)
+        };
+        let mut recording = Self::new(start, BOT);
+        recording.go_on_with_bot(0, pops, config);
+        recording
+    }
+
+    /// From this moment on it's the bot that pops, and as far apart as there is time for.
+    fn go_on_with_bot(&mut self, from: u32, pops: Vec<TilesPoppedEvent>, config: &GameConfig) {
+        self.bot_from = Some(from);
+        let left = DURATION.saturating_sub(Duration::from_millis(from as u64));
+        let pause = (left / (pops.len() as u32 + 1)).min(LONGEST_PAUSE);
+        let reach = hand::reach(pause).as_millis() as u32;
+
+        let mut at = from;
+        let mut place = Vec2::ZERO;
+        for popped in pops {
+            at += pause.as_millis() as u32;
+            let mut pointer = Pointer::new(place, None);
+            for since in (0..=reach).step_by(POINTER_INTERVAL_MS as usize) {
+                let progress = since as f32 / reach as f32;
+                pointer = hand::point(place, &popped.area, progress, config);
+                self.point(at - reach + since, pointer);
+            }
+            place = pointer.position();
+            self.score = popped.score;
+            self.events.push((at, Event::Popped(popped)));
+            self.point(at, Pointer::new(place, None));
+        }
+    }
+
+    fn point(&mut self, at: u32, Pointer { x, y, selection }: Pointer) {
+        self.events.push((at, Event::Pointer(BOT, x, y, selection)));
+    }
 }
+
+/// Between two pops of a bot.
+const LONGEST_PAUSE: Duration = Duration::from_millis(3500);
+/// The round of a bot ends this long after its last pop.
+const LAST_LOOK_MS: u32 = 2500;
 
 /// The most recent one is first. They are saved as JSON, as they would be a lot longer as TOML.
 #[derive(Resource, SettingsGroup, Reflect, Default)]
@@ -163,21 +212,42 @@ impl Playback {
     }
 
     pub fn team(&self) -> TeamStats {
-        let Recording { team, events, .. } = &self.recording;
-        if !team.is_empty() {
+        let Recording {
+            team,
+            events,
+            bot_from,
+            ..
+        } = &self.recording;
+        if bot_from.is_none() && !team.is_empty() {
             return team.clone();
         }
-        let mut alone = PlayerStats::new(ALONE);
-        for (_, event) in events {
+        let (mut alone, mut bot) = (PlayerStats::new(ALONE), PlayerStats::new(BOT));
+        for (at, event) in events {
             if let Event::Popped(popped) = event {
-                alone.count(popped);
+                match bot_from.is_some_and(|from| *at > from) {
+                    true => bot.count(popped),
+                    false => alone.count(popped),
+                }
             }
         }
         // it's different if there was a team
-        match alone.points == self.recording.score {
-            true => TeamStats::new(ALONE, [alone]),
-            false => TeamStats::default(),
+        if team.is_team() || alone.points + bot.points != self.recording.score {
+            return TeamStats::default();
         }
+        match bot_from {
+            None => TeamStats::new(ALONE, [alone]),
+            Some(0) => TeamStats::new(ALONE, [bot]),
+            Some(_) => TeamStats::new(ALONE, [alone, bot]),
+        }
+    }
+
+    pub fn is_bots(&self) -> bool {
+        self.recording.bot_from.is_some()
+    }
+
+    /// Nobody else popped anything in it.
+    pub fn is_all_bots(&self) -> bool {
+        self.recording.bot_from == Some(0)
     }
 
     /// What the round and everyone's pointers were like after this time. It goes on from there.
@@ -370,6 +440,9 @@ fn play(
     mut playback: ResMut<Playback>,
     mut pointers: ResMut<OtherPointers>,
     state: Res<InternalGameState>,
+    scrubber: Res<Scrubber>,
+    mut game_state: ResMut<NextState<GameState>>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
     let now = now(&state);
     let Playback { recording, next } = &mut *playback;
@@ -385,6 +458,14 @@ fn play(
             Event::Popped(popped) => commands.trigger(popped),
             Event::Corrected(corrected) => commands.trigger(corrected),
         }
+    }
+
+    // a bot may be done long before the time is up
+    let last = recording.events.last().map_or(0, |(at, _)| *at);
+    let is_over = *next == recording.events.len() && now > last + LAST_LOOK_MS;
+    if recording.bot_from.is_some() && is_over && !is_scrubbing(scrubber) {
+        game_state.set(GameState::Finished);
+        sfx.write(Sfx::TimeUp);
     }
 }
 
@@ -537,5 +618,39 @@ mod tests {
         assert_eq!(add("7", MAX_SAVED_LENGTH - 20), "765");
         assert_eq!(add("8", MAX_SAVED_LENGTH), "8");
         assert_eq!(add("9", MAX_SAVED_LENGTH + 1), "8");
+    }
+
+    /// Pairs of eggs that can be popped one after another.
+    fn some_pops(game: &mut Squaregg, count: usize) -> Vec<TilesPoppedEvent> {
+        let mut next = || {
+            let mut cells = (0..11).flat_map(|row| (0..17).map(move |col| IVec2::new(col, row)));
+            let pop = cells.find_map(|cell| game.try_pop(&Area::between(cell, cell + IVec2::X)))?;
+            game.apply(&pop);
+            Some(pop)
+        };
+        (0..count).map(|_| next().unwrap()).collect()
+    }
+
+    fn playback(recording: Recording) -> Playback {
+        Playback { recording, next: 0 }
+    }
+
+    #[test]
+    fn a_round_of_a_bot_fits_into_the_time() {
+        let config = GameConfig::default();
+        for count in [1, 5, 25] {
+            let mut game = Squaregg::from_round(&Round::new(7));
+            let pops = some_pops(&mut game, count);
+            let mut replay = playback(Recording::by_bot(7, pops, &config));
+            let times: Vec<_> = replay.recording.events.iter().map(|(at, _)| *at).collect();
+            assert!(times.is_sorted());
+            assert!(Duration::from_millis(*times.last().unwrap() as u64) < DURATION);
+
+            let (end, pointers) = replay.go_to(DURATION);
+            assert_eq!((end.board, end.score), (game.board, replay.recording.score));
+            assert_eq!(pointers.keys().collect::<Vec<_>>(), [&BOT]);
+            assert_eq!(replay.team().total(), replay.recording.score);
+            assert!(replay.is_all_bots());
+        }
     }
 }

@@ -53,7 +53,13 @@ fn game_finished_setup(
     internal_game_state: Res<InternalGameState>,
     session: Res<Session>,
     team: Res<TeamStats>,
+    playback: Res<Playback>,
 ) {
+    let was_bot = session.mode == Mode::Replay && playback.is_all_bots();
+    let (verdict, retry_text) = match was_bot {
+        true => ("That was the bot. Can you beat it?", "Play this map"),
+        false => ("good job?? or bad job nice", "Retry"),
+    };
     let shown_at = time.elapsed();
     commands
         .spawn((OnFinished { shown_at }, background(!team.is_empty())))
@@ -69,7 +75,7 @@ fn game_finished_setup(
                 texts.spawn((score, TextFont::from_font_size(64.)));
                 let map = map_name(session.round.map);
                 texts.spawn((
-                    Text::new(format!("good job?? or bad job nice\nMap {map}")),
+                    Text::new(format!("{verdict}\nMap {map}")),
                     TextLayout::justify(Justify::Center),
                 ));
                 if !team.is_empty() {
@@ -78,7 +84,7 @@ fn game_finished_setup(
             });
             parent.spawn(column()).with_children(|buttons| {
                 let retry = (ReultsButtonAction::Retry, AutoFocus);
-                spawn_button(buttons, retry, SIZE, "Retry");
+                spawn_button(buttons, retry, SIZE, retry_text);
                 for (action, text) in [
                     (ReultsButtonAction::NewMap, "New map"),
                     (ReultsButtonAction::Replay, "Watch replay"),
@@ -199,8 +205,13 @@ fn results_action(
             let score = internal_game_state.0.score;
             let map = map_name(session.round.map);
             let path = Route::Maps(Some(session.round.map)).path();
+            let (who, whom) = match session.mode {
+                Mode::Replay if playback.is_all_bots() => ("The bot", "it"),
+                Mode::Replay if playback.is_bots() => ("The bot and I", "us"),
+                _ => ("I", "me"),
+            };
             let copied = clipboard.set_text(format!(
-                "I scored {score} on map {map} in Squaregg! Beat me: {WEBSITE}{path}"
+                "{who} scored {score} on map {map} in Squaregg! Beat {whom}: {WEBSITE}{path}"
             ));
             let mut texts = texts.iter_many_mut(children);
             if let Some(Ok(mut text)) = texts.fetch_next() {
