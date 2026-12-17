@@ -647,8 +647,14 @@ mod tests {
         };
 
         let mut go_to = |ms| playback.go_to(Duration::from_millis(ms)).0;
-        assert_eq!((go_to(1500).board, go_to(1500).score), (shown.board, 4));
-        assert_eq!((go_to(2500).board, go_to(2500).score), (real.board, 0));
+        assert_eq!(
+            (go_to(1500).rules.board, go_to(1500).score),
+            (shown.rules.board, 4)
+        );
+        assert_eq!(
+            (go_to(2500).rules.board, go_to(2500).score),
+            (real.rules.board, 0)
+        );
     }
 
     #[test]

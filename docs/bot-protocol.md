@@ -152,3 +152,27 @@ A pop gives the sum of:
 > {"type":"popped","position":2,"area":{"left":0,"right":1,"lower":0,"upper":0},"own":true,"combo":0,"score":4,"left_ms":198500}
 > {"type":"suggest","position":2,"think_ms":500}
 ```
+
+## Adding your own bot
+
+1. Copy [`web/bots/example`](../web/bots/example), a bot in 60 lines of JavaScript that pops the first eggs it finds, to
+   `web/bots/<your bot>`. Everything that a bot needs has to be in its folder.
+2. Make it better. It can be in any language that runs in a Web Worker, for instance compiled to WebAssembly as
+   [ours](../crates/squaregg_bot) is.
+3. Add it to [`web/bots/bots.json`](../web/bots/bots.json), where `worker` is the path of its script from there:
+
+   ```json
+   { "id": "your-bot", "name": "Your Bot", "author": "You", "worker": "your-bot/worker.js" }
+   ```
+4. Open a pull request. Say how many points it gets on some maps and how long it thinks for that.
+
+A bot gets the time of one processor core, and on a phone that is a slow one. The game ends a bot that takes too long to
+answer, so look at new messages while it thinks: a worker only gets them when its script is not busy.
+
+To try a bot without the game, start it from the console of the browser on the page of the game:
+
+```js
+bot = new Worker("bots/example/worker.js", { type: "module" });
+bot.onmessage = ({ data }) => console.log(data);
+bot.postMessage({ type: "rules", rows: 11, cols: 18, target: 10, seconds: 200, scoring: "standard" });
+```

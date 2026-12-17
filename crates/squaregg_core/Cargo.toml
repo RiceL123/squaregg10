@@ -26,6 +26,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_settings",
 ] }
 rand = "0.10"
+squaregg_rules = { path = "../squaregg_rules" }
 ewebsock = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
