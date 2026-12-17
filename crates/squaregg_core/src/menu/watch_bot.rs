@@ -7,7 +7,6 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 use crate::{
     background::PANEL_COLOR,
     button::{spawn_button, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     game::{
         bot::{plan::Plan, Bot},
         replay::{Playback, Recording},
@@ -21,10 +20,7 @@ use super::{maps::MapToShow, settings::GameConfig, MenuButtonAction, MenuState};
 
 pub fn watch_bot_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::WatchBot), setup)
-        .add_systems(
-            OnExit(MenuState::WatchBot),
-            (despawn_screen::<OnWatchBotScreen>, stop),
-        )
+        .add_systems(OnExit(MenuState::WatchBot), stop)
         .add_systems(
             Update,
             (think, show_progress)
@@ -46,9 +42,6 @@ struct Thinking {
 
 /// A longer look at the board finds more points, but nobody wants to wait for long.
 const THINK: Duration = Duration::from_secs(5);
-
-#[derive(Component)]
-struct OnWatchBotScreen;
 
 #[derive(Component)]
 struct ProgressText;
@@ -79,7 +72,7 @@ fn setup(
 
     commands
         .spawn((
-            OnWatchBotScreen,
+            DespawnOnExit(MenuState::WatchBot),
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,

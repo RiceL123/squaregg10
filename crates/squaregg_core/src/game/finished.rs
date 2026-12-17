@@ -9,7 +9,6 @@ use bevy::{
 
 use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
-    despawn_screen,
     layout::{Arranged, Layout, Touchscreen},
     route::Route,
     SystemState,
@@ -32,12 +31,11 @@ pub fn finished_plugin(app: &mut App) {
         )
             .chain(),
     )
-    .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
     .add_observer(results_action);
 }
 
-// recurisvely despawn onFinished elements on exit
 #[derive(Component)]
+#[require(DespawnOnExit::<GameState>(GameState::Finished))]
 struct OnFinished {
     shown_at: Duration,
 }

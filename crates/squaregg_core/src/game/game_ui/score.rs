@@ -1,7 +1,6 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    despawn_screen,
     game::{
         session::{map_name, Session},
         view::HudPosition,
@@ -17,17 +16,15 @@ pub fn score_plugin(app: &mut App) {
         .add_systems(
             Update,
             (show_score, show_map).run_if(in_state(SystemState::Game)),
-        )
-        .add_systems(
-            OnExit(SystemState::Game),
-            (despawn_screen::<ScoreText>, despawn_screen::<MapText>),
         );
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct ScoreText;
 
 #[derive(Component)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct MapText;
 
 fn score_setup(mut commands: Commands) {

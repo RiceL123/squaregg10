@@ -5,22 +5,14 @@ use bevy::{input_focus::AutoFocus, prelude::*};
 use crate::{
     background::PANEL_COLOR,
     button::{spawn_button, BUTTON_SIZE, NORMAL_BUTTON},
-    despawn_screen,
     layout::{Arranged, Layout},
 };
 
 use super::{MenuButtonAction, MenuState};
 
 pub fn about_plugin(app: &mut App) {
-    app.add_systems(OnEnter(MenuState::About), about_setup)
-        .add_systems(
-            OnExit(MenuState::About),
-            despawn_screen::<OnAboutMenuScreen>,
-        );
+    app.add_systems(OnEnter(MenuState::About), about_setup);
 }
-
-#[derive(Component)]
-struct OnAboutMenuScreen;
 
 struct Project {
     name: &'static str,
@@ -114,7 +106,7 @@ fn about_setup(mut commands: Commands, layout: Res<Layout>) {
     let credits_size = if layout.is_phone() { SMALL_TEXT } else { 20. };
 
     commands
-        .spawn((OnAboutMenuScreen, Arranged::new(background)))
+        .spawn((DespawnOnExit(MenuState::About), Arranged::new(background)))
         .with_children(|parent| {
             parent.spawn(Arranged::new(top)).with_children(|top| {
                 let back = (MenuButtonAction::MainMenu, AutoFocus);

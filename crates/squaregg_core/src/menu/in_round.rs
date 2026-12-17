@@ -6,7 +6,6 @@ use bevy::{input_focus::AutoFocus, prelude::*};
 use crate::{
     background::PANEL_COLOR,
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     game::{
         clock_text,
         replay_bar::Paused,
@@ -20,7 +19,6 @@ use super::{MenuButtonAction, MenuState};
 
 pub fn in_round_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::InRound), setup)
-        .add_systems(OnExit(MenuState::InRound), despawn_screen::<OnInRoundMenu>)
         .add_systems(OnEnter(GameState::Finished), close)
         .add_systems(
             Update,
@@ -31,9 +29,6 @@ pub fn in_round_plugin(app: &mut App) {
                 .chain(),
         );
 }
-
-#[derive(Component)]
-struct OnInRoundMenu;
 
 /// Stays while the player looks at one of the other screens.
 #[derive(Component)]
@@ -72,7 +67,7 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
     };
     commands
         .spawn((
-            OnInRoundMenu,
+            DespawnOnExit(MenuState::InRound),
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,

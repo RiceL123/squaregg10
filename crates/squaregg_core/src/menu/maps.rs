@@ -4,7 +4,6 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     game::session::Session,
     layout::Touchscreen,
     SystemState,
@@ -19,16 +18,12 @@ use super::{
 pub fn maps_plugin(app: &mut App) {
     app.init_resource::<MapToShow>()
         .add_systems(OnEnter(MenuState::Maps), maps_setup)
-        .add_systems(OnExit(MenuState::Maps), despawn_screen::<OnMapsScreen>)
         .add_observer(play_map);
 }
 
 /// The one from a link, until it has been shown.
 #[derive(Resource, Default)]
 pub struct MapToShow(pub Option<u32>);
-
-#[derive(Component)]
-struct OnMapsScreen;
 
 #[derive(Component)]
 enum MapButton {
@@ -62,7 +57,7 @@ fn maps_setup(
     };
     spawn_number_screen(
         &mut commands,
-        OnMapsScreen,
+        DespawnOnExit(MenuState::Maps),
         touchscreen.0,
         ("Map", map),
         explanation,

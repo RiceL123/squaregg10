@@ -16,7 +16,6 @@ use crate::{
         button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE, COMPACT_BUTTON_SIZE,
         NORMAL_BUTTON,
     },
-    despawn_screen,
     eggs::{EggImages, NUMBERS},
     layout::{Arranged, Layout},
     sfx::Sfx,
@@ -34,10 +33,6 @@ use super::{
 pub fn own_skin_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::OwnSkin), (put_on, setup).chain())
         .add_systems(
-            OnExit(MenuState::OwnSkin),
-            despawn_screen::<OnOwnSkinScreen>,
-        )
-        .add_systems(
             Update,
             (change_with_keys, show_own, mark_selected)
                 .chain()
@@ -47,9 +42,6 @@ pub fn own_skin_plugin(app: &mut App) {
         .add_observer(drag_over_swatch)
         .add_observer(surprise);
 }
-
-#[derive(Component)]
-struct OnOwnSkinScreen;
 
 #[derive(Component)]
 struct SurpriseButton;
@@ -150,7 +142,7 @@ const EGG_SIZE: f32 = 2. * STRIP_HEIGHT;
 
 fn setup(mut commands: Commands, eggs: Res<EggImages>, choice: Res<SkinChoice>) {
     commands
-        .spawn((OnOwnSkinScreen, Arranged::new(background)))
+        .spawn((DespawnOnExit(MenuState::OwnSkin), Arranged::new(background)))
         .with_children(|screen| {
             screen.spawn(Arranged::new(column)).with_children(|top| {
                 let back = (MenuButtonAction::Skins, AutoFocus);

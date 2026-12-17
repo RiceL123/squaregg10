@@ -34,7 +34,6 @@ use super::{
     conversions::cell_center,
     hint::{Hint, Shake},
     input::Selection,
-    OnBoard,
 };
 
 pub fn tiles_plugin(app: &mut App) {
@@ -205,7 +204,7 @@ fn spawn_tiles(
         let material = materials.add(tile_material(raised, &hint, &eggs));
         commands.spawn((
             Tiles { raised },
-            OnBoard,
+            DespawnOnExit(GameState::Playing),
             drawn(mesh.clone(), material),
             Transform::from_xyz(0., 0., z),
         ));

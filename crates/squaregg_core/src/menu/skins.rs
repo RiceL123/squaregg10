@@ -11,7 +11,6 @@ use bevy::{
 use crate::{
     background::PANEL_COLOR,
     button::{button, spawn_button, BUTTON_SIZE},
-    despawn_screen,
     eggs::{sample_image, Egg, EggImages, EggSource, NUMBERS, PAINT_TIME, SAMPLE, SAMPLE_ASPECT},
     layout::{Arranged, Layout},
     skin_choice::{Look, SkinChoice},
@@ -22,7 +21,6 @@ use super::{MenuButtonAction, MenuState};
 
 pub fn skins_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Skins), open)
-        .add_systems(OnExit(MenuState::Skins), despawn_screen::<OnSkinsScreen>)
         .add_systems(
             Update,
             (
@@ -36,6 +34,7 @@ pub fn skins_plugin(app: &mut App) {
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<MenuState>(MenuState::Skins))]
 struct OnSkinsScreen;
 
 /// Puts the skin on.

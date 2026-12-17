@@ -4,7 +4,6 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     game::coop::{CurrentRoom, NextRoom, RoomChoice},
     layout::Touchscreen,
 };
@@ -16,12 +15,8 @@ use super::{
 
 pub fn rooms_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Rooms), rooms_setup)
-        .add_systems(OnExit(MenuState::Rooms), despawn_screen::<OnRoomsScreen>)
         .add_observer(change_room);
 }
-
-#[derive(Component)]
-struct OnRoomsScreen;
 
 #[derive(Component)]
 enum RoomButton {
@@ -49,7 +44,7 @@ fn rooms_setup(mut commands: Commands, room: Res<CurrentRoom>, touchscreen: Res<
     };
     spawn_number_screen(
         &mut commands,
-        OnRoomsScreen,
+        DespawnOnExit(MenuState::Rooms),
         touchscreen.0,
         ("Room", room.number().unwrap_or(0)),
         explanation,

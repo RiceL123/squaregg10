@@ -4,7 +4,6 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    despawn_screen,
     game::{
         pointers::player_color,
         session::{Mode, Session},
@@ -21,7 +20,6 @@ use super::action_text::{AREA_COLOR, COMBO_COLOR};
 
 pub fn live_stats_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), setup)
-        .add_systems(OnExit(SystemState::Game), despawn_screen::<LiveStats>)
         .add_systems(
             Update,
             (
@@ -33,6 +31,7 @@ pub fn live_stats_plugin(app: &mut App) {
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct LiveStats;
 
 /// A line of it, which is a span of its own for the colour.

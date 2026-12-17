@@ -2,13 +2,12 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::{despawn_screen, sfx::Sfx, SystemState};
+use crate::{sfx::Sfx, SystemState};
 
 use super::{session::Session, GameState};
 
 pub fn starting_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Starting), game_starting_setup)
-        .add_systems(OnExit(GameState::Starting), despawn_screen::<OnStarting>)
         .add_systems(
             Update,
             countdown
@@ -17,10 +16,6 @@ pub fn starting_plugin(app: &mut App) {
                 .run_if(in_state(SystemState::Game)),
         );
 }
-
-// recurisvely despawn onstarting elements on exit
-#[derive(Component)]
-struct OnStarting;
 
 #[derive(Component)]
 struct CountdownText;
@@ -32,7 +27,11 @@ struct StartingTimer(Timer);
 fn game_starting_setup(mut commands: Commands, session: Res<Session>) {
     commands
         // behind the menu that can be opened on top of the round
-        .spawn((OnStarting, background(), GlobalZIndex(-2)))
+        .spawn((
+            DespawnOnExit(GameState::Starting),
+            background(),
+            GlobalZIndex(-2),
+        ))
         .with_children(|parent| {
             parent.spawn((
                 CountdownText,

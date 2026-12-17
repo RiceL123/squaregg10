@@ -3,7 +3,6 @@
 use bevy::prelude::*;
 
 use crate::{
-    despawn_screen,
     game::{
         playing::{SelectionRejected, TilesPoppedEvent},
         replay::BoardReplaced,
@@ -23,11 +22,11 @@ pub fn action_text_plugin(app: &mut App) {
         .add_observer(show_rejected)
         .add_observer(clear)
         .add_systems(OnEnter(GameState::Playing), show_go)
-        .add_systems(Update, animate)
-        .add_systems(OnExit(SystemState::Game), despawn_screen::<ActionText>);
+        .add_systems(Update, animate);
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct ActionText {
     age: f32,
     start: Vec2,

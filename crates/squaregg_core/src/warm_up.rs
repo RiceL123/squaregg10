@@ -7,14 +7,14 @@ use bevy::{
     render::{render_resource::PipelineCache, MainWorld, RenderApp},
 };
 
-use crate::{despawn_screen, eggs::EggImages};
+use crate::eggs::EggImages;
 
 pub fn warm_up_plugin(app: &mut App) {
     app.init_resource::<PipelinesReady>()
         .add_systems(Startup, draw_once)
         .add_systems(
             Update,
-            despawn_screen::<WarmUp>
+            clear_away
                 .run_if(any_with_component::<WarmUp>)
                 // the board joins in once those have loaded
                 .run_if(resource_exists::<EggImages>)
@@ -54,5 +54,11 @@ fn draw_once(mut commands: Commands) {
     for (size, text) in [(160., "123GO!"), (28., "Score: 0123456789")] {
         let font = TextFont::from_font_size(size);
         commands.spawn((WarmUp, Text2d::new(text), font));
+    }
+}
+
+fn clear_away(mut commands: Commands, drawn: Query<Entity, With<WarmUp>>) {
+    for entity in &drawn {
+        commands.entity(entity).despawn();
     }
 }

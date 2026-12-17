@@ -9,7 +9,6 @@ use bevy::{
 
 use crate::{
     button::{button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     eggs::EggImages,
     game::{
         coop, go_home,
@@ -54,12 +53,7 @@ pub fn menu_plugin(app: &mut App) {
                 .run_if(resource_added::<EggImages>)
                 .run_if(in_state(SystemState::Menu)),
         )
-        .add_systems(
-            OnExit(SystemState::Menu),
-            despawn_screen::<OnMainMenuScreen>,
-        )
         .add_systems(OnEnter(MenuState::Main), main_menu_setup)
-        .add_systems(OnExit(MenuState::Main), despawn_screen::<OnMainMenuScreen>)
         .add_plugins((
             settings::settings_plugin,
             about::about_plugin,
@@ -185,9 +179,6 @@ fn menu_setup(
     });
 }
 
-#[derive(Component)]
-pub struct OnMainMenuScreen;
-
 // All actions that can be triggered from a button click
 #[derive(Component, Clone, Copy)]
 pub enum MenuButtonAction {
@@ -228,7 +219,7 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
     let button_slide = |index| button_slide(index, &layout);
 
     commands
-        .spawn((OnMainMenuScreen, Arranged::new(background)))
+        .spawn((DespawnOnExit(MenuState::Main), Arranged::new(background)))
         .with_children(|background| {
             background
                 .spawn(Arranged::new(menu_art_container))

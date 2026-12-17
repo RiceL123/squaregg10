@@ -7,7 +7,6 @@ use bevy::prelude::*;
 
 use crate::{
     controls::{Action, ActionInput},
-    despawn_screen,
     menu::{no_menu, MenuState},
 };
 
@@ -23,10 +22,7 @@ use super::{
 pub fn scrubber_plugin(app: &mut App) {
     app.init_resource::<Scrubber>()
         .add_systems(OnEnter(GameState::Playing), spawn_handle.run_if(is_replay))
-        .add_systems(
-            OnExit(GameState::Playing),
-            (despawn_screen::<Handle>, let_go),
-        )
+        .add_systems(OnExit(GameState::Playing), let_go)
         .add_systems(OnEnter(MenuState::InRound), let_go)
         .add_systems(
             Update,
@@ -60,6 +56,7 @@ pub fn is_scrubbing(scrubber: Res<Scrubber>) -> bool {
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<GameState>(GameState::Playing))]
 struct Handle;
 
 const RADIUS: f32 = 11.;

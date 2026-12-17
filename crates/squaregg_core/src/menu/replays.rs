@@ -3,7 +3,6 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 use crate::{
     background::PANEL_COLOR,
     button::{button_list, spawn_button, BUTTON_SIZE},
-    despawn_screen,
     game::{
         replay::{Playback, SavedReplays},
         session::{map_name, Session},
@@ -15,15 +14,8 @@ use super::{MenuButtonAction, MenuState};
 
 pub fn replays_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Replays), replays_setup)
-        .add_systems(
-            OnExit(MenuState::Replays),
-            despawn_screen::<OnReplaysScreen>,
-        )
         .add_observer(watch_replay);
 }
-
-#[derive(Component)]
-struct OnReplaysScreen;
 
 /// With the position in the list of saved replays.
 #[derive(Component)]
@@ -36,7 +28,7 @@ fn replays_setup(mut commands: Commands, saved: Res<SavedReplays>) {
     let replays = saved.load();
     commands
         .spawn((
-            OnReplaysScreen,
+            DespawnOnExit(MenuState::Replays),
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,

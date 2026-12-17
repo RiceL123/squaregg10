@@ -4,20 +4,15 @@ use crate::{
     background::PANEL_COLOR,
     button::{button_list, spawn_button, BUTTON_SIZE},
     controls::{Action, Controls, Rebinding},
-    despawn_screen,
 };
 
 use super::{MenuButtonAction, MenuState};
 
 pub fn settings_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Settings), settings_setup)
-        .add_systems(
-            OnExit(MenuState::Settings),
-            (
-                despawn_screen::<OnSettingsMenuScreen>,
-                |mut commands: Commands| commands.remove_resource::<Rebinding>(),
-            ),
-        )
+        .add_systems(OnExit(MenuState::Settings), |mut commands: Commands| {
+            commands.remove_resource::<Rebinding>()
+        })
         .add_systems(Update, show_bindings.run_if(in_state(MenuState::Settings)))
         // after everything in Update has seen that the pressed key belongs to the rebinding
         .add_systems(PostUpdate, rebind.run_if(resource_exists::<Rebinding>))
@@ -25,9 +20,6 @@ pub fn settings_plugin(app: &mut App) {
         .add_observer(reset_controls)
         .insert_resource(GameConfig::default());
 }
-
-#[derive(Component)]
-struct OnSettingsMenuScreen;
 
 #[derive(Component)]
 struct RebindButton(Action);
@@ -55,7 +47,7 @@ const GAP: f32 = 10.;
 
 fn settings_setup(mut commands: Commands) {
     commands
-        .spawn((OnSettingsMenuScreen, background()))
+        .spawn((DespawnOnExit(MenuState::Settings), background()))
         .with_children(|parent| {
             let back = (MenuButtonAction::MainMenu, AutoFocus);
             spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");

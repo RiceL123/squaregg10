@@ -9,7 +9,6 @@ use bevy::{
 use crate::{
     button::{COMPACT_BUTTON_SIZE, NORMAL_BUTTON, SELECTED_BUTTON},
     controls::{Action, ActionInput},
-    despawn_screen,
     layout::{Layout, Touchscreen},
     menu::no_menu,
     sfx::Sfx,
@@ -47,13 +46,10 @@ pub fn replay_bar_plugin(app: &mut App) {
         )
         .add_systems(
             OnExit(GameState::Playing),
-            (
-                despawn_screen::<ReplayBar>,
-                |mut time: ResMut<Time<Virtual>>, mut paused: ResMut<Paused>| {
-                    time.set_relative_speed(1.);
-                    paused.0 = false;
-                },
-            ),
+            |mut time: ResMut<Time<Virtual>>, mut paused: ResMut<Paused>| {
+                time.set_relative_speed(1.);
+                paused.0 = false;
+            },
         );
 }
 
@@ -64,9 +60,6 @@ pub struct Paused(pub bool);
 pub fn is_paused(paused: Res<Paused>) -> bool {
     paused.0
 }
-
-#[derive(Component)]
-struct ReplayBar;
 
 #[derive(Component)]
 struct BarText;
@@ -115,7 +108,7 @@ const WIDE: f32 = 1200.;
 
 fn spawn(mut commands: Commands) {
     commands.spawn((
-        ReplayBar,
+        DespawnOnExit(GameState::Playing),
         Node {
             position_type: PositionType::Absolute,
             bottom: Val::Px(2.),

@@ -2,7 +2,6 @@ use bevy::prelude::*;
 use conversions::{area_rect, cover};
 use input::CursorSprite;
 
-use crate::despawn_screen;
 use crate::game::coop::CoopPlayers;
 use crate::game::playing::{BoardCorrectedEvent, TilesPoppedEvent};
 use crate::game::pointers::player_color;
@@ -22,7 +21,6 @@ mod tiles;
 pub fn board_plugin(app: &mut App) {
     // if board_setup scheduled on OnEnter(SystemState::Playing), tiles might render previous board
     app.add_systems(OnEnter(GameState::Playing), board_setup)
-        .add_systems(OnExit(GameState::Playing), despawn_screen::<OnBoard>)
         .add_plugins((input::input_plugin, hint::hint_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
         .add_observer(correct_board)
@@ -30,18 +28,14 @@ pub fn board_plugin(app: &mut App) {
         .add_observer(show_last_area);
 }
 
-/// Everything that is cleared away when the round ends.
-#[derive(Component, Default)]
-struct OnBoard;
-
 /// The current selection.
 #[derive(Component)]
-#[require(OnBoard)]
+#[require(DespawnOnExit::<GameState>(GameState::Playing))]
 struct Rectangle;
 
 /// The area that was popped last, which the next one has to touch for a combo.
 #[derive(Component)]
-#[require(OnBoard)]
+#[require(DespawnOnExit::<GameState>(GameState::Playing))]
 struct PrevRectangle;
 
 pub const SELECTION_COLOR: Color = Color::srgba(0.2, 0.8, 0.7, 0.55);
@@ -76,7 +70,7 @@ fn board_setup(
     ));
     commands.spawn((
         CursorSprite,
-        OnBoard,
+        DespawnOnExit(GameState::Playing),
         Sprite::from_color(Color::srgb(1., 0.88, 0.45), Vec2::ONE),
         Transform::from_scale(Vec2::splat(config.tile_size + config.tile_gap).extend(1.)),
         Visibility::Hidden,

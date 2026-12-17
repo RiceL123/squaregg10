@@ -132,7 +132,6 @@ fn show_route(
     }
 
     let route = match system_state.get() {
-        SystemState::Splash => return,
         SystemState::Game => match session.mode {
             Mode::Solo => Route::Play(session.round.map),
             Mode::Coop => Route::Coop(room.number()),

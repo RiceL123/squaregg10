@@ -3,7 +3,6 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    despawn_screen,
     game::{
         bot::advice::Advice,
         replay_bar::is_paused,
@@ -20,7 +19,6 @@ use super::HUD_HEIGHT;
 
 pub fn timer_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), timer_setup)
-        .add_systems(OnExit(SystemState::Game), despawn_screen::<OnTimer>)
         .add_systems(
             Update,
             run_timer
@@ -41,9 +39,6 @@ pub fn timer_plugin(app: &mut App) {
 }
 
 #[derive(Component)]
-struct OnTimer;
-
-#[derive(Component)]
 struct Clock;
 
 #[derive(Component)]
@@ -59,7 +54,7 @@ const HURRY_COLOR: Color = Color::srgb(0.94, 0.31, 0.24);
 
 fn timer_setup(mut commands: Commands) {
     commands.spawn((
-        OnTimer,
+        DespawnOnExit(SystemState::Game),
         Clock,
         Text2d::default(),
         TextFont {
@@ -76,7 +71,7 @@ fn timer_setup(mut commands: Commands) {
 
     let bar = |color, z| {
         (
-            OnTimer,
+            DespawnOnExit(SystemState::Game),
             Sprite::from_color(color, Vec2::new(1., BAR_HEIGHT)),
             Anchor::CENTER_LEFT,
             Transform::from_xyz(0., 0., z),

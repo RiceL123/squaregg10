@@ -15,7 +15,6 @@ use serde::Deserialize;
 use crate::{
     background::PANEL_COLOR,
     button::{button_list, spawn_button, BUTTON_SIZE, COMPACT_BUTTON_SIZE},
-    despawn_screen,
     layout::Touchscreen,
     menu::{MenuButtonAction, MenuState},
     route::Route,
@@ -59,7 +58,6 @@ pub fn coop_plugin(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(OnExit(MenuState::Coop), despawn_screen::<OnLobby>)
         .add_systems(OnEnter(MenuState::Main), disconnect)
         .add_systems(
             Update,
@@ -72,7 +70,6 @@ pub fn coop_plugin(app: &mut App) {
             ),
         )
         .add_systems(OnEnter(GameState::Playing), team_setup.run_if(is_coop))
-        .add_systems(OnExit(GameState::Playing), despawn_screen::<TeamText>)
         .add_observer(lobby_action)
         .add_observer(bot_action)
         .add_observer(change_room)
@@ -461,9 +458,6 @@ fn send_pointer(
 }
 
 #[derive(Component)]
-struct OnLobby;
-
-#[derive(Component)]
 struct LobbyText;
 
 /// Starts the round, or connects again when that failed.
@@ -482,7 +476,7 @@ struct BotButton;
 fn lobby_setup(mut commands: Commands) {
     commands
         .spawn((
-            OnLobby,
+            DespawnOnExit(MenuState::Coop),
             Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -696,6 +690,7 @@ fn link_to(room: u32) -> String {
 }
 
 #[derive(Component)]
+#[require(DespawnOnExit::<GameState>(GameState::Playing))]
 struct TeamText;
 
 fn team_setup(mut commands: Commands) {

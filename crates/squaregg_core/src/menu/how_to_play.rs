@@ -4,7 +4,6 @@ use crate::{
     background::PANEL_COLOR,
     button::{spawn_button, BUTTON_SIZE},
     controls::{Action, Controls},
-    despawn_screen,
     eggs::EggImages,
     game::{
         game_ui::action_text::{AREA_COLOR, COMBO_COLOR},
@@ -19,15 +18,8 @@ use super::{
 };
 
 pub fn how_to_play_plugin(app: &mut App) {
-    app.add_systems(OnEnter(MenuState::HowToPlay), how_to_play_setup)
-        .add_systems(
-            OnExit(MenuState::HowToPlay),
-            despawn_screen::<OnHowToPlayScreen>,
-        );
+    app.add_systems(OnEnter(MenuState::HowToPlay), how_to_play_setup);
 }
-
-#[derive(Component)]
-struct OnHowToPlayScreen;
 
 const WIDEST_PANEL: f32 = 944.;
 
@@ -86,7 +78,7 @@ fn how_to_play_setup(
 
     commands
         .spawn((
-            OnHowToPlayScreen,
+            DespawnOnExit(MenuState::HowToPlay),
             Arranged::new(|layout| Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,

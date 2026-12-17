@@ -7,7 +7,6 @@ use bevy::{
 };
 
 use crate::{
-    despawn_screen,
     game::{
         go_home,
         scrubber::{is_scrubbing, ScrubberSystems},
@@ -25,7 +24,6 @@ use super::HUD_HEIGHT;
 pub fn hud_buttons_plugin(app: &mut App) {
     app.add_systems(Startup, warm_up)
         .add_systems(OnEnter(SystemState::Game), spawn)
-        .add_systems(OnExit(SystemState::Game), despawn_screen::<HudButton>)
         .add_systems(
             Update,
             // the results have their own buttons
@@ -38,6 +36,7 @@ pub fn hud_buttons_plugin(app: &mut App) {
 }
 
 #[derive(Component, Clone, Copy)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 enum HudButton {
     Home,
     Menu,

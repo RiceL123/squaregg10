@@ -15,14 +15,12 @@ mod route;
 mod sfx;
 mod skin_choice;
 mod skins;
-mod splash;
 #[cfg(target_arch = "wasm32")]
 mod straight_to_screen;
 mod warm_up;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
 pub enum SystemState {
-    Splash,
     #[default]
     Menu,
     Game,
@@ -65,7 +63,6 @@ fn main() {
             eggs::eggs_plugin,
             background::background_plugin,
             sfx::sfx_plugin,
-            splash::splash_plugin,
             menu::menu_plugin,
             game::game_plugin,
             route::route_plugin,
@@ -83,11 +80,4 @@ fn setup(mut commands: Commands) {
         #[cfg(target_arch = "wasm32")]
         straight_to_screen::render_graph(),
     ));
-}
-
-// Generic system that takes a component as a parameter, and will despawn all entities with that component
-pub fn despawn_screen<T: Component>(to_despawn: Query<Entity, With<T>>, mut commands: Commands) {
-    for entity in &to_despawn {
-        commands.entity(entity).despawn();
-    }
 }
