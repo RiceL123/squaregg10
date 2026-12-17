@@ -15,6 +15,8 @@ use slide_in::SlideIn;
 
 mod about;
 mod how_to_play;
+#[cfg(target_arch = "wasm32")]
+mod links;
 mod maps;
 mod replays;
 pub(crate) mod settings;
@@ -49,6 +51,9 @@ pub fn menu_plugin(app: &mut App) {
             slide_in::slide_in_plugin,
         ))
         .add_observer(menu_action);
+
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(links::links_plugin);
 }
 
 #[derive(Resource)]

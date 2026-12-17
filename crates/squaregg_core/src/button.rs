@@ -12,7 +12,7 @@ use bevy::{
 use crate::{
     controls::Rebinding,
     eggs::EggImages,
-    layout::{Arranged, Layout, Touchscreen},
+    layout::{Arranged, Layout},
     menu::slide_in::SlideIn,
     sfx::Sfx,
 };
@@ -270,17 +270,12 @@ type Places<'w, 's> = Query<
 fn place_eggs(
     time: Res<Time>,
     layout: Res<Layout>,
-    touchscreen: Res<Touchscreen>,
     buttons: Places,
     mut eggs: Query<(&ChildOf, &SideEgg, &mut Node, &mut UiTransform)>,
 ) {
     const ROOM: f32 = EGG_SIZE + EGG_GAP + EGG_BOB;
     for (child_of, SideEgg(side), mut node, mut transform) in &mut eggs {
-        // a monitor always has room
-        let room = match touchscreen.0 || layout.portrait || layout.is_low() {
-            true => room_beside(child_of.parent(), &layout, &buttons),
-            false => ROOM,
-        };
+        let room = room_beside(child_of.parent(), &layout, &buttons);
         // where it's tight they are smaller, and closer to the button
         let size = EGG_SIZE.min(0.62 * room);
         let looseness = ((room - size) / (ROOM - EGG_SIZE)).min(1.);
