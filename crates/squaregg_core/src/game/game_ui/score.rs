@@ -42,7 +42,7 @@ fn score_setup(mut commands: Commands) {
         HudPosition {
             side: -1.,
             offset: Vec2::new(hud_buttons::WIDTH, HUD_HEIGHT),
-            stretch: false,
+            stretch: None,
         },
     ));
     commands.spawn((
@@ -58,7 +58,7 @@ fn score_setup(mut commands: Commands) {
         HudPosition {
             side: 1.,
             offset: Vec2::new(-90., HUD_HEIGHT),
-            stretch: false,
+            stretch: None,
         },
     ));
 }

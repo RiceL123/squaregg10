@@ -14,6 +14,7 @@ mod skins;
 mod splash;
 #[cfg(target_arch = "wasm32")]
 mod straight_to_screen;
+mod warm_up;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
 pub enum SystemState {
@@ -62,6 +63,7 @@ fn main() {
             menu::menu_plugin,
             game::game_plugin,
             route::route_plugin,
+            warm_up::warm_up_plugin,
         ))
         .run();
 }

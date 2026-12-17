@@ -1,43 +1,41 @@
 defmodule SquareggSite.Chat do
-  use Ecto.Schema
-  import Ecto.Changeset
-  import Ecto.Query
+  @moduledoc """
+  The chat on the front page.
+  """
+
+  import Ecto.Query, warn: false
+
+  alias SquareggSite.Chat.Message
   alias SquareggSite.Repo
-  alias SquareggSite.Chat
 
-  schema "chat" do
-    field :user, :string
-    field :message, :string
-
-    timestamps(type: :utc_datetime)
-  end
-
-  def changeset(post, attrs) do
-    post
-    |> cast(attrs, [:user, :message])
-    |> validate_required([:user, :message])
-  end
-
+  @doc """
+  Sends `{:created, message}` to the calling process for every new message.
+  """
   def subscribe do
     Phoenix.PubSub.subscribe(SquareggSite.PubSub, "chat")
   end
 
-  defp broadcast({:error, _reason} = error, _event), do: error
-
-  defp broadcast({:ok, score}, event) do
-    Phoenix.PubSub.broadcast(SquareggSite.PubSub, "chat", {event, score})
-    {:ok, score}
+  @doc """
+  The newest messages, newest first.
+  """
+  def list_recent_messages(limit) do
+    Repo.all(from m in Message, order_by: [desc: m.id], limit: ^limit)
   end
 
-  def get_chat do
-    query = from(message in Chat)
-    Repo.all(query |> reverse_order())
+  @doc """
+  Saves a message of this user, and tells everyone who subscribed.
+  """
+  def create_message(user, attrs) do
+    with {:ok, message} <- %Message{user: user} |> Message.changeset(attrs) |> Repo.insert() do
+      Phoenix.PubSub.broadcast(SquareggSite.PubSub, "chat", {:created, message})
+      {:ok, message}
+    end
   end
 
-  def insert(user, message) do
-    %Chat{user: user, message: message}
-    |> Chat.changeset(%{})
-    |> Repo.insert()
-    |> broadcast(:insert)
+  @doc """
+  A changeset for the form that a message is written in.
+  """
+  def change_message(attrs \\ %{}) do
+    Message.changeset(%Message{}, attrs)
   end
 end

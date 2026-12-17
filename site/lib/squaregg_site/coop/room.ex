@@ -3,6 +3,9 @@ defmodule SquareggSite.Coop.Room do
   The one co-op room of this server: who is in it and the round they are playing.
 
   Players are processes. Each one gets `{:coop, event, payload}` messages from when it joins until it exits.
+
+  These don't go over the topic of the channel, as Phoenix only subscribes a channel to that once its `join` is
+  done. What pops between the answer of `join/0` and then would be missing on the board of that player.
   """
 
   use GenServer
@@ -55,7 +58,7 @@ defmodule SquareggSite.Coop.Room do
     state = put_in(state.players[pid], player)
     broadcast(state, "players", %{players: player_list(state)})
 
-    joined = %{players: player_list(state), round: round_payload(state.round)}
+    joined = %{players: player_list(state), round: round_payload(state)}
     {:reply, Map.merge(player, joined), state}
   end
 
@@ -63,9 +66,11 @@ defmodule SquareggSite.Coop.Room do
     with %{^pid => player} <- state.players,
          true <- playing?(state.round),
          {:ok, {game, popped}} <- Game.pop(state.round.game, area) do
-      broadcast(state, "popped", Map.put(popped, :player, player.id))
       stats = count(state.round.stats, player.number, popped)
-      {:reply, :ok, %{state | round: %{state.round | game: game, stats: stats}}}
+      state = %{state | round: %{state.round | game: game, stats: stats}}
+      popped = Map.merge(popped, %{player: player.id, stats: stats_payload(state)})
+      broadcast(state, "popped", popped)
+      {:reply, :ok, state}
     else
       _ -> {:reply, :error, state}
     end
@@ -84,8 +89,9 @@ defmodule SquareggSite.Coop.Room do
       timer: :erlang.start_timer(@countdown_ms + @play_ms, self(), :finish)
     }
 
-    broadcast(state, "round", round_payload(round))
-    {:noreply, %{state | round: round}}
+    state = %{state | round: round}
+    broadcast(state, "round", round_payload(state))
+    {:noreply, state}
   end
 
   def handle_cast({:start_round, _map}, state), do: {:noreply, state}
@@ -148,15 +154,16 @@ defmodule SquareggSite.Coop.Room do
   defp playing?(nil), do: false
   defp playing?(round), do: now() >= round.starts_at and now() < round.ends_at
 
-  defp round_payload(nil), do: nil
+  defp round_payload(%{round: nil}), do: nil
 
-  defp round_payload(round) do
+  defp round_payload(%{round: round} = state) do
     %{
       map: round.game.map,
       board: Game.rows(round.game),
       starts_in_ms: max(round.starts_at - now(), 0),
       left_ms: (round.ends_at - now()) |> max(0) |> min(@play_ms),
-      score: round.game.score
+      score: round.game.score,
+      stats: stats_payload(state)
     }
   end
 

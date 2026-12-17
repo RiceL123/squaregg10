@@ -41,12 +41,16 @@ struct RoundCover;
 #[derive(Component)]
 struct Clock;
 
+const GAP: f32 = 10.;
+
 const COVER_COLOR: Color = Color::srgba(0.07, 0.07, 0.08, 0.72);
-/// Only when playing alone: in co-op it's everyone's round, and a replay has its time bar.
+/// Only when playing alone, like the next one: in co-op it's everyone's round, and a replay has its
+/// time bar.
 const NEW_ROUND_BUTTONS: [(MenuButtonAction, &str); 2] = [
     (MenuButtonAction::Restart, "Restart"),
     (MenuButtonAction::NewMap, "New map"),
 ];
+const END_BUTTON: (MenuButtonAction, &str) = (MenuButtonAction::EndRound, "End round");
 const BUTTONS: [(MenuButtonAction, &str); 4] = [
     (MenuButtonAction::HowToPlay, "How to play"),
     (MenuButtonAction::Skins, "Skins"),
@@ -54,9 +58,15 @@ const BUTTONS: [(MenuButtonAction, &str); 4] = [
     (MenuButtonAction::Home, "Home"),
 ];
 
-fn setup(mut commands: Commands, session: Res<Session>) {
+fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<GameState>>) {
+    // there is nothing to end during the countdown
+    let end = (*game_state.get() == GameState::Playing).then_some(END_BUTTON);
     let buttons: Vec<_> = match session.mode {
-        Mode::Solo => NEW_ROUND_BUTTONS.into_iter().chain(BUTTONS).collect(),
+        Mode::Solo => NEW_ROUND_BUTTONS
+            .into_iter()
+            .chain(end)
+            .chain(BUTTONS)
+            .collect(),
         Mode::Coop | Mode::Replay => BUTTONS.to_vec(),
     };
     commands
@@ -66,7 +76,7 @@ fn setup(mut commands: Commands, session: Res<Session>) {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                row_gap: Val::Px(24.),
+                row_gap: Val::Px(16.),
                 height: Val::Vh(100.),
                 width: Val::Vw(100.),
                 ..default()
@@ -83,7 +93,7 @@ fn setup(mut commands: Commands, session: Res<Session>) {
                 },
             ));
             screen
-                .spawn(button_list(1 + buttons.len(), 16.))
+                .spawn(button_list(1 + buttons.len(), GAP))
                 .with_children(|list| {
                     let resume = (MenuButtonAction::Resume, AutoFocus);
                     spawn_button(list, resume, COMPACT_BUTTON_SIZE, "Resume");
@@ -94,9 +104,9 @@ fn setup(mut commands: Commands, session: Res<Session>) {
         });
 }
 
-/// The results take over when the time is up.
+/// The results take over when the round is over.
 fn close(mut menu_state: ResMut<NextState<MenuState>>) {
-    *menu_state = NextState::PendingIfDifferent(MenuState::Disabled);
+    menu_state.set_if_different(MenuState::Disabled);
 }
 
 fn cover_round(

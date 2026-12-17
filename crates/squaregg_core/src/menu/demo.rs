@@ -332,7 +332,10 @@ fn play(
                     let flying = age - demo.popped_at(position);
                     if let Some(mut image) = image {
                         let alpha = ((FLIGHT - flying) / (FLIGHT / 2.)).clamp(0., 1.);
-                        image.color.set_alpha(alpha);
+                        // an image that changes is laid out again
+                        if image.color.alpha() != alpha {
+                            image.color.set_alpha(alpha);
+                        }
                     }
                     if flying >= 0. {
                         (flying < FLIGHT).then(|| flight(*egg, flying, cell))
@@ -361,8 +364,9 @@ fn play(
                     let gone = if stays { 0. } else { since / WORDS_SECONDS };
                     if let Some((mut color, mut backing)) = words {
                         let alpha = ((1. - gone) / 0.4).clamp(0., 1.);
-                        color.0.set_alpha(alpha);
-                        backing.0.set_alpha(alpha * WORDS_BACKING_ALPHA);
+                        color.set_if_neq(TextColor(color.0.with_alpha(alpha)));
+                        let behind = backing.0.with_alpha(alpha * WORDS_BACKING_ALPHA);
+                        backing.set_if_neq(BackgroundColor(behind));
                     }
                     let said = since >= 0. && gone < 1. && !demo.moves[*of].says.is_empty();
                     said.then(|| demo.words(*of, since, gone, cell))

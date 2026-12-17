@@ -25,6 +25,9 @@ For the browser version, install the `wasm32-unknown-unknown` target, `wasm-opt`
 python3 -m http.server 8080 -d target/pages
 ```
 
+The original drawings are in [`art`](art). After changing one, run `./scripts/make-images.sh` to make the smaller version
+that the game ships.
+
 ## Co-op
 
 Several players can clear the same board together. On [the website](https://ricel123.github.io/squaregg10/), open Co-op:

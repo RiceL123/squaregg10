@@ -27,6 +27,7 @@ use crate::{
         GameState, InternalGameState,
     },
     menu::settings::GameConfig,
+    warm_up::WarmUp,
 };
 
 use super::{
@@ -40,6 +41,7 @@ pub fn tiles_plugin(app: &mut App) {
     embedded_asset!(app, "tiles.wesl");
     app.add_plugins(Material2dPlugin::<TileMaterial>::default())
         .add_systems(OnEnter(GameState::Playing), spawn_tiles)
+        .add_systems(Update, warm_up.run_if(resource_added::<EggImages>))
         .add_systems(
             Update,
             update_tiles
@@ -200,25 +202,51 @@ fn spawn_tiles(
     let mesh = meshes.add(tiles_mesh(&internal_game_state.0.board, &config, &eggs));
 
     for (raised, z) in [(false, RESTING_Z), (true, RAISED_Z)] {
+        let material = materials.add(tile_material(raised, &hint, &eggs));
         commands.spawn((
             Tiles { raised },
             OnBoard,
-            Mesh2d(mesh.clone()),
-            MeshMaterial2d(materials.add(TileMaterial {
-                uniform: TilesUniform {
-                    selections: [NO_SELECTION; SELECTIONS],
-                    upright: Vec2::X,
-                    raised: raised as u32,
-                    padding: 0,
-                    shake: hint.shake.clone(),
-                },
-                sheet: eggs.sheet(),
-            })),
+            drawn(mesh.clone(), material),
             Transform::from_xyz(0., 0., z),
-            // the shader puts the eggs in their places, and Bevy doesn't know about that
-            NoFrustumCulling,
         ));
     }
+}
+
+fn tile_material(raised: bool, hint: &Hint, eggs: &EggImages) -> TileMaterial {
+    TileMaterial {
+        uniform: TilesUniform {
+            selections: [NO_SELECTION; SELECTIONS],
+            upright: Vec2::X,
+            raised: raised as u32,
+            padding: 0,
+            shake: hint.shake.clone(),
+        },
+        sheet: eggs.sheet(),
+    }
+}
+
+fn drawn(mesh: Handle<Mesh>, material: Handle<TileMaterial>) -> impl Bundle {
+    (
+        Mesh2d(mesh),
+        MeshMaterial2d(material),
+        // the shader puts the eggs in their places, and Bevy doesn't know about that
+        NoFrustumCulling,
+    )
+}
+
+fn warm_up(
+    mut commands: Commands,
+    internal_game_state: Res<InternalGameState>,
+    config: Res<GameConfig>,
+    eggs: Res<EggImages>,
+    hint: Res<Hint>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<TileMaterial>>,
+) {
+    let mesh = meshes.add(tiles_mesh(&internal_game_state.0.board, &config, &eggs));
+    // none of the eggs is raised, so this one shows nothing
+    let material = materials.add(tile_material(true, &hint, &eggs));
+    commands.spawn((WarmUp, drawn(mesh, material)));
 }
 
 fn update_tiles(

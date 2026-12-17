@@ -184,10 +184,14 @@ fn animate(
         let alpha = ((1. - progress) / 0.4).min(1f32);
         for entity in std::iter::once(entity).chain(shadow.iter()) {
             if let Ok(mut color) = colors.get_mut(entity) {
-                color.0.set_alpha(alpha);
+                color.set_if_neq(TextColor(color.0.with_alpha(alpha)));
             }
+            // a sprite that changes gets a new material
+            let alpha = alpha * BACKING_ALPHA;
             if let Ok(mut backing) = backings.get_mut(entity) {
-                backing.color.set_alpha(alpha * BACKING_ALPHA);
+                if backing.color.alpha() != alpha {
+                    backing.color.set_alpha(alpha);
+                }
             }
         }
     }

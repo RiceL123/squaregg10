@@ -66,7 +66,7 @@ fn timer_setup(mut commands: Commands) {
         HudPosition {
             side: 1.,
             offset: Vec2::new(0., HUD_HEIGHT),
-            stretch: false,
+            stretch: None,
         },
     ));
 
@@ -79,7 +79,7 @@ fn timer_setup(mut commands: Commands) {
             HudPosition {
                 side: -1.,
                 offset: Vec2::Y * BAR_ABOVE_BOARD,
-                stretch: true,
+                stretch: Some(1.),
             },
         )
     };
@@ -129,7 +129,7 @@ pub(in crate::game) fn run_timer(
 fn show_timer(
     internal_game_state: Res<InternalGameState>,
     clock: Single<(&mut Text2d, &mut TextColor), With<Clock>>,
-    mut bar: Single<&mut Sprite, With<TimeBar>>,
+    bar: Single<(&mut Sprite, &mut HudPosition), With<TimeBar>>,
 ) {
     let timer = &internal_game_state.0.timer;
     let hurry = timer.remaining_secs() <= HURRY_SECONDS;
@@ -142,6 +142,10 @@ fn show_timer(
     }
     text_color.set_if_neq(TextColor(if hurry { HURRY_COLOR } else { Color::WHITE }));
 
-    bar.color = color;
-    bar.custom_size = Some(Vec2::new(timer.fraction_remaining(), BAR_HEIGHT));
+    let (mut sprite, mut position) = bar.into_inner();
+    // a sprite that changes gets a new material, so the bar only becomes shorter by its transform
+    if sprite.color != color {
+        sprite.color = color;
+    }
+    position.stretch = Some(timer.fraction_remaining());
 }
