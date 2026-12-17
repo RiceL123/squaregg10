@@ -29,17 +29,48 @@ pub fn how_to_play_plugin(app: &mut App) {
 #[derive(Component)]
 struct OnHowToPlayScreen;
 
-#[derive(Clone, Copy)]
-enum Cell {
-    Egg(i32),
-    Empty,
-    /// Part of the area that was popped before.
-    LastArea,
+/// A piece of the board, with positions in cells from its top left.
+struct Example {
+    size: Vec2,
+    /// A number, and where it is.
+    eggs: &'static [(i32, Vec2)],
+    selected: Rect,
+    popped_before: Option<Rect>,
 }
 
-use Cell::*;
+const fn cells(left: f32, top: f32, width: f32, height: f32) -> Rect {
+    Rect {
+        min: Vec2::new(left, top),
+        max: Vec2::new(left + width, top + height),
+    }
+}
 
-const CELL_SIZE: f32 = 50.;
+const ADD_UP: Example = Example {
+    size: Vec2::new(3., 1.),
+    eggs: &[
+        (3, Vec2::new(0., 0.)),
+        (2, Vec2::new(1., 0.)),
+        (5, Vec2::new(2., 0.)),
+    ],
+    selected: cells(0., 0., 3., 1.),
+    popped_before: None,
+};
+const AREA: Example = Example {
+    size: Vec2::new(3., 2.),
+    eggs: &[(6, Vec2::new(2., 0.)), (4, Vec2::new(0., 1.))],
+    selected: cells(0., 0., 3., 2.),
+    popped_before: None,
+};
+/// A cross of the last area and the next one.
+const COMBO: Example = Example {
+    size: Vec2::new(3., 3.),
+    eggs: &[(8, Vec2::new(0., 1.)), (2, Vec2::new(2., 1.))],
+    selected: cells(0., 1., 3., 1.),
+    popped_before: Some(cells(1., 0., 1., 3.)),
+};
+
+const EXAMPLE_SIZE: Vec2 = Vec2::new(200., 108.);
+const BIGGEST_CELL: f32 = 50.;
 const WIDEST_PANEL: f32 = 944.;
 
 fn how_to_play_setup(
@@ -68,15 +99,15 @@ fn how_to_play_setup(
     };
     let combo: Vec<_> = (1..=7).map(|n| combo_points(n).to_string()).collect();
 
-    let sections: [(&[&[Cell]], &str, Color, String); 3] = [
+    let sections: [(Example, &str, Color, String); 3] = [
         (
-            &[&[Egg(3), Egg(2), Egg(5)]],
+            ADD_UP,
             "ADD UP TO 10",
             Color::WHITE,
             format!("Select eggs that add up to 10 and they pop, for 1 point each. {select}"),
         ),
         (
-            &[&[Empty, Empty, Egg(6)], &[Egg(4), Empty, Empty]],
+            AREA,
             "AREA",
             AREA_COLOR,
             "1 more point for every square that the eggs span, also the empty ones. These two span \
@@ -84,7 +115,7 @@ fn how_to_play_setup(
                 .to_string(),
         ),
         (
-            &[&[Egg(8), LastArea, LastArea, Egg(2)]],
+            COMBO,
             "COMBO",
             COMBO_COLOR,
             format!(
@@ -119,7 +150,7 @@ fn how_to_play_setup(
                         panel
                             .spawn(Arranged::new(section_node))
                             .with_children(|section| {
-                                spawn_example(section, example, &eggs);
+                                spawn_example(section, &example, &eggs);
                                 spawn_explanation(section, title, color, text);
                             });
                     }
@@ -201,22 +232,23 @@ fn spawn_explanation(
         });
 }
 
-/// A selected piece of the board.
-fn spawn_example(section: &mut ChildSpawnerCommands<'_>, rows: &[&[Cell]], eggs: &EggImages) {
-    let square = || Node {
-        width: Val::Px(CELL_SIZE),
-        height: Val::Px(CELL_SIZE),
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
+fn spawn_example(section: &mut ChildSpawnerCommands<'_>, example: &Example, eggs: &EggImages) {
+    let cell = BIGGEST_CELL.min(EXAMPLE_SIZE.y / example.size.y);
+    let place = |area: Rect| Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(area.min.x * cell),
+        top: Val::Px(area.min.y * cell),
+        width: Val::Px(area.width() * cell),
+        height: Val::Px(area.height() * cell),
         ..default()
     };
 
     section
         .spawn(Arranged::new(|layout| Node {
-            // as big as the biggest one, so that the explanations line up
-            width: Val::Px(4. * CELL_SIZE),
+            // the same for all of them where they are in line, so that the explanations are too
+            width: Val::Px(EXAMPLE_SIZE.x),
             height: match layout.is_low() {
-                true => Val::Px(2. * CELL_SIZE),
+                true => Val::Px(EXAMPLE_SIZE.y),
                 false => Val::Auto,
             },
             align_items: AlignItems::Center,
@@ -226,30 +258,19 @@ fn spawn_example(section: &mut ChildSpawnerCommands<'_>, rows: &[&[Cell]], eggs:
         }))
         .with_children(|middle| {
             middle
-                .spawn((
-                    BackgroundColor(SELECTION_COLOR),
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    },
-                ))
-                .with_children(|column| {
-                    for row in rows {
-                        column.spawn(Node::default()).with_children(|line| {
-                            for cell in *row {
-                                match *cell {
-                                    Egg(number) => {
-                                        line.spawn((square(), eggs.image_node(number)));
-                                    }
-                                    Empty => {
-                                        line.spawn(square());
-                                    }
-                                    LastArea => {
-                                        line.spawn((square(), BackgroundColor(PREV_AREA_COLOR)));
-                                    }
-                                }
-                            }
-                        });
+                .spawn(Node {
+                    width: Val::Px(example.size.x * cell),
+                    height: Val::Px(example.size.y * cell),
+                    ..default()
+                })
+                .with_children(|board| {
+                    if let Some(area) = example.popped_before {
+                        board.spawn((place(area), BackgroundColor(PREV_AREA_COLOR)));
+                    }
+                    board.spawn((place(example.selected), BackgroundColor(SELECTION_COLOR)));
+                    for (number, position) in example.eggs {
+                        let area = cells(position.x, position.y, 1., 1.);
+                        board.spawn((place(area), eggs.image_node(*number)));
                     }
                 });
         });

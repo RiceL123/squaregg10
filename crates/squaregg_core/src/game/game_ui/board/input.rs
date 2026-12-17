@@ -21,7 +21,7 @@ use crate::{
 };
 
 use super::{
-    conversions::{area_rect, cell_at, cell_center, cells_in, cover, near_board},
+    conversions::{area_rect, cell_at, cell_center, cells_in, cover, dragged_over, near_board},
     Rectangle, CURSOR_Z, RECTANGLE_Z,
 };
 
@@ -109,6 +109,7 @@ fn reset_selection(mut selection: ResMut<Selection>, mut cursor: ResMut<Cursor>)
 fn select_with_pointer(
     pressing: Pressing,
     config: Res<GameConfig>,
+    view: Res<View>,
     mut selection: ResMut<Selection>,
     mut cursor: ResMut<Cursor>,
     mut sfx: MessageWriter<Sfx>,
@@ -151,7 +152,8 @@ fn select_with_pointer(
             match pressing.is_finger() {
                 // fingers aren't precise, so every egg that they touch counts
                 true => between(clicked, cell_at(position, &config)),
-                false => Some(Rect::from_corners(start, position)),
+                false => dragged_over([start, position], &view, &config)
+                    .map(|area| area_rect(&area, &config)),
             }
         } else if on_board {
             between(cursor.corner.unwrap_or(clicked), clicked)
