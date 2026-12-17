@@ -29,7 +29,7 @@ pub fn view_plugin(app: &mut App) {
         );
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, PartialEq)]
 pub struct View {
     /// Turns from the screen to the world.
     pub upright: Quat,
@@ -82,7 +82,7 @@ fn fit_view(
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let board = board_size(&config);
-    (view.upright, view.board) = match layout.portrait {
+    let (upright, board) = match layout.portrait {
         true => (Quat::from_rotation_z(FRAC_PI_2), board.yx()),
         false => (Quat::IDENTITY, board),
     };
@@ -90,20 +90,28 @@ fn fit_view(
         Mode::Solo => BOTTOM_MARGIN,
         Mode::Coop | Mode::Replay => TEXT_MARGIN,
     };
-    let (scale, height) = fit(window.size().max(Vec2::ONE), view.board, bottom_margin);
-    view.size = window.size() * scale;
+    let (scale, height) = fit(window.size().max(Vec2::ONE), board, bottom_margin);
+    view.set_if_neq(View {
+        upright,
+        board,
+        size: window.size() * scale,
+    });
 
-    let (mut transform, mut projection) = camera.into_inner();
-    let Projection::Orthographic(projection) = &mut *projection else {
-        return;
+    let (place, scale) = match *state.get() == SystemState::Game {
+        true => {
+            let middle = view.to_world(Vec2::Y * height).extend(0.);
+            let place = Transform::from_translation(middle).with_rotation(upright);
+            (place, scale)
+        }
+        false => (Transform::IDENTITY, 1.),
     };
-    if *state.get() == SystemState::Game {
-        transform.rotation = view.upright;
-        transform.translation = view.to_world(Vec2::Y * height).extend(0.);
-        projection.scale = scale;
-    } else {
-        *transform = Transform::IDENTITY;
-        projection.scale = 1.;
+    // only when it's different, or Bevy would work out every frame again what the camera sees
+    let (mut transform, mut projection) = camera.into_inner();
+    transform.set_if_neq(place);
+    if !matches!(&*projection, Projection::Orthographic(now) if now.scale == scale) {
+        if let Projection::Orthographic(projection) = &mut *projection {
+            projection.scale = scale;
+        }
     }
 }
 
@@ -115,19 +123,22 @@ pub struct HudPosition {
     pub side: f32,
     /// Added to that, and to the upper end of the board.
     pub offset: Vec2,
-    /// Stretches something that is 1 wide to the width of the board.
-    pub stretch: bool,
+    /// Stretches something that is 1 wide to this part of the board's width.
+    pub stretch: Option<f32>,
 }
 
 pub fn place_hud(view: Res<View>, mut hud: Query<(&HudPosition, &mut Transform)>) {
     for (position, mut transform) in &mut hud {
         let end = Vec2::new(position.side, 1.) * view.board / 2.;
-        let z = transform.translation.z;
-        transform.translation = view.to_world(end + position.offset).extend(z);
-        transform.rotation = view.upright;
-        if position.stretch {
-            transform.scale.x = view.board.x;
+        let mut place = *transform;
+        place.translation = view
+            .to_world(end + position.offset)
+            .extend(place.translation.z);
+        place.rotation = view.upright;
+        if let Some(part) = position.stretch {
+            place.scale.x = part * view.board.x;
         }
+        transform.set_if_neq(place);
     }
 }
 

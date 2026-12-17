@@ -34,8 +34,8 @@ pub fn replay_plugin(app: &mut App) {
             recording: Recording::new(Round::new(0), 1),
             next: 0,
         })
-        .add_observer(record_pop)
-        .add_observer(record_correction)
+        .add_observer(record_pop.run_if(not(is_replay)))
+        .add_observer(record_correction.run_if(not(is_replay)))
         .add_observer(go_to)
         .add_systems(
             OnEnter(GameState::Playing),
@@ -281,24 +281,18 @@ fn record_pop(
     popped: On<TilesPoppedEvent>,
     mut recording: ResMut<Recording>,
     state: Res<InternalGameState>,
-    session: Res<Session>,
 ) {
-    if session.mode != Mode::Replay {
-        let event = Event::Popped(popped.clone());
-        recording.events.push((now(&state), event));
-    }
+    let event = Event::Popped(popped.clone());
+    recording.events.push((now(&state), event));
 }
 
 fn record_correction(
     corrected: On<BoardCorrectedEvent>,
     mut recording: ResMut<Recording>,
     state: Res<InternalGameState>,
-    session: Res<Session>,
 ) {
-    if session.mode != Mode::Replay {
-        let event = Event::Corrected(corrected.clone());
-        recording.events.push((now(&state), event));
-    }
+    let event = Event::Corrected(corrected.clone());
+    recording.events.push((now(&state), event));
 }
 
 #[derive(Clone)]

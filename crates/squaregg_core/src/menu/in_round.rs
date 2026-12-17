@@ -106,7 +106,7 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
 
 /// The results take over when the round is over.
 fn close(mut menu_state: ResMut<NextState<MenuState>>) {
-    *menu_state = NextState::PendingIfDifferent(MenuState::Disabled);
+    menu_state.set_if_different(MenuState::Disabled);
 }
 
 fn cover_round(
