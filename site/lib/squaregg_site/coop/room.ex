@@ -3,6 +3,9 @@ defmodule SquareggSite.Coop.Room do
   The one co-op room of this server: who is in it and the round they are playing.
 
   Players are processes. Each one gets `{:coop, event, payload}` messages from when it joins until it exits.
+
+  These don't go over the topic of the channel, as Phoenix only subscribes a channel to that once its `join` is
+  done. What pops between the answer of `join/0` and then would be missing on the board of that player.
   """
 
   use GenServer
