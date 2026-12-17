@@ -150,6 +150,24 @@ impl Eggs {
     /// b are a match if that is 10 more above b than below a, and this compares all rows at once.
     #[inline]
     pub fn pops(&self, left: &Left, touching: Rect, mut found: impl FnMut(Rect)) {
+        self.pops_while(left, touching, |rect| {
+            found(rect);
+            true
+        });
+    }
+
+    pub fn can_pop(&self, left: &Left, touching: Rect) -> bool {
+        let mut can = false;
+        self.pops_while(left, touching, |_| {
+            can = true;
+            false
+        });
+        can
+    }
+
+    /// Stops when `found` returns `false`.
+    #[inline(always)]
+    fn pops_while(&self, left: &Left, touching: Rect, mut found: impl FnMut(Rect) -> bool) {
         if touching == Rect::NOWHERE {
             return;
         }
@@ -173,6 +191,7 @@ impl Eggs {
                 }
                 sums = sums.add(self.sums(to, left[to]));
                 rows |= left[to];
+                let mut goes_on = true;
                 let found = |lower: u32, upper: u32| {
                     let rect = Rect {
                         left: from as u8,
@@ -181,10 +200,14 @@ impl Eggs {
                         upper: upper as u8,
                     };
                     if left[from] & rect.rows() != 0 && left[to] & rect.rows() != 0 {
-                        found(rect);
+                        goes_on &= found(rect);
                     }
                 };
-                if !find_rows(sums, rows, touching, found) {
+                let fits = find_rows(sums, rows, touching, found);
+                if !goes_on {
+                    return;
+                }
+                if !fits {
                     break;
                 }
             }
@@ -270,6 +293,7 @@ mod tests {
                 let mut touching = all.clone();
                 touching.retain(|rect| rect.overlaps(*next));
                 assert_eq!(areas(&quickly(*next)), areas(&touching));
+                assert_eq!(eggs.can_pop(&left, *next), !touching.is_empty());
                 assert_eq!(quickly(Rect::NOWHERE), []);
 
                 game.apply(&game.try_pop(&(*next).into()).unwrap());

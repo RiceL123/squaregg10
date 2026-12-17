@@ -33,9 +33,7 @@ fn main() {
                         pops: usize::MAX,
                     })
                     .expect("every map can be played");
-                    let until = now() + f64::from(*think_ms);
-                    search.answer_by(until);
-                    search.think(until);
+                    search.think(now() + f64::from(*think_ms));
 
                     let (points, pops) = (search.expected(), search.line().len());
                     let sum = points.sum();
