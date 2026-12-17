@@ -13,6 +13,7 @@ mod controls;
 mod eggs;
 mod game;
 mod layout;
+mod letters;
 mod menu;
 mod route;
 mod sfx;
@@ -65,6 +66,7 @@ fn main() {
             #[cfg(target_arch = "wasm32")]
             browser_keys::browser_keys_plugin,
             layout::layout_plugin,
+            letters::letters_plugin,
             button::button_plugin,
             eggs::eggs_plugin,
             background::background_plugin,
