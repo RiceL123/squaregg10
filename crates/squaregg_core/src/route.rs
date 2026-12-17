@@ -165,7 +165,7 @@ fn show_route(
             Mode::Solo => Route::Play(session.round.map),
             Mode::Puzzle(id) => Route::Puzzle(id),
             Mode::Coop => Route::Coop(room.number()),
-            Mode::Replay => match playback.only_bot() {
+            Mode::Replay(_) => match playback.only_bot() {
                 Some(bot) => Route::Bot(session.round.map, bot),
                 None => Route::Replay,
             },

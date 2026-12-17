@@ -282,10 +282,12 @@ fn show_cursor(
     let (mut transform, mut visibility) = sprite.into_inner();
     let center = cell_center(cursor.cell.x, cursor.cell.y, &config);
     transform.set_if_neq(transform.with_translation(center.extend(CURSOR_Z)));
-    visibility.set_if_neq(match cursor.visible && session.mode != Mode::Replay {
-        true => Visibility::Visible,
-        false => Visibility::Hidden,
-    });
+    visibility.set_if_neq(
+        match cursor.visible && !matches!(session.mode, Mode::Replay(_)) {
+            true => Visibility::Visible,
+            false => Visibility::Hidden,
+        },
+    );
 }
 
 fn share_pointer(

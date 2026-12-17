@@ -48,7 +48,7 @@ pub struct WatchSolution;
 pub struct StopWatching;
 
 /// From one pop to the next. It's slower than in a round, as it's there to learn from.
-const PACE: Duration = Duration::from_millis(1600);
+pub const PACE: Duration = Duration::from_millis(1600);
 
 #[derive(Resource, Default)]
 pub enum Solution {
@@ -176,7 +176,7 @@ fn look_for_way(
         _ if attempt.solved.is_some() => {}
         Outcome::Way(pops) => {
             *solution = Solution::Shown(Performance::new(pops));
-            attempt.watched = true;
+            attempt.effort.watched = true;
             state.0 = Squaregg::from_round(&session.round);
             *team = TeamStats::new(ALONE, [PlayerStats::new(ALONE)]);
             commands.run_system_cached(reset_selection);

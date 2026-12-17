@@ -19,7 +19,7 @@ It runs on computers and phones that have WebGL 2, without an account and withou
 - Alone: every board is a map with a number from 000000 to 999999. The same number is the same board for everyone, so friends can compare their scores.
 - Puzzles: boards that are solved by reaching a number of points, without a time limit. There is a daily puzzle that is the same for everyone, random ones without end, and 24 that were picked. Each is either sparse or dense, and easy, medium, hard or expert. Hints tell the combo of the next pop, then its area and then where it is, and a bot can show the whole solution.
 - Co-op: several players clear the same board together, each in their own browser. Everyone on the same network is in the same room, and friends elsewhere join with a link or the number of the room.
-- The last five rounds can be watched as replays, and a bot shows what it would have done.
+- The last five rounds and the last five solved puzzles can be watched as replays. In the ones of rounds, a bot shows what it would have done.
 - Bots: three of them play any map to watch, or join a co-op room. Squaregg Bot plans the whole round ahead and is the strongest, Area Bot always pops the biggest area, and Combo Bot goes for the longest combo it can find from where it is.
 
 ### Addresses

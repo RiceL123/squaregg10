@@ -4,7 +4,7 @@ use crate::{
     appearance::Appearance,
     game::{
         puzzle::short_name,
-        session::{map_name, Mode, Session},
+        session::{map_name, Session},
         view::HudPosition,
         InternalGameState,
     },
@@ -67,10 +67,10 @@ fn score_setup(mut commands: Commands) {
 fn show_map(session: Res<Session>, text: Single<(&mut Text2d, &mut HudPosition), With<MapText>>) {
     let (mut text, mut position) = text.into_inner();
     if session.is_changed() || text.is_added() {
-        (text.0, position.offset.x) = match session.mode {
+        (text.0, position.offset.x) = match session.mode.puzzle() {
             // there is no clock
-            Mode::Puzzle(id) => (short_name(id), 0.),
-            _ => (format!("Map {}", map_name(session.round.map)), -CLOCK_WIDTH),
+            Some(id) => (short_name(id), 0.),
+            None => (format!("Map {}", map_name(session.round.map)), -CLOCK_WIDTH),
         };
     }
 }
@@ -88,9 +88,9 @@ fn show_score(
     mut text: Single<&mut Text2d, With<ScoreText>>,
 ) {
     let score = internal_game_state.0.score;
-    let score = match session.mode {
-        Mode::Puzzle(id) => format!("Score: {score}/{}", id.puzzle().goal),
-        _ => format!("Score: {score}"),
+    let score = match session.mode.puzzle() {
+        Some(id) => format!("Score: {score}/{}", id.puzzle().goal),
+        None => format!("Score: {score}"),
     };
     if text.0 != score {
         text.0 = score;

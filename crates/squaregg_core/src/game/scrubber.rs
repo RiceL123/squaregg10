@@ -14,7 +14,6 @@ use super::{
     game_ui::timer::{run_timer, BAR_ABOVE_BOARD},
     replay::GoTo,
     session::is_replay,
-    squaregg::DURATION,
     view::{place_hud, HudPosition, Pressing, View},
     GameState, InternalGameState,
 };
@@ -152,7 +151,8 @@ fn drag(
     let x = view.to_screen(position).x - held;
     if just_pressed || x != scrubber.x {
         scrubber.x = x;
-        commands.trigger(GoTo(DURATION.mul_f32(played_at(x, width))));
+        let length = state.0.timer.duration();
+        commands.trigger(GoTo(length.mul_f32(played_at(x, width))));
     }
 }
 

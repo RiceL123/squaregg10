@@ -110,17 +110,22 @@ pub(in crate::game) fn run_timer(
     // Browsers stop the game while its tab is in the background, and the game's own time then goes on
     // where it was. The round doesn't: it would be a way to get more time to think.
     let delta = match session.mode {
-        Mode::Replay => time.delta(),
+        Mode::Replay(_) => time.delta(),
         Mode::Solo | Mode::Coop | Mode::Puzzle(_) => real_time.delta(),
     };
 
+    // only the replay of one gets here
+    let is_puzzle = session.mode.puzzle().is_some();
     if timer.tick(delta).just_finished() {
         // in co-op the server says when the round is over
         if session.mode != Mode::Coop {
-            sfx.write(Sfx::TimeUp);
+            sfx.write(if is_puzzle { Sfx::Solved } else { Sfx::TimeUp });
             game_state.set(GameState::Finished);
         }
-    } else if seconds_left(timer) < before && seconds_left(timer) as f32 <= HURRY_SECONDS {
+    } else if !is_puzzle
+        && seconds_left(timer) < before
+        && seconds_left(timer) as f32 <= HURRY_SECONDS
+    {
         sfx.write(Sfx::Hurry);
     }
 }
@@ -132,7 +137,9 @@ fn show_timer(
     bar: Single<(&mut Sprite, &mut HudPosition), With<TimeBar>>,
 ) {
     let timer = &internal_game_state.0.timer;
-    let hurry = timer.remaining_secs() <= HURRY_SECONDS;
+    // puzzles don't have a clock, so their replays don't have one either
+    let has_clock = session.mode.puzzle().is_none();
+    let hurry = has_clock && timer.remaining_secs() <= HURRY_SECONDS;
     let (time, color, part) = match session.mode {
         Mode::Puzzle(id) => {
             let part = internal_game_state.0.score as f32 / id.puzzle().goal as f32;
@@ -141,10 +148,14 @@ fn show_timer(
         _ => {
             let color = if hurry { HURRY_COLOR } else { CALM_COLOR };
             let part = match session.mode {
-                Mode::Replay => timer.fraction(),
+                Mode::Replay(_) => timer.fraction(),
                 _ => timer.fraction_remaining(),
             };
-            (clock_text(&internal_game_state), color, part)
+            let time = match has_clock {
+                true => clock_text(&internal_game_state),
+                false => String::new(),
+            };
+            (time, color, part)
         }
     };
 

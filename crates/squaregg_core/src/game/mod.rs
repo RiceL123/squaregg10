@@ -1,5 +1,6 @@
 use bevy::prelude::*;
-use session::{random_map, Session};
+use replay::Playback;
+use session::{random_map, Mode, Session};
 use squaregg::Squaregg;
 
 use crate::{controls::Rebinding, menu::MenuState, SystemState};
@@ -65,8 +66,15 @@ pub enum GameState {
 #[derive(Resource)]
 pub struct InternalGameState(Squaregg);
 
-pub fn new_round(session: Res<Session>, mut internal_game_state: ResMut<InternalGameState>) {
-    internal_game_state.0 = Squaregg::from_round(&session.round);
+pub fn new_round(
+    session: Res<Session>,
+    playback: Res<Playback>,
+    mut internal_game_state: ResMut<InternalGameState>,
+) {
+    internal_game_state.0 = match session.mode {
+        Mode::Replay(_) => playback.beginning(),
+        _ => Squaregg::from_round(&session.round),
+    };
 }
 
 /// With Escape, or with a gamepad's start button.

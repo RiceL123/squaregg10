@@ -69,7 +69,7 @@ fn setup(mut commands: Commands, session: Res<Session>, game_state: Res<State<Ga
             .chain(BUTTONS)
             .collect(),
         Mode::Puzzle(_) => PUZZLE_BUTTONS.into_iter().chain(BUTTONS).collect(),
-        Mode::Coop | Mode::Replay => BUTTONS.to_vec(),
+        Mode::Coop | Mode::Replay(_) => BUTTONS.to_vec(),
     };
     commands
         .spawn((
@@ -155,6 +155,7 @@ fn show_clock(
                 puzzle_name(id),
                 id.puzzle().difficulty.name()
             ),
+            Mode::Replay(Some(id)) => format!("How you solved {}", puzzle_name(id)),
             _ if paused.0 => format!("Paused at {time}"),
             _ => format!("The clock keeps running! {time}"),
         }));

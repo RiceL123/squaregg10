@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     coop::{Connection, Status},
-    puzzle::{puzzle_name, Attempt, SolvedPuzzles},
+    puzzle::{effort::Effort, puzzle_name, Attempt, SolvedPuzzles},
     replay::{Playback, Recording},
     session::{map_name, random_map, Mode, Session},
     squaregg::PuzzleId,
@@ -60,18 +60,20 @@ fn game_finished_setup(
 ) {
     let score = internal_game_state.0.score;
     let map = map_name(session.round.map);
-    let bot = playback.only_bot().filter(|_| session.mode == Mode::Replay);
-    let (title, verdict) = match session.mode {
-        Mode::Puzzle(id) => {
+    let is_replay = matches!(session.mode, Mode::Replay(_));
+    let bot = playback.only_bot().filter(|_| is_replay);
+    let solve = solve(&session, &attempt, &playback);
+    let (title, verdict) = match solve {
+        Some((id, effort)) => {
             let (name, puzzle) = (puzzle_name(id), id.puzzle());
             let (difficulty, goal) = (puzzle.difficulty.name(), puzzle.goal);
-            let summary = attempt.summary(solved.best_time(id));
+            let summary = effort.summary(solved.best_time(id));
             (
                 "Solved!".to_string(),
                 format!("{name}, {difficulty}\n{score} points, {goal} needed\n{summary}"),
             )
         }
-        _ => {
+        None => {
             let verdict = match bot {
                 Some(bot) => format!("That was {}. Can you beat it?", bot.name),
                 None => "good job?? or bad job nice".to_string(),
@@ -79,22 +81,27 @@ fn game_finished_setup(
             (format!("Score: {score}"), format!("{verdict}\nMap {map}"))
         }
     };
-    let buttons: Vec<_> = match session.mode {
-        Mode::Puzzle(id) => {
+    let buttons: Vec<_> = match solve {
+        Some((id, _)) => {
+            let again = [
+                (ReultsButtonAction::Replay, "Watch replay"),
+                (ReultsButtonAction::PlayPuzzle(id), "Play again"),
+            ];
+            // a phone has no room for another one, and the way to the menu is also at the top
+            let others = [
+                (ReultsButtonAction::AllPuzzles(id), "All puzzles"),
+                (ReultsButtonAction::Share, "Share"),
+            ];
             let next = solved.next_after(id);
             let next_text = match next {
                 PuzzleId::Random(_) => "Random puzzle",
                 _ => "Next puzzle",
             };
-            vec![
-                (ReultsButtonAction::NextPuzzle(next), next_text),
-                (ReultsButtonAction::Retry, "Play again"),
-                (ReultsButtonAction::AllPuzzles(id), "All puzzles"),
-                (ReultsButtonAction::Share, "Share"),
-                (ReultsButtonAction::Menu, "Menu"),
-            ]
+            // after a replay it isn't about going on with the next one
+            let next = (!is_replay).then_some((ReultsButtonAction::PlayPuzzle(next), next_text));
+            next.into_iter().chain(again).chain(others).collect()
         }
-        _ => vec![
+        None => vec![
             (
                 ReultsButtonAction::Retry,
                 if bot.is_some() {
@@ -136,6 +143,19 @@ fn game_finished_setup(
                 }
             });
         });
+}
+
+/// The puzzle that was solved just now or in the replay, and what that took.
+fn solve<'a>(
+    session: &Session,
+    attempt: &'a Attempt,
+    playback: &'a Playback,
+) -> Option<(PuzzleId, &'a Effort)> {
+    match session.mode {
+        Mode::Puzzle(id) => Some((id, &attempt.effort)),
+        Mode::Replay(Some(_)) => playback.puzzle(),
+        _ => None,
+    }
 }
 
 /// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
@@ -186,10 +206,11 @@ fn background(has_stats: bool) -> (Arranged, ZIndex, BackgroundColor) {
 // All actions that can be triggered from a button click
 #[derive(Component)]
 enum ReultsButtonAction {
-    /// The same map or puzzle again.
+    /// The same map again.
     Retry,
     NewMap,
-    NextPuzzle(PuzzleId),
+    /// The same puzzle again, or another one.
+    PlayPuzzle(PuzzleId),
     /// Back to where this one was chosen.
     AllPuzzles(PuzzleId),
     Replay,
@@ -230,12 +251,8 @@ fn results_action(
             open.0 = Some(puzzle_list(*id));
             system_state.set(SystemState::Menu);
         }
-        ReultsButtonAction::NextPuzzle(id) => {
+        ReultsButtonAction::PlayPuzzle(id) => {
             *session = Session::puzzle(*id);
-            game_state.set(GameState::Starting);
-        }
-        // its session is still right
-        ReultsButtonAction::Retry if matches!(session.mode, Mode::Puzzle(_)) => {
             game_state.set(GameState::Starting);
         }
         ReultsButtonAction::Retry | ReultsButtonAction::NewMap => {
@@ -254,27 +271,28 @@ fn results_action(
         ReultsButtonAction::Replay => {
             // after a replay that's the same one again, and otherwise the round that just ended
             match session.mode {
-                Mode::Replay => playback.watch_again(&mut session),
+                Mode::Replay(_) => playback.watch_again(&mut session),
                 _ => playback.watch(recording.clone(), &mut session),
             }
             game_state.set(GameState::Starting);
         }
         ReultsButtonAction::Share => {
             let score = internal_game_state.0.score;
-            let text = match session.mode {
-                Mode::Puzzle(id) => {
+            let text = match solve(&session, &attempt, &playback) {
+                Some((id, effort)) => {
                     let (name, path) = (puzzle_name(id), Route::Puzzle(id).path());
                     let difficulty = id.puzzle().difficulty.name();
-                    let time = attempt.time_and_help();
+                    let time = effort.time_and_help();
                     format!(
                         "I solved a Squaregg puzzle in {time}! {name}, {difficulty}. Can you? \
                         {WEBSITE}{path}"
                     )
                 }
-                mode => {
+                None => {
                     let map = map_name(session.round.map);
                     let path = Route::Maps(Some(session.round.map)).path();
-                    let bot = playback.bot().filter(|_| mode == Mode::Replay);
+                    let is_replay = matches!(session.mode, Mode::Replay(_));
+                    let bot = playback.bot().filter(|_| is_replay);
                     let (who, whom) = match bot {
                         Some(bot) if playback.only_bot().is_some() => (bot.name.clone(), "it"),
                         Some(bot) => (format!("{} and I", bot.name), "us"),

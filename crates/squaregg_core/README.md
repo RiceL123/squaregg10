@@ -60,7 +60,10 @@ don't shake here, but there is help below the board for everyone who wants it:
 
 The results say how long it took, how often something was taken back, how many hints there were, and how hard the puzzle
 is. The time stands still while a menu is open or the bot shows the solution. The best times of the daily and the picked
-ones are saved, but only without help. Puzzles aren't saved as replays.
+ones are saved, but only without help.
+
+What solved a puzzle can be watched again, right after it and from Replays in the menu. It's only the pops that counted,
+at a pace of its own, without the undos and the time it took to think.
 
 Daily and random puzzles aren't stored anywhere:
 [`generator.rs`](../squaregg_rules/src/puzzles/generator.rs) makes them from their number in a few hundredths of a
@@ -117,10 +120,11 @@ If there is room beside the board, it shows during a round what the combo is, wh
 have come from so far; in co-op also who got how many. Phones only show the score.
 
 The results show where the points came from: eggs, area and combos, and also the number of pops, the highest combo and the
-biggest area. In co-op that's for every player, also for those who left, and for everyone together. A replay ends with the
-same stats as its round.
+biggest area. In co-op that's for every player, also for those who left, and for everyone together. The players are ranked
+by their points: 1st, 2nd, 3rd and so on, and the same points are the same place. A replay ends with the same stats as its
+round.
 
-The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The buttons below
+The last five rounds and the last five puzzles are saved, and can be watched from Replays in the menu or right after the round. The buttons below
 the board are like the ones of a video: 5 seconds back (the left key), pause (the select key, or a click or a tap on the
 board), 5 seconds forward (the right key), and how fast it goes (the down key). The time bar fills up from left to right
 there, and has a handle: drag it to any moment of the round.

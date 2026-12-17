@@ -99,7 +99,7 @@ fn fit_view(
         Mode::Solo => BOTTOM_MARGIN,
         Mode::Coop => TEXT_MARGIN,
         Mode::Puzzle(_) if layout.portrait => PUZZLE_MARGIN,
-        Mode::Replay | Mode::Puzzle(_) => KEYS_MARGIN,
+        Mode::Replay(_) | Mode::Puzzle(_) => KEYS_MARGIN,
     };
     let (scale, height) = fit(window.size().max(Vec2::ONE), board, bottom_margin);
     view.set_if_neq(View {

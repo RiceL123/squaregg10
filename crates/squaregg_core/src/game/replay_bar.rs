@@ -231,7 +231,7 @@ fn wanted_keys(playback: &Playback, advice: Option<&Advice>) -> Vec<ReplayKey> {
             let mut keys = vec![Back, Pause, Forward, Speed];
             if playback.can_go_back() {
                 keys.push(GoBack);
-            } else if playback.bot().is_none() {
+            } else if playback.bot().is_none() && playback.puzzle().is_none() {
                 keys.push(AskBot);
             }
             keys

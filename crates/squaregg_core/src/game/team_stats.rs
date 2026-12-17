@@ -29,7 +29,7 @@ pub fn team_stats_plugin(app: &mut App) {
 /// A team hears about them along with the round, and the replay of its round already has them.
 fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playback: Res<Playback>) {
     *team = match session.mode {
-        Mode::Replay => {
+        Mode::Replay(_) => {
             let team = playback.team();
             match team.alone() {
                 Some(own) => TeamStats::new(own.player, [PlayerStats::new(own.player)]),

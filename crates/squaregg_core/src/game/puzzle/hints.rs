@@ -185,7 +185,7 @@ fn give_hint(
         let search = Search::new(&mut bot, &state.0, id.puzzle().goal);
         hints.way = Way::Looking(search);
     } else if hints.next_pop().is_some() && hints.tell_more(attempt.pops.is_empty()) {
-        attempt.hints += 1;
+        attempt.effort.hints += 1;
     } else {
         return;
     }
@@ -204,11 +204,11 @@ fn look_for_way(mut bot: NonSendMut<Bot>, mut hints: ResMut<Hints>, mut attempt:
         Outcome::Way(pops) => {
             hints.way = Way::Found(pops);
             hints.tell_more(attempt.pops.is_empty());
-            attempt.hints += 1;
+            attempt.effort.hints += 1;
         }
         Outcome::Nowhere => {
             hints.way = Way::Nowhere;
-            attempt.hints += 1;
+            attempt.effort.hints += 1;
         }
         Outcome::Trouble(trouble) => hints.say(&trouble),
     }

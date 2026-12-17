@@ -374,7 +374,7 @@ fn receive(
                 players.own_number = own;
                 players.players = all;
                 // in a replay these are the players of back then
-                if session.mode != Mode::Replay {
+                if !matches!(session.mode, Mode::Replay(_)) {
                     let here = |number| players.players.iter().any(|p| p.number == number);
                     pointers.0.retain(|number, _| here(*number));
                 }

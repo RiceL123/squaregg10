@@ -12,9 +12,21 @@ use super::squaregg::{generate_board, PuzzleId, DURATION, MAPS};
 pub enum Mode {
     Solo,
     Coop,
-    Replay,
+    /// Of a round, or of how this puzzle was solved.
+    Replay(Option<PuzzleId>),
     /// Alone and without a clock, until there are enough points.
     Puzzle(PuzzleId),
+}
+
+impl Mode {
+    /// The one that is played or shown.
+    pub fn puzzle(self) -> Option<PuzzleId> {
+        match self {
+            Mode::Puzzle(id) => Some(id),
+            Mode::Replay(puzzle) => puzzle,
+            Mode::Solo | Mode::Coop => None,
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -89,14 +101,15 @@ pub fn map_name(map: u32) -> String {
 }
 
 pub fn is_replay(session: Res<Session>) -> bool {
-    session.mode == Mode::Replay
+    matches!(session.mode, Mode::Replay(_))
 }
 
 pub fn is_puzzle(session: Res<Session>) -> bool {
     matches!(session.mode, Mode::Puzzle(_))
 }
 
-/// Puzzles aren't: they can take as long as they want, and a pop that is taken back never happened.
+/// Puzzles aren't: they can take as long as they want, and a pop that is taken back never happened. Only
+/// what solved them is kept.
 pub fn is_recorded(session: Res<Session>) -> bool {
     matches!(session.mode, Mode::Solo | Mode::Coop)
 }

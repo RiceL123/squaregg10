@@ -1,4 +1,5 @@
-//! Every finished round is recorded, and can be watched again from the results and the menu.
+//! Every finished round is recorded, and can be watched again from the results and the menu. So can what
+//! solved a puzzle.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,8 +23,9 @@ use super::{
     game_ui::timer::run_timer,
     playing::{BoardCorrectedEvent, TilesPoppedEvent},
     pointers::{OtherPointers, OwnPointer, Pointer, BOT},
+    puzzle::{effort::Effort, solution::PACE, Attempt, PuzzleSolved},
     session::{is_recorded, is_replay, Mode, Round, Session},
-    squaregg::{Squaregg, DURATION},
+    squaregg::{PuzzleId, Squaregg, DURATION},
     team_stats::{PlayerStats, TeamStats, ALONE},
     GameState, InternalGameState,
 };
@@ -37,6 +39,7 @@ pub fn replay_plugin(app: &mut App) {
         })
         .add_observer(record_pop.run_if(is_recorded))
         .add_observer(record_correction.run_if(is_recorded))
+        .add_observer(save_solve)
         .add_observer(go_to)
         .add_observer(watch_bot)
         .add_observer(go_back)
@@ -85,12 +88,22 @@ pub struct Recording {
     /// Who got which points. Older recordings don't have it.
     #[serde(default)]
     team: TeamStats,
+    /// If it isn't a round, but what solved a puzzle.
+    #[serde(default)]
+    solve: Option<Solve>,
     /// The bot that plays, and from when on. These rounds aren't saved.
     #[serde(skip)]
     bot: Option<(&'static ListedBot, u32)>,
     /// What was recorded last of everyone who is here.
     #[serde(skip)]
     last: BTreeMap<i32, LastPointer>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Solve {
+    /// The puzzle, as in links.
+    path: String,
+    effort: Effort,
 }
 
 fn full_round() -> u32 {
@@ -106,6 +119,7 @@ impl Recording {
             end_ms: full_round(),
             player,
             team: TeamStats::default(),
+            solve: None,
             bot: None,
             last: BTreeMap::new(),
         }
@@ -127,6 +141,40 @@ impl Recording {
         recording
     }
 
+    /// What solved a puzzle. How it got there took much longer, so this has a pace of its own.
+    fn of_puzzle(
+        id: PuzzleId,
+        round: &Round,
+        effort: Effort,
+        pops: Vec<TilesPoppedEvent>,
+        config: &GameConfig,
+    ) -> Self {
+        let mut recording = Self::new(round.clone(), ALONE);
+        recording.solve = Some(Solve {
+            path: id.path(),
+            effort,
+        });
+        recording.go_on_with(ALONE, 0, pops, PACE, config);
+        recording
+    }
+
+    /// The puzzle, if it's about one, and what solving it took.
+    pub fn puzzle(&self) -> Option<(PuzzleId, &Effort)> {
+        let solve = self.solve.as_ref()?;
+        Some((PuzzleId::from_path(&solve.path)?, &solve.effort))
+    }
+
+    /// The board and the clock before everything. A round always has the same time, and the rest of a
+    /// puzzle's would be empty.
+    fn beginning(&self) -> Squaregg {
+        let mut round = Squaregg::from_round(&self.start);
+        if self.solve.is_some() {
+            let length = Duration::from_millis(self.end_ms as u64);
+            round.timer.set_duration(length);
+        }
+        round
+    }
+
     /// From this moment on it's the bot that pops, and as far apart as there is time for.
     fn go_on_with_bot(
         &mut self,
@@ -138,7 +186,23 @@ impl Recording {
         self.bot = Some((bot, from));
         let left = DURATION.saturating_sub(Duration::from_millis(from as u64));
         let pause = (left / (pops.len() as u32 + 1)).min(LONGEST_PAUSE);
+        self.go_on_with(BOT, from, pops, pause, config);
+        self.end_ms = full_round().min(self.end_ms);
+    }
+
+    /// The player points at everything that pops, like a bot does it.
+    fn go_on_with(
+        &mut self,
+        player: i32,
+        from: u32,
+        pops: Vec<TilesPoppedEvent>,
+        pause: Duration,
+        config: &GameConfig,
+    ) {
         let reach = hand::reach(pause).as_millis() as u32;
+        let point = |events: &mut Vec<_>, at, Pointer { x, y, selection }| {
+            events.push((at, Event::Pointer(player, x, y, selection)));
+        };
 
         let mut at = from;
         let mut place = Vec2::ZERO;
@@ -148,25 +212,21 @@ impl Recording {
             for since in (0..=reach).step_by(POINTER_INTERVAL_MS as usize) {
                 let progress = since as f32 / reach as f32;
                 pointer = hand::point(place, &popped.area, progress, config);
-                self.point(at - reach + since, pointer);
+                point(&mut self.events, at - reach + since, pointer);
             }
             place = pointer.position();
             self.score = popped.score;
             self.events.push((at, Event::Popped(popped)));
-            self.point(at, Pointer::new(place, None));
+            point(&mut self.events, at, Pointer::new(place, None));
         }
         // it may be done long before the time is up
-        self.end_ms = full_round().min(at + LAST_LOOK_MS);
-    }
-
-    fn point(&mut self, at: u32, Pointer { x, y, selection }: Pointer) {
-        self.events.push((at, Event::Pointer(BOT, x, y, selection)));
+        self.end_ms = at + LAST_LOOK_MS;
     }
 }
 
 /// Between two pops of a bot.
 const LONGEST_PAUSE: Duration = Duration::from_millis(3500);
-/// The round of a bot ends this long after its last pop.
+/// The round of a bot ends this long after its last pop, and so does a puzzle.
 const LAST_LOOK_MS: u32 = 2500;
 
 /// The most recent one is first. They are saved as JSON, as they would be a lot longer as TOML.
@@ -174,34 +234,45 @@ const LAST_LOOK_MS: u32 = 2500;
 #[reflect(Resource, SettingsGroup, Default)]
 pub struct SavedReplays {
     json: Vec<String>,
+    /// What solved puzzles. These are short, and don't take the place of a round.
+    puzzles: Vec<String>,
 }
 
+/// Of each of the two.
 const MAX_SAVED: usize = 5;
 /// A browser keeps about 5 million characters per website, and the other games there need some too.
 const MAX_SAVED_LENGTH: usize = 1_500_000;
 
 impl SavedReplays {
-    /// Leaves out the ones from a version that saved them differently.
-    pub fn load(&self) -> Vec<Recording> {
-        self.json
-            .iter()
-            .filter_map(|json| serde_json::from_str(json).ok())
-            .collect()
+    pub fn rounds(&self) -> Vec<Recording> {
+        load(&self.json)
     }
 
-    /// Makes room by dropping the oldest ones.
-    fn add(&mut self, json: String) {
-        if json.len() > MAX_SAVED_LENGTH {
-            return;
-        }
-        self.json.insert(0, json);
-        self.json.truncate(MAX_SAVED);
-        let mut length = 0;
-        self.json.retain(|json| {
-            length += json.len();
-            length <= MAX_SAVED_LENGTH
-        });
+    pub fn puzzles(&self) -> Vec<Recording> {
+        load(&self.puzzles)
     }
+}
+
+/// Leaves out the ones from a version that saved them differently.
+fn load(saved: &[String]) -> Vec<Recording> {
+    let saved = saved.iter();
+    saved
+        .filter_map(|json| serde_json::from_str(json).ok())
+        .collect()
+}
+
+/// Makes room by dropping the oldest ones.
+fn add(saved: &mut Vec<String>, json: String) {
+    if json.len() > MAX_SAVED_LENGTH {
+        return;
+    }
+    saved.insert(0, json);
+    saved.truncate(MAX_SAVED);
+    let mut length = 0;
+    saved.retain(|json| {
+        length += json.len();
+        length <= MAX_SAVED_LENGTH
+    });
 }
 
 /// The recording that is being watched, and the next of its events.
@@ -223,9 +294,17 @@ impl Playback {
 
     pub fn watch_again(&mut self, session: &mut Session) {
         *session = Session {
-            mode: Mode::Replay,
+            mode: Mode::Replay(self.puzzle().map(|(id, _)| id)),
             round: self.recording.start.clone(),
         };
+    }
+
+    pub fn puzzle(&self) -> Option<(PuzzleId, &Effort)> {
+        self.recording.puzzle()
+    }
+
+    pub fn beginning(&self) -> Squaregg {
+        self.recording.beginning()
     }
 
     pub fn team(&self) -> TeamStats {
@@ -302,7 +381,7 @@ impl Playback {
 
     /// What the round and everyone's pointers were like after this time. It goes on from there.
     fn go_to(&mut self, elapsed: Duration) -> (Squaregg, BTreeMap<i32, Pointer>) {
-        let mut round = Squaregg::from_round(&self.recording.start);
+        let mut round = self.recording.beginning();
         // the time still has to run out by itself for the round to end
         let last = Duration::from_millis(self.recording.end_ms.saturating_sub(1) as u64);
         let elapsed = elapsed.min(last).max(round.timer.elapsed());
@@ -497,7 +576,28 @@ fn save_recording(
     recording.end_ms = now(&state);
     recording.team = team.clone();
     if let Ok(json) = serde_json::to_string(&*recording) {
-        saved.add(json);
+        add(&mut saved.json, json);
+        commands.queue(SaveSettingsSync::IfChanged);
+    }
+}
+
+fn save_solve(
+    _: On<PuzzleSolved>,
+    mut commands: Commands,
+    session: Res<Session>,
+    attempt: Res<Attempt>,
+    config: Res<GameConfig>,
+    mut recording: ResMut<Recording>,
+    mut saved: ResMut<SavedReplays>,
+) {
+    let Mode::Puzzle(id) = session.mode else {
+        return;
+    };
+    let Attempt { pops, effort, .. } = &*attempt;
+    let (pops, effort) = (pops.clone(), effort.clone());
+    *recording = Recording::of_puzzle(id, &session.round, effort, pops, &config);
+    if let Ok(json) = serde_json::to_string(&*recording) {
+        add(&mut saved.puzzles, json);
         commands.queue(SaveSettingsSync::IfChanged);
     }
 }
@@ -542,7 +642,7 @@ fn play(
 #[cfg(test)]
 mod tests {
     use super::{
-        super::squaregg::{areas_to_pop, Area, Position},
+        super::squaregg::{areas_to_pop, Area, Kind, Position},
         *,
     };
 
@@ -556,9 +656,10 @@ mod tests {
                 "from another version".to_string(),
                 serde_json::to_string(&recording).unwrap(),
             ],
+            ..default()
         };
 
-        let loaded = saved.load();
+        let loaded = saved.rounds();
         assert_eq!(loaded.len(), 1);
         assert_eq!((loaded[0].score, loaded[0].events.len()), (42, 2));
     }
@@ -668,10 +769,10 @@ mod tests {
 
     #[test]
     fn the_oldest_replays_make_room() {
-        let mut saved = SavedReplays::default();
+        let mut saved = Vec::new();
         let mut add = |replay: &str, length| {
-            saved.add(replay.repeat(length));
-            saved.json.iter().map(|json| &json[..1]).collect::<String>()
+            add(&mut saved, replay.repeat(length));
+            saved.iter().map(|json| &json[..1]).collect::<String>()
         };
         for (replay, left) in [
             ("1", "1"),
@@ -725,6 +826,42 @@ mod tests {
             assert_eq!(replay.only_bot(), Some(strongest()));
             assert!(!replay.can_go_back());
         }
+    }
+
+    #[test]
+    fn a_solved_puzzle_can_be_watched_again() {
+        let id = PuzzleId::picked(Kind::Dense, 8).unwrap();
+        let round = Session::puzzle(id).round;
+        let mut game = Squaregg::from_round(&round);
+        let pops = some_pops(&mut game, 4);
+        let effort = Effort {
+            hints: 3,
+            ..default()
+        };
+        let solve = Recording::of_puzzle(id, &round, effort, pops, &GameConfig::default());
+        let saved = SavedReplays {
+            puzzles: vec![serde_json::to_string(&solve).unwrap()],
+            ..default()
+        };
+
+        assert!(saved.rounds().is_empty());
+        let mut replay = playback(saved.puzzles().remove(0));
+        let (puzzle, effort) = replay.puzzle().unwrap();
+        assert_eq!((puzzle, effort.hints), (id, 3));
+        // it's only as long as it has to be
+        let length = PACE * 4 + Duration::from_millis(LAST_LOOK_MS as u64);
+        assert_eq!(replay.beginning().timer.duration(), length);
+        assert_eq!(replay.beginning().board, round.board);
+
+        let (end, pointers) = replay.go_to(length);
+        assert_eq!((end.rules, end.timer.is_finished()), (game.rules, false));
+        assert_eq!(pointers.keys().collect::<Vec<_>>(), [&ALONE]);
+        let stats = replay.team();
+        assert_eq!((stats.total(), stats.is_team()), (replay.score(), false));
+
+        let mut session = Session::solo(7);
+        replay.watch_again(&mut session);
+        assert_eq!(session.mode, Mode::Replay(Some(id)));
     }
 
     #[test]

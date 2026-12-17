@@ -8,7 +8,7 @@ use crate::{
         playing::{SelectionRejected, TilesPoppedEvent},
         puzzle::PuzzleSolved,
         replay::BoardReplaced,
-        session::{Mode, Session},
+        session::Session,
         squaregg::SUM_TARGET,
         view::View,
         GameState, InternalGameState,
@@ -179,9 +179,9 @@ fn show_go(
     appearance: Res<Appearance>,
     mut sfx: MessageWriter<Sfx>,
 ) {
-    let (text, size) = match session.mode {
-        Mode::Puzzle(id) => (format!("GET {}!", id.puzzle().goal), PUZZLE_SIZE),
-        _ => ("GO!".to_string(), 160.),
+    let (text, size) = match session.mode.puzzle() {
+        Some(id) => (format!("GET {}!", id.puzzle().goal), PUZZLE_SIZE),
+        None => ("GO!".to_string(), 160.),
     };
     if appearance.go {
         spawn(&mut commands, text, GO_COLOR, size, Vec2::ZERO, 0.);
