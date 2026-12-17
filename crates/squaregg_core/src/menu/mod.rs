@@ -15,6 +15,7 @@ use crate::{
 use slide_in::SlideIn;
 
 mod about;
+mod demo;
 mod how_to_play;
 mod in_round;
 #[cfg(target_arch = "wasm32")]
@@ -47,6 +48,7 @@ pub fn menu_plugin(app: &mut App) {
         .add_plugins((
             settings::settings_plugin,
             about::about_plugin,
+            demo::demo_plugin,
             how_to_play::how_to_play_plugin,
             in_round::in_round_plugin,
             maps::maps_plugin,
