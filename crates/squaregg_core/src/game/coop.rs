@@ -440,6 +440,7 @@ fn lobby_setup(mut commands: Commands) {
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 row_gap: Val::Px(20.),
+                padding: UiRect::horizontal(Val::Px(10.)),
                 height: Val::Percent(100.),
                 width: Val::Percent(100.),
                 ..default()

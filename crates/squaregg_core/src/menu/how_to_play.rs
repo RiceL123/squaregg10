@@ -13,6 +13,7 @@ use crate::{
         },
         squaregg::combo_points,
     },
+    layout::{Arranged, Layout, Touchscreen},
 };
 
 use super::{settings::GameConfig, MenuButtonAction, MenuState};
@@ -39,12 +40,14 @@ enum Cell {
 use Cell::*;
 
 const CELL_SIZE: f32 = 50.;
+const WIDEST_PANEL: f32 = 944.;
 
 fn how_to_play_setup(
     mut commands: Commands,
     eggs: Res<EggImages>,
     config: Res<GameConfig>,
     controls: Res<Controls>,
+    touchscreen: Res<Touchscreen>,
 ) {
     let key = |action| controls.get(action).key_name();
     let moving = match controls.moves_with_arrows() {
@@ -53,6 +56,15 @@ fn how_to_play_setup(
             .map(key)
             .join(", "),
     };
+    let select = match touchscreen.0 {
+        true => "Drag over them with a finger. A second finger cancels the selection.".to_string(),
+        false => format!(
+            "Drag over them, or move with {moving}: {} starts and finishes a selection, {} cancels \
+            it.",
+            key(Action::Select),
+            key(Action::Cancel),
+        ),
+    };
     let combo: Vec<_> = (1..=7).map(|n| combo_points(n).to_string()).collect();
 
     let sections: [(&[&[Cell]], &str, Color, String); 3] = [
@@ -60,12 +72,7 @@ fn how_to_play_setup(
             &[&[Egg(3), Egg(2), Egg(5)]],
             "ADD UP TO 10",
             Color::WHITE,
-            format!(
-                "Select eggs that add up to 10 and they pop, for 1 point each. Drag over them, or \
-                move with {moving}: {} starts and finishes a selection, {} cancels it.",
-                key(Action::Select),
-                key(Action::Cancel),
-            ),
+            format!("Select eggs that add up to 10 and they pop, for 1 point each. {select}"),
         ),
         (
             &[&[Empty, Empty, Egg(6)], &[Egg(4), Empty, Empty]],
@@ -90,38 +97,26 @@ fn how_to_play_setup(
     commands
         .spawn((
             OnHowToPlayScreen,
-            Node {
+            Arranged::new(|layout| Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                row_gap: Val::Px(20.),
-                height: Val::Percent(100.),
-                width: Val::Percent(100.),
+                row_gap: Val::Px(if layout.is_phone() { 12. } else { 20. }),
+                // percentages would let the text stretch the whole screen
+                height: Val::Vh(100.),
+                width: Val::Vw(100.),
                 ..default()
-            },
+            }),
         ))
         .with_children(|parent| {
             let back = (MenuButtonAction::MainMenu, AutoFocus);
             spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
             parent
-                .spawn((
-                    BackgroundColor(PANEL_COLOR),
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(28.),
-                        padding: UiRect::all(Val::Px(28.)),
-                        max_width: Val::Percent(94.),
-                        ..default()
-                    },
-                ))
+                .spawn((BackgroundColor(PANEL_COLOR), Arranged::new(panel_node)))
                 .with_children(|panel| {
                     for (example, title, color, text) in sections {
                         panel
-                            .spawn(Node {
-                                align_items: AlignItems::Center,
-                                column_gap: Val::Px(28.),
-                                ..default()
-                            })
+                            .spawn(Arranged::new(section_node))
                             .with_children(|section| {
                                 spawn_example(section, example, &eggs, &config);
                                 spawn_explanation(section, title, color, text);
@@ -129,6 +124,53 @@ fn how_to_play_setup(
                     }
                 });
         });
+}
+
+fn panel_node(layout: &Layout) -> Node {
+    if !layout.is_phone() {
+        return Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(28.),
+            padding: UiRect::all(Val::Px(28.)),
+            width: Val::Percent(94.),
+            max_width: Val::Px(WIDEST_PANEL),
+            ..default()
+        };
+    }
+    Node {
+        flex_direction: match layout.portrait {
+            true => FlexDirection::Column,
+            false => FlexDirection::Row,
+        },
+        row_gap: Val::Px(14.),
+        column_gap: Val::Px(24.),
+        padding: UiRect::all(Val::Px(16.)),
+        width: Val::Percent(94.),
+        ..default()
+    }
+}
+
+/// An example with its explanation beside it, or below it on a phone.
+fn section_node(layout: &Layout) -> Node {
+    if !layout.is_phone() {
+        return Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(28.),
+            ..default()
+        };
+    }
+    Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: Val::Px(6.),
+        // sideways the three of them share the width
+        flex_basis: match layout.portrait {
+            true => Val::Auto,
+            false => Val::Px(0.),
+        },
+        flex_grow: 1.,
+        ..default()
+    }
 }
 
 fn spawn_explanation(
@@ -142,13 +184,16 @@ fn spawn_explanation(
         ..default()
     };
     section
-        .spawn(Node {
+        .spawn(Arranged::new(|layout| Node {
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(6.),
-            width: Val::Px(660.),
+            width: match layout.is_phone() {
+                true => Val::Percent(100.),
+                false => Val::Px(660.),
+            },
             flex_shrink: 1.,
             ..default()
-        })
+        }))
         .with_children(|explanation| {
             explanation.spawn((Text::new(title), TextColor(color), font(24.)));
             explanation.spawn((Text::new(text), font(18.)));
@@ -171,13 +216,18 @@ fn spawn_example(
     };
 
     section
-        // as wide as the widest one, so that the explanations line up
-        .spawn(Node {
+        .spawn(Arranged::new(|layout| Node {
+            // as big as the biggest one, so that the explanations line up
             width: Val::Px(4. * CELL_SIZE),
+            height: match layout.is_low() {
+                true => Val::Px(2. * CELL_SIZE),
+                false => Val::Auto,
+            },
+            align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             flex_shrink: 0.,
             ..default()
-        })
+        }))
         .with_children(|middle| {
             middle
                 .spawn((

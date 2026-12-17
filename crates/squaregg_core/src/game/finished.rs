@@ -1,10 +1,17 @@
 use std::time::Duration;
 
-use bevy::{clipboard::Clipboard, input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
+use bevy::{
+    clipboard::Clipboard,
+    input_focus::AutoFocus,
+    prelude::*,
+    ui_widgets::{Activate, ActivateOnPress},
+};
 
 use crate::{
     button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
-    despawn_screen, SystemState,
+    despawn_screen,
+    layout::{Arranged, Layout, Touchscreen},
+    SystemState,
 };
 
 use super::{
@@ -15,9 +22,16 @@ use super::{
 };
 
 pub fn finished_plugin(app: &mut App) {
-    app.add_systems(OnEnter(GameState::Finished), game_finished_setup)
-        .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
-        .add_observer(results_action);
+    app.add_systems(
+        OnEnter(GameState::Finished),
+        (
+            game_finished_setup,
+            share_when_lifted.run_if(|touchscreen: Res<Touchscreen>| touchscreen.0),
+        )
+            .chain(),
+    )
+    .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
+    .add_observer(results_action);
 }
 
 // recurisvely despawn onFinished elements on exit
@@ -41,47 +55,74 @@ fn game_finished_setup(
     commands
         .spawn((OnFinished { shown_at }, background()))
         .with_children(|parent| {
-            parent.spawn((
-                Text::new(format!("Score: {}", internal_game_state.0.score)),
-                TextFont {
-                    font_size: FontSize::Px(64.),
-                    ..default()
-                },
-            ));
-            let map = map_name(session.round.map);
-            parent.spawn((
-                Text::new(format!("good job?? or bad job nice\nMap {map}")),
-                TextLayout::justify(Justify::Center),
-            ));
-            spawn_button(
-                parent,
-                (ReultsButtonAction::Retry, AutoFocus),
-                SIZE,
-                "Retry",
-            );
-            for (action, text) in [
-                (ReultsButtonAction::NewMap, "New map"),
-                (ReultsButtonAction::Replay, "Watch replay"),
-                (ReultsButtonAction::Share, "Share"),
-                (ReultsButtonAction::Menu, "Menu"),
-            ] {
-                spawn_button(parent, action, SIZE, text);
-            }
+            parent.spawn(column()).with_children(|texts| {
+                texts.spawn((
+                    Text::new(format!("Score: {}", internal_game_state.0.score)),
+                    TextFont {
+                        font_size: FontSize::Px(64.),
+                        ..default()
+                    },
+                ));
+                let map = map_name(session.round.map);
+                texts.spawn((
+                    Text::new(format!("good job?? or bad job nice\nMap {map}")),
+                    TextLayout::justify(Justify::Center),
+                ));
+            });
+            parent.spawn(column()).with_children(|buttons| {
+                let retry = (ReultsButtonAction::Retry, AutoFocus);
+                spawn_button(buttons, retry, SIZE, "Retry");
+                for (action, text) in [
+                    (ReultsButtonAction::NewMap, "New map"),
+                    (ReultsButtonAction::Replay, "Watch replay"),
+                    (ReultsButtonAction::Share, "Share"),
+                    (ReultsButtonAction::Menu, "Menu"),
+                ] {
+                    spawn_button(buttons, action, SIZE, text);
+                }
+            });
         });
 }
 
-fn background() -> (Node, ZIndex, BackgroundColor) {
+/// A phone's browser doesn't let the page copy anything yet when a finger has only just come down.
+fn share_when_lifted(mut commands: Commands, buttons: Query<(Entity, &ReultsButtonAction)>) {
+    for (button, action) in &buttons {
+        if matches!(action, ReultsButtonAction::Share) {
+            commands.entity(button).remove::<ActivateOnPress>();
+        }
+    }
+}
+
+const GAP: f32 = 14.;
+
+fn column() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: Val::Px(GAP),
+        ..default()
+    }
+}
+
+fn background() -> (Arranged, ZIndex, BackgroundColor) {
     (
-        Node {
-            display: Display::Flex,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            row_gap: Val::Px(14.),
-            height: Val::Percent(100.),
-            width: Val::Percent(100.),
-            ..default()
-        },
+        Arranged::new(|layout: &Layout| {
+            // the buttons are beside the score where they wouldn't fit below it
+            let (flex_direction, justify_content) = match layout.is_low() {
+                true => (FlexDirection::Row, JustifyContent::SpaceEvenly),
+                false => (FlexDirection::Column, JustifyContent::Center),
+            };
+            Node {
+                display: Display::Flex,
+                flex_direction,
+                align_items: AlignItems::Center,
+                justify_content,
+                row_gap: Val::Px(GAP),
+                height: Val::Percent(100.),
+                width: Val::Percent(100.),
+                ..default()
+            }
+        }),
         ZIndex(50),
         BackgroundColor(Color::srgba(0., 0.2, 0.2, 0.2)),
     )

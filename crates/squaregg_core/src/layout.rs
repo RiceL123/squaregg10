@@ -1,12 +1,14 @@
 //! How the screen is used, from a phone held upright to a big monitor.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::{prelude::*, ui::UiSystems, window::PrimaryWindow};
 
 pub fn layout_plugin(app: &mut App) {
     app.insert_resource(Touchscreen(is_touchscreen()))
         .init_resource::<Layout>()
         .add_systems(PreStartup, update_layout)
-        .add_systems(PreUpdate, update_layout);
+        .add_systems(PreUpdate, update_layout)
+        // after everything that spawns a screen
+        .add_systems(PostUpdate, arrange.before(UiSystems::Prepare));
 }
 
 /// Only changes when the window does, so `resource_changed::<Layout>` is the moment to adjust to it.
@@ -52,6 +54,30 @@ impl Layout {
     pub fn is_low(&self) -> bool {
         !self.portrait && self.ui_size.y < 600.
     }
+
+    /// A phone held either way, as opposed to a tablet or a monitor.
+    pub fn is_phone(&self) -> bool {
+        self.is_low() || (self.portrait && self.ui_size.x < 700.)
+    }
+}
+
+/// A node that depends on how the screen is used, and changes along when a phone is turned.
+#[derive(Component)]
+#[require(Node)]
+pub struct Arranged(Box<dyn Fn(&Layout) -> Node + Send + Sync>);
+
+impl Arranged {
+    pub fn new(node: impl Fn(&Layout) -> Node + Send + Sync + 'static) -> Self {
+        Self(Box::new(node))
+    }
+}
+
+fn arrange(layout: Res<Layout>, mut nodes: Query<(Ref<Arranged>, &mut Node)>) {
+    for (arranged, mut node) in &mut nodes {
+        if layout.is_changed() || arranged.is_added() {
+            *node = arranged.0(&layout);
+        }
+    }
 }
 
 fn update_layout(
@@ -85,13 +111,13 @@ mod tests {
     #[test]
     fn phones_get_a_smaller_ui_and_monitors_keep_theirs() {
         let (upright, scale) = Layout::new(Vec2::new(390., 844.));
-        assert!(upright.portrait && scale < 1.);
+        assert!(upright.portrait && upright.is_phone() && scale < 1.);
         assert!(upright.ui_size.x >= 479. && upright.ui_size.y >= 799.);
 
         let (sideways, scale) = Layout::new(Vec2::new(844., 390.));
         assert!(sideways.is_low() && scale < 1.);
 
         let (monitor, scale) = Layout::new(Vec2::new(1920., 1080.));
-        assert!(!monitor.portrait && !monitor.is_low() && scale == 1.);
+        assert!(!monitor.portrait && !monitor.is_phone() && scale == 1.);
     }
 }
