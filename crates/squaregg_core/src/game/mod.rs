@@ -65,6 +65,10 @@ fn game_cleanup(mut game_state: ResMut<NextState<GameState>>) {
     game_state.set(GameState::Disabled);
 }
 
-fn go_main_menu(mut system_state: ResMut<NextState<SystemState>>) {
+fn go_main_menu(mut system_state: ResMut<NextState<SystemState>>, mut coop: ResMut<coop::Status>) {
+    // or the menu would say again that the connection failed
+    if matches!(*coop, coop::Status::Failed(_)) {
+        *coop = coop::Status::Offline;
+    }
     system_state.set(SystemState::Menu);
 }

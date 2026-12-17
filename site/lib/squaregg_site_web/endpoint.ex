@@ -17,8 +17,9 @@ defmodule SquareggSiteWeb.Endpoint do
 
   # Friends open the game under whatever address reaches this machine, and there is no session to
   # protect here, so any origin may connect.
+  # A game in a background tab or on a locked phone is silent, but its player usually comes back.
   socket "/socket", SquareggSiteWeb.CoopSocket,
-    websocket: [check_origin: false],
+    websocket: [check_origin: false, timeout: to_timeout(minute: 5)],
     longpoll: false
 
   # Serve at "/" the static files from "priv/static" directory.

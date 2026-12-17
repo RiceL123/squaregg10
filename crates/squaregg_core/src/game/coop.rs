@@ -2,10 +2,15 @@
 //! and everyone's game shows it. It's a Phoenix channel, so the messages are arrays:
 //! `[join_ref, ref, topic, event, payload]`.
 
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    ops::ControlFlow,
+    sync::mpsc::{channel, Receiver},
+    time::Duration,
+};
 
-use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
-use ewebsock::{WsEvent, WsMessage, WsReceiver, WsSender};
+use bevy::{input_focus::AutoFocus, platform::time::Instant, prelude::*, ui_widgets::Activate};
+use ewebsock::{WsEvent, WsMessage, WsSender};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -19,6 +24,7 @@ use crate::{
 };
 
 use super::{
+    playing::TilesPoppedEvent,
     pointers::{OtherPointers, OwnPointer, Pointer},
     session::{Mode, Round, Session},
     squaregg::Area,
@@ -41,7 +47,11 @@ pub fn coop_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (receive, heartbeat).chain(),
+                (
+                    receive,
+                    heartbeat.run_if(|status: Res<Status>| *status == Status::Joined),
+                )
+                    .chain(),
                 show_lobby.run_if(in_state(MenuState::Coop)),
                 (send_pointer, show_team)
                     .run_if(in_state(GameState::Playing))
@@ -99,8 +109,11 @@ impl CoopPlayers {
 
 struct Socket {
     sender: WsSender,
-    receiver: WsReceiver,
+    /// With when they came in: a browser tab in the background only handles them once it's back.
+    receiver: Receiver<(Instant, WsEvent)>,
     last_ref: u64,
+    /// The answer to this one says who and what is in the room.
+    join: Option<String>,
     /// The pops that haven't been answered yet.
     pops: HashSet<String>,
 }
@@ -111,9 +124,11 @@ pub struct Connection(Option<Socket>);
 
 const TOPIC: &str = "coop";
 const JOIN_REF: &str = "1";
-/// Phoenix hangs up after a minute of silence.
+/// The server hangs up after 5 minutes of silence, and things in between may do so earlier.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 const POINTER_INTERVAL: Duration = Duration::from_millis(50);
+/// Pops that are older than this come in all at once, so they are only taken off the board.
+const LATE: Duration = Duration::from_secs(1);
 
 impl Socket {
     fn send(&mut self, join_ref: Option<&str>, topic: &str, event: &str, payload: Value) -> String {
@@ -168,12 +183,18 @@ fn server() -> (&'static str, String) {
 fn connect(mut connection: NonSendMut<Connection>, mut status: ResMut<Status>) {
     let (scheme, host) = server();
     let url = format!("{scheme}://{host}/socket/websocket?vsn=2.0.0");
-    match ewebsock::connect(url, ewebsock::Options::default()) {
-        Ok((sender, receiver)) => {
+    let (events, receiver) = channel();
+    let on_event = move |event| match events.send((Instant::now(), event)) {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(_) => ControlFlow::Break(()),
+    };
+    match ewebsock::ws_connect(url, ewebsock::Options::default(), Box::new(on_event)) {
+        Ok(sender) => {
             connection.0 = Some(Socket {
                 sender,
                 receiver,
                 last_ref: 0,
+                join: None,
                 pops: HashSet::new(),
             });
             *status = Status::Connecting;
@@ -247,6 +268,7 @@ fn receive(
     mut pointers: ResMut<OtherPointers>,
     mut session: ResMut<Session>,
     system_state: Res<State<SystemState>>,
+    game_state: Res<State<GameState>>,
     mut next_system_state: ResMut<NextState<SystemState>>,
     mut next_menu_state: ResMut<NextState<MenuState>>,
     mut next_game_state: ResMut<NextState<GameState>>,
@@ -256,16 +278,24 @@ fn receive(
         return;
     };
 
+    let in_game = *system_state.get() == SystemState::Game;
+    // What happens in a round has to wait until its board is there.
+    if in_game && matches!(game_state.get(), GameState::Disabled | GameState::Starting) {
+        return;
+    }
+
     let mut round = None;
+    let mut finished = false;
     let mut lost = false;
-    // A new round only takes effect in the next frame, so what comes after it has to wait.
-    while round.is_none() && !lost {
-        let Some(event) = socket.receiver.try_recv() else {
+    // These only take effect in the next frame, so what comes after them has to wait too.
+    while round.is_none() && !finished && !lost {
+        let Ok((received, event)) = socket.receiver.try_recv() else {
             break;
         };
         let text = match event {
             WsEvent::Opened => {
-                socket.send(Some(JOIN_REF), TOPIC, "phx_join", json!({}));
+                let join = socket.send(Some(JOIN_REF), TOPIC, "phx_join", json!({}));
+                socket.join = Some(join);
                 continue;
             }
             WsEvent::Message(WsMessage::Text(text)) => text,
@@ -286,7 +316,6 @@ fn receive(
 
         match event.as_str() {
             "phx_reply" => {
-                let reference = reference.unwrap_or_default();
                 let Ok(Reply {
                     status: result,
                     response,
@@ -294,26 +323,28 @@ fn receive(
                 else {
                     continue;
                 };
-                if reference == JOIN_REF {
+                if reference == socket.join {
                     match serde_json::from_value::<Joined>(response) {
                         Ok(joined) => {
                             *status = Status::Joined;
                             players.own_number = joined.number;
                             players.players = joined.players;
-                            round = joined.round;
+                            round = joined.round.map(|round| (received, round));
                         }
                         Err(_) => lost = true,
                     }
-                } else if socket.pops.remove(&reference) && result == "error" {
+                } else if reference.is_some_and(|r| socket.pops.remove(&r)) && result == "error" {
                     sfx.write(Sfx::Miss);
                 }
             }
             "players" => {
                 if let Ok(Players { players: now }) = serde_json::from_value(payload) {
                     players.players = now;
-                    pointers
-                        .0
-                        .retain(|number, _| players.players.iter().any(|p| p.number == *number));
+                    // in a replay these are the players of back then
+                    if session.mode != Mode::Replay {
+                        let here = |number| players.players.iter().any(|p| p.number == number);
+                        pointers.0.retain(|number, _| here(*number));
+                    }
                 }
             }
             "cursor" => {
@@ -323,27 +354,31 @@ fn receive(
                     }
                 }
             }
-            "round" => round = serde_json::from_value(payload).ok(),
+            "round" => round = serde_json::from_value(payload).ok().map(|r| (received, r)),
             "popped" => {
-                if let Ok(popped) =
-                    serde_json::from_value::<super::playing::TilesPoppedEvent>(payload)
-                {
-                    commands.trigger(popped);
+                if let Ok(popped) = serde_json::from_value::<TilesPoppedEvent>(payload) {
+                    let late = received.elapsed() > LATE;
+                    commands.trigger(TilesPoppedEvent { late, ..popped });
                 }
             }
-            "finished" => next_game_state.set(GameState::Finished),
+            // unless the player just left
+            "finished" if in_game => {
+                finished = true;
+                next_game_state.set(GameState::Finished);
+                sfx.write(Sfx::TimeUp);
+            }
             "phx_error" | "phx_close" => lost = true,
             _ => {}
         }
     }
 
-    if let Some(round) = round {
+    if let Some((received, round)) = round {
         *session = Session {
             mode: Mode::Coop,
-            round,
+            round: round.after(received.elapsed()),
         };
         next_menu_state.set(MenuState::Disabled);
-        if *system_state.get() == SystemState::Game {
+        if in_game {
             next_game_state.set(GameState::Starting);
         } else {
             next_system_state.set(SystemState::Game);
@@ -352,12 +387,17 @@ fn receive(
 
     if lost {
         connection.0 = None;
+        // the results and replays go on without it
+        if in_game && (*game_state.get() == GameState::Finished || session.mode != Mode::Coop) {
+            *status = Status::Offline;
+            return;
+        }
         *status = Status::Failed(match *status {
             Status::Joined => format!("The connection to {} was lost.", server().1),
             _ => unreachable_message(),
         });
         // the menu shows the lobby when it finds that the connection failed
-        if *system_state.get() == SystemState::Game {
+        if in_game {
             next_system_state.set(SystemState::Menu);
         }
     }
@@ -366,9 +406,15 @@ fn receive(
 fn send_pointer(
     mut connection: NonSendMut<Connection>,
     own: Res<OwnPointer>,
+    players: Res<CoopPlayers>,
+    game_state: Res<State<GameState>>,
     time: Res<Time<Real>>,
     mut last: Local<(Duration, Pointer)>,
 ) {
+    // a new round and new players start without it
+    if game_state.is_changed() || players.is_changed() {
+        last.1 = Pointer::default();
+    }
     if own.0 != last.1 && time.elapsed() - last.0 > POINTER_INTERVAL {
         *last = (time.elapsed(), own.0);
         connection.push("cursor", json!(own.0));

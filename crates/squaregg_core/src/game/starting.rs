@@ -2,14 +2,20 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::{despawn_screen, sfx::Sfx};
+use crate::{despawn_screen, sfx::Sfx, SystemState};
 
 use super::{session::Session, GameState};
 
 pub fn starting_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Starting), game_starting_setup)
         .add_systems(OnExit(GameState::Starting), despawn_screen::<OnStarting>)
-        .add_systems(Update, countdown.run_if(in_state(GameState::Starting)));
+        .add_systems(
+            Update,
+            countdown
+                .run_if(in_state(GameState::Starting))
+                // or it could still start a round that the player just left
+                .run_if(in_state(SystemState::Game)),
+        );
 }
 
 // recurisvely despawn onstarting elements on exit

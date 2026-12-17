@@ -15,4 +15,7 @@ pub struct TilesPoppedEvent {
     pub combo_points: i32,
     /// The total after this.
     pub score: i32,
+    /// It happened a while ago, so there is no sound and text for it.
+    #[serde(default)]
+    pub late: bool,
 }

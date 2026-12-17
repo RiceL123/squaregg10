@@ -18,7 +18,13 @@ use super::HUD_HEIGHT;
 pub fn timer_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), timer_setup)
         .add_systems(OnExit(SystemState::Game), despawn_screen::<OnTimer>)
-        .add_systems(Update, run_timer.run_if(in_state(GameState::Playing)))
+        .add_systems(
+            Update,
+            run_timer
+                .run_if(in_state(GameState::Playing))
+                // or it could still end a round that the player just left
+                .run_if(in_state(SystemState::Game)),
+        )
         .add_systems(
             Update,
             show_timer
@@ -82,7 +88,7 @@ fn seconds_left(timer: &Timer) -> u32 {
     timer.remaining_secs().ceil() as u32
 }
 
-fn run_timer(
+pub(in crate::game) fn run_timer(
     session: Res<Session>,
     time: Res<Time>,
     real_time: Res<Time<Real>>,
@@ -102,9 +108,9 @@ fn run_timer(
     };
 
     if timer.tick(delta).just_finished() {
-        sfx.write(Sfx::TimeUp);
         // in co-op the server says when the round is over
         if !coop {
+            sfx.write(Sfx::TimeUp);
             game_state.set(GameState::Finished);
         }
     } else if seconds_left(timer) < before && seconds_left(timer) as f32 <= HURRY_SECONDS {

@@ -173,6 +173,7 @@ impl Squaregg {
             area_points,
             combo,
             combo_points,
+            late: false,
         })
     }
 

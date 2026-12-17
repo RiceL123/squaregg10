@@ -16,6 +16,7 @@ use crate::{
 };
 
 use super::{
+    game_ui::timer::run_timer,
     playing::TilesPoppedEvent,
     pointers::{OtherPointers, OwnPointer, Pointer},
     session::{is_replay, Mode, Round, Session},
@@ -41,7 +42,8 @@ pub fn replay_plugin(app: &mut App) {
             Update,
             (
                 record_pointers.run_if(not(is_replay)),
-                (play, change_speed).run_if(is_replay),
+                // after the clock, or the last pops would be missing
+                (play.after(run_timer), change_speed).run_if(is_replay),
             )
                 .run_if(in_state(GameState::Playing)),
         )
@@ -71,6 +73,9 @@ pub struct Recording {
     pub score: i32,
     /// The player's number in co-op, and 1 when playing alone.
     player: i32,
+    /// What was recorded last of everyone who is here.
+    #[serde(skip)]
+    last: BTreeMap<i32, LastPointer>,
 }
 
 impl Recording {
@@ -80,6 +85,7 @@ impl Recording {
             events: Vec::new(),
             score: 0,
             player,
+            last: BTreeMap::new(),
         }
     }
 }
@@ -92,6 +98,8 @@ pub struct SavedReplays {
 }
 
 const MAX_SAVED: usize = 5;
+/// A browser keeps about 5 million characters per website, and the other games there need some too.
+const MAX_SAVED_LENGTH: usize = 1_500_000;
 
 impl SavedReplays {
     /// Leaves out the ones from a version that saved them differently.
@@ -100,6 +108,20 @@ impl SavedReplays {
             .iter()
             .filter_map(|json| serde_json::from_str(json).ok())
             .collect()
+    }
+
+    /// Makes room by dropping the oldest ones.
+    fn add(&mut self, json: String) {
+        if json.len() > MAX_SAVED_LENGTH {
+            return;
+        }
+        self.json.insert(0, json);
+        self.json.truncate(MAX_SAVED);
+        let mut length = 0;
+        self.json.retain(|json| {
+            length += json.len();
+            length <= MAX_SAVED_LENGTH
+        });
     }
 }
 
@@ -167,7 +189,7 @@ fn record_pop(
     }
 }
 
-#[derive(Default)]
+#[derive(Clone)]
 struct LastPointer {
     at: u32,
     pointer: Pointer,
@@ -178,14 +200,16 @@ fn record_pointers(
     state: Res<InternalGameState>,
     own: Res<OwnPointer>,
     others: Res<OtherPointers>,
-    mut last: Local<BTreeMap<i32, LastPointer>>,
 ) {
     let now = now(&state);
-    if recording.events.is_empty() {
-        last.clear();
-    }
+    let Recording {
+        events,
+        last,
+        player,
+        ..
+    } = &mut *recording;
 
-    let own = (recording.player, own.0);
+    let own = (*player, own.0);
     let pointers = others.0.iter().map(|(player, pointer)| (*player, *pointer));
     for (player, pointer) in pointers.chain([own]) {
         let (due, changed_selection) = match last.get(&player) {
@@ -199,7 +223,7 @@ fn record_pointers(
         if due || changed_selection {
             let Pointer { x, y, selection } = pointer;
             let event = Event::Pointer(player, x, y, selection);
-            recording.events.push((now, event));
+            events.push((now, event));
             last.insert(player, LastPointer { at: now, pointer });
         }
     }
@@ -207,7 +231,7 @@ fn record_pointers(
     last.retain(|player, _| {
         let here = *player == own.0 || others.0.contains_key(player);
         if !here {
-            recording.events.push((now, Event::Left(*player)));
+            events.push((now, Event::Left(*player)));
         }
         here
     });
@@ -221,8 +245,7 @@ fn save_recording(
 ) {
     recording.score = state.0.score;
     if let Ok(json) = serde_json::to_string(&*recording) {
-        saved.json.insert(0, json);
-        saved.json.truncate(MAX_SAVED);
+        saved.add(json);
         commands.queue(SaveSettingsSync::IfChanged);
     }
 }
@@ -316,5 +339,27 @@ mod tests {
         let loaded = saved.load();
         assert_eq!(loaded.len(), 1);
         assert_eq!((loaded[0].score, loaded[0].events.len()), (42, 2));
+    }
+
+    #[test]
+    fn the_oldest_replays_make_room() {
+        let mut saved = SavedReplays::default();
+        let mut add = |replay: &str, length| {
+            saved.add(replay.repeat(length));
+            saved.json.iter().map(|json| &json[..1]).collect::<String>()
+        };
+        for (replay, left) in [
+            ("1", "1"),
+            ("2", "21"),
+            ("3", "321"),
+            ("4", "4321"),
+            ("5", "54321"),
+        ] {
+            assert_eq!(add(replay, 10), left);
+        }
+        assert_eq!(add("6", 10), "65432");
+        assert_eq!(add("7", MAX_SAVED_LENGTH - 20), "765");
+        assert_eq!(add("8", MAX_SAVED_LENGTH), "8");
+        assert_eq!(add("9", MAX_SAVED_LENGTH + 1), "8");
     }
 }
