@@ -1,5 +1,5 @@
-//! The keyboard and gamepad controls for the board. All of them can be changed on the settings
-//! screen, and they are saved between sessions.
+//! The keyboard and gamepad controls for the board. All of them can be changed in the
+//! settings, and they are saved between sessions.
 
 use bevy::{
     ecs::system::SystemParam,
@@ -35,7 +35,7 @@ impl Action {
             Action::Down => "Move down",
             Action::Left => "Move left",
             Action::Right => "Move right",
-            Action::Select => "Start / finish selection",
+            Action::Select => "Select eggs",
             Action::Cancel => "Cancel selection",
             Action::Hint => "Hint in a puzzle",
         }
@@ -183,7 +183,7 @@ pub fn make_room_for_hint(mut controls: ResMut<Controls>) {
     controls.bypass_change_detection().make_room_for_hint();
 }
 
-/// Exists while the settings screen waits for the new key or button of an action.
+/// Exists while the screen for the controls waits for the new key or button of an action.
 #[derive(Resource)]
 pub struct Rebinding(pub Action);
 

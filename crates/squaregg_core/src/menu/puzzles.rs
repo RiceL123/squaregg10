@@ -5,7 +5,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, spawn_button, InGrid, COMPACT_BUTTON_SIZE},
+    button::{button, spawn_button, InGrid, BUTTON_SIZE},
     game::{
         puzzle::{kind_name, random_puzzle, short_name, today, SolvedPuzzles},
         session::Session,
@@ -16,7 +16,7 @@ use crate::{
     SystemState,
 };
 
-use super::{MenuButtonAction, MenuState};
+use super::{title::heading, MenuButtonAction, MenuState};
 
 pub fn puzzles_plugin(app: &mut App) {
     app.init_resource::<PuzzleToShow>()
@@ -76,10 +76,8 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
             }),
         ))
         .with_children(|screen| {
-            screen.spawn(Arranged::new(top)).with_children(|top| {
-                let back = MenuButtonAction::MainMenu;
-                spawn_button(top, back, COMPACT_BUTTON_SIZE, "Back To Menu");
-                top.spawn(Node {
+            screen
+                .spawn(Node {
                     column_gap: Val::Px(CARD_GAP),
                     ..default()
                 })
@@ -102,25 +100,24 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                         card.spawn(cards);
                     }
                 });
-            });
             screen.spawn((
                 Text::new(format!(
-                    "Get enough points to solve a puzzle. Take your time:\n\
-                    every pop can be taken back. Solved: {count} of {picked}"
+                    "Get enough points to solve a puzzle. Take your time: every pop can be \
+                    taken back. Solved: {count} of {picked}"
                 )),
                 TextFont::from_font_size(18.),
                 TextLayout::justify(Justify::Center),
                 BackgroundColor(PANEL_COLOR),
-                Node {
+                Arranged::new(|layout| Node {
                     padding: UiRect::axes(Val::Px(16.), Val::Px(8.)),
-                    max_width: Val::Percent(96.),
+                    width: Val::Px((layout.ui_size.x - 40.).min(640.)),
                     ..default()
-                },
+                }),
             ));
             screen.spawn(Arranged::new(kinds)).with_children(|kinds| {
                 for kind in Kind::ALL {
                     kinds.spawn(column(6.)).with_children(|column| {
-                        column.spawn(Text::new(kind_name(kind)));
+                        column.spawn(heading(kind_name(kind)));
                         column.spawn(grid()).with_children(|grid| {
                             for (index, id) in PuzzleId::all_picked_of(kind).enumerate() {
                                 let best = solved.note(id);
@@ -140,21 +137,8 @@ fn setup(mut commands: Commands, solved: Res<SolvedPuzzles>, mut linked: ResMut<
                     });
                 }
             });
+            spawn_button(screen, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
         });
-}
-
-/// There is no room for another row on a phone on its side.
-fn top(layout: &Layout) -> Node {
-    Node {
-        flex_direction: match layout.is_low() {
-            true => FlexDirection::Row,
-            false => FlexDirection::Column,
-        },
-        align_items: AlignItems::Center,
-        row_gap: Val::Px(if layout.is_phone() { 10. } else { 20. }),
-        column_gap: Val::Px(20.),
-        ..default()
-    }
 }
 
 fn column(gap: f32) -> Node {

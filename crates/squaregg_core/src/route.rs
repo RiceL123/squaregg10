@@ -49,6 +49,7 @@ pub enum Route {
     OwnSkin,
     Settings,
     Appearance,
+    Controls,
     About,
 }
 
@@ -76,6 +77,7 @@ impl Route {
             Route::OwnSkin => format!("#/skins/{OWN}"),
             Route::Settings => "#/settings".to_string(),
             Route::Appearance => "#/settings/appearance".to_string(),
+            Route::Controls => "#/settings/controls".to_string(),
             Route::About => "#/about".to_string(),
         }
     }
@@ -118,6 +120,7 @@ impl Route {
             },
             "settings" => match parts.next() {
                 Some("appearance") => Route::Appearance,
+                Some("controls") => Route::Controls,
                 _ => Route::Settings,
             },
             "about" => Route::About,
@@ -190,6 +193,7 @@ fn show_route(
             MenuState::OwnSkin => Route::OwnSkin,
             MenuState::Settings => Route::Settings,
             MenuState::Appearance => Route::Appearance,
+            MenuState::Controls => Route::Controls,
             MenuState::About => Route::About,
             MenuState::InRound | MenuState::Disabled => return,
         },
@@ -324,6 +328,7 @@ mod tests {
             Route::OwnSkin,
             Route::Settings,
             Route::Appearance,
+            Route::Controls,
             Route::About,
         ] {
             assert_eq!(Route::parse("", &route.path()), route);

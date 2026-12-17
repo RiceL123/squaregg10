@@ -3,7 +3,7 @@
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
-    button::{button_list, spawn_button, COMPACT_BUTTON_SIZE},
+    button::{button_list, spawn_button, BUTTON_SIZE},
     game::{bot::list::strongest, session::Session},
     layout::Touchscreen,
     SystemState,
@@ -46,14 +46,13 @@ fn maps_setup(
     );
     let buttons = |parent: &mut ChildSpawnerCommands<'_>| {
         // with the pad above them, they don't all fit below each other on a phone on its side
-        parent.spawn(button_list(3, 16.)).with_children(|list| {
+        parent.spawn(button_list(2, 12.)).with_children(|list| {
             let play = (MapButton::Play, AutoFocus);
-            spawn_button(list, play, COMPACT_BUTTON_SIZE, "Play this map");
+            spawn_button(list, play, BUTTON_SIZE, "Play this map");
             let watch = MapButton::WatchBot;
-            spawn_button(list, watch, COMPACT_BUTTON_SIZE, "Watch a bot");
-            let back = MenuButtonAction::MainMenu;
-            spawn_button(list, back, COMPACT_BUTTON_SIZE, "Back To Menu");
+            spawn_button(list, watch, BUTTON_SIZE, "Watch a bot");
         });
+        spawn_button(parent, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
     };
     spawn_number_screen(
         &mut commands,

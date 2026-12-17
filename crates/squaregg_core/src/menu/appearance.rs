@@ -1,15 +1,14 @@
-//! Choosing what the game shows. Every button says what it's like now, and pressing it changes that.
+//! Choosing what the game shows. Every row says what it's like now, and pressing it changes that.
 
 use bevy::{input_focus::AutoFocus, prelude::*, settings::SaveSettingsSync, ui_widgets::Activate};
 
 use crate::{
     appearance::{Appearance, WrongSums},
-    background::PANEL_COLOR,
-    button::{spawn_button, BUTTON_SIZE},
+    button::{button_columns, button_size, spawn_button, spawn_row, RowValue, BUTTON_SIZE},
     layout::{Arranged, Layout},
 };
 
-use super::{MenuButtonAction, MenuState};
+use super::{title::title, MenuButtonAction, MenuState};
 
 pub fn appearance_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::Appearance), setup)
@@ -51,7 +50,7 @@ impl Choice {
             Choice::Go => "At the start",
             Choice::LastArea => "Last area",
             Choice::Hints => "Hints",
-            Choice::Stats => "Stats beside the board",
+            Choice::Stats => "Live stats",
             Choice::MapNumber => "Map number",
             Choice::Background => "Eggs behind the menu",
         }
@@ -105,68 +104,52 @@ impl Choice {
 }
 
 const ROW_SIZE: Vec2 = Vec2::new(420., 48.);
-const GAP: f32 = 10.;
+const GAP: f32 = 8.;
 
 fn setup(mut commands: Commands) {
     commands
         .spawn((
             DespawnOnExit(MenuState::Appearance),
-            Node {
+            Arranged::new(|layout| Node {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                row_gap: Val::Px(GAP),
+                row_gap: Val::Px(if layout.is_phone() { 10. } else { 16. }),
                 height: Val::Percent(100.),
                 width: Val::Percent(100.),
                 ..default()
-            },
+            }),
         ))
         .with_children(|parent| {
-            let back = (MenuButtonAction::Settings, AutoFocus);
-            spawn_button(parent, back, BUTTON_SIZE, "Back To Settings");
-            parent.spawn((
-                Text::new("What do you want to see?"),
-                BackgroundColor(PANEL_COLOR),
-                Node {
-                    padding: UiRect::axes(Val::Px(20.), Val::Px(10.)),
-                    ..default()
-                },
-            ));
+            parent.spawn(title("Appearance"));
+            // there are many of them, so in two columns wherever there is room for that
+            let columns = |layout: &Layout| if layout.portrait { 1 } else { 2 };
             parent
-                .spawn(Arranged::new(list_node))
+                .spawn(button_columns(Choice::ALL.len(), GAP, columns))
                 .with_children(|list| {
                     for choice in Choice::ALL {
-                        // show_choices fills in the text
-                        spawn_button(list, choice, ROW_SIZE, "");
+                        let size = |layout: &Layout| button_size(ROW_SIZE, layout);
+                        // show_choices fills in the value
+                        match choice == Choice::ALL[0] {
+                            true => spawn_row(list, (choice, AutoFocus), size, choice.label(), ""),
+                            false => spawn_row(list, choice, size, choice.label(), ""),
+                        }
                     }
                 });
+            spawn_button(parent, MenuButtonAction::Settings, BUTTON_SIZE, "Back");
         });
-}
-
-/// In two columns wherever there is room for them, as there are many.
-fn list_node(layout: &Layout) -> Node {
-    let columns = if layout.portrait { 1 } else { 2 };
-    Node {
-        display: Display::Grid,
-        // the second column goes on where the first one ends, like the arrow keys do
-        grid_auto_flow: GridAutoFlow::Column,
-        grid_template_rows: RepeatedGridTrack::auto(Choice::ALL.len().div_ceil(columns) as u16),
-        row_gap: Val::Px(GAP),
-        column_gap: Val::Px(16.),
-        ..default()
-    }
 }
 
 fn show_choices(
     appearance: Res<Appearance>,
     rows: Query<(&Choice, &Children)>,
-    mut texts: Query<&mut Text>,
+    mut values: Query<&mut Text, With<RowValue>>,
 ) {
     for (choice, children) in &rows {
-        let mut texts = texts.iter_many_mut(children);
-        if let Some(Ok(mut text)) = texts.fetch_next() {
-            let value = choice.value(&appearance);
-            text.set_if_neq(Text(format!("{}: {value}", choice.label())));
+        for child in children {
+            if let Ok(mut value) = values.get_mut(*child) {
+                value.set_if_neq(Text::new(choice.value(&appearance)));
+            }
         }
     }
 }

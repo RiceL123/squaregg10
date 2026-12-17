@@ -8,7 +8,7 @@ use bevy::{
 };
 
 use crate::{
-    button::{spawn_button, COMPACT_BUTTON_SIZE as SIZE},
+    button::{spawn_button, BUTTON_SIZE as SIZE},
     layout::{Arranged, Layout, Touchscreen},
     menu::{puzzles::puzzle_list, MenuState},
     route::{OpenRoute, Route},

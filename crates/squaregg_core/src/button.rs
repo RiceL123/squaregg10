@@ -49,9 +49,9 @@ const EGG_BOB: f32 = 15.;
 /// Where they would have to be smaller than this, they are left out.
 const SMALLEST_EGG: f32 = 36.;
 
-pub const BUTTON_SIZE: Vec2 = Vec2::new(300., 80.);
-/// For the screens with many buttons.
-pub const COMPACT_BUTTON_SIZE: Vec2 = Vec2::new(300., 62.);
+pub const BUTTON_SIZE: Vec2 = Vec2::new(300., 62.);
+/// Between two columns of buttons.
+pub const COLUMN_GAP: f32 = 16.;
 
 /// An egg beside the selected button, on the left (-1) or the right (1).
 #[derive(Component)]
@@ -65,26 +65,44 @@ pub fn button_size(size: Vec2, layout: &Layout) -> Vec2 {
     let width = match layout.portrait {
         true => size.x.min(layout.ui_size.x - 40.),
         // two have to fit beside each other
-        false => (0.8 * size.x).min(layout.ui_size.x / 2. - 30.),
+        false => (0.8 * size.x).min(layout.ui_size.x / 2. - 20.),
     };
-    Vec2::new(width, COMPACT_BUTTON_SIZE.y)
+    Vec2::new(width, BUTTON_SIZE.y)
 }
 
 /// What to put many buttons in: they are below each other, or in two columns on a phone on its
 /// side.
 pub fn button_list(count: usize, gap: f32) -> Arranged {
-    Arranged::new(move |layout| {
-        let columns = if layout.is_low() { 2 } else { 1 };
-        Node {
-            display: Display::Grid,
-            // the second column goes on where the first one ends, like the arrow keys do
-            grid_auto_flow: GridAutoFlow::Column,
-            grid_template_rows: RepeatedGridTrack::auto(count.div_ceil(columns) as u16),
-            row_gap: Val::Px(gap),
-            column_gap: Val::Px(16.),
-            ..default()
-        }
+    button_columns(count, gap, |layout| if layout.is_low() { 2 } else { 1 })
+}
+
+pub fn button_columns(
+    count: usize,
+    gap: f32,
+    columns: impl Fn(&Layout) -> usize + Send + Sync + 'static,
+) -> Arranged {
+    Arranged::new(move |layout| Node {
+        display: Display::Grid,
+        // the second column goes on where the first one ends, like the arrow keys do
+        grid_auto_flow: GridAutoFlow::Column,
+        grid_template_rows: RepeatedGridTrack::auto(count.div_ceil(columns(layout)) as u16),
+        row_gap: Val::Px(gap),
+        column_gap: Val::Px(COLUMN_GAP),
+        ..default()
     })
+}
+
+/// How a button looks, with whatever is on it in the middle.
+pub fn button_node(size: Vec2) -> Node {
+    Node {
+        width: Val::Px(size.x),
+        height: Val::Px(size.y),
+        border: UiRect::all(Val::Px(5.)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        border_radius: BorderRadius::all(Val::Px(10.)),
+        ..default()
+    }
 }
 
 /// `action` is what tells the buttons apart when one is activated. Add `AutoFocus` to it to make
@@ -95,21 +113,39 @@ pub fn spawn_button(
     size: Vec2,
     text: impl Into<String>,
 ) {
-    let node = move |layout: &Layout| {
-        let size = button_size(size, layout);
-        Node {
-            width: Val::Px(size.x),
-            height: Val::Px(size.y),
-            border: UiRect::all(Val::Px(5.)),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(10.)),
-            ..default()
-        }
-    };
+    let node = move |layout: &Layout| button_node(button_size(size, layout));
     parent
         .spawn((action, button(node)))
         .with_child((Text::new(text), TextLayout::justify(Justify::Center)));
+}
+
+/// What is on the right of a row.
+#[derive(Component)]
+pub struct RowValue;
+
+/// A button for something that has a value: the name is on the left and the value on the right, so that
+/// a list of them is easy to look through, and doesn't look like the buttons that lead somewhere.
+pub fn spawn_row(
+    parent: &mut ChildSpawnerCommands<'_>,
+    action: impl Bundle,
+    size: impl Fn(&Layout) -> Vec2 + Send + Sync + 'static,
+    name: impl Into<String>,
+    value: impl Into<String>,
+) {
+    let node = move |layout: &Layout| Node {
+        justify_content: JustifyContent::SpaceBetween,
+        column_gap: Val::Px(10.),
+        padding: UiRect::horizontal(Val::Px(12.)),
+        ..button_node(size(layout))
+    };
+    parent.spawn((action, button(node))).with_children(|row| {
+        row.spawn(Text::new(name));
+        row.spawn((
+            RowValue,
+            Text::new(value),
+            TextLayout::justify(Justify::Right),
+        ));
+    });
 }
 
 /// A button without anything on it.

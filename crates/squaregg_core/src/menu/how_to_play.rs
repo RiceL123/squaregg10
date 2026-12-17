@@ -91,8 +91,6 @@ fn how_to_play_setup(
             }),
         ))
         .with_children(|parent| {
-            let back = (MenuButtonAction::MainMenu, AutoFocus);
-            spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
             parent
                 .spawn((BackgroundColor(PANEL_COLOR), Arranged::new(panel_node)))
                 .with_children(|panel| {
@@ -105,6 +103,8 @@ fn how_to_play_setup(
                             });
                     }
                 });
+            let back = (MenuButtonAction::MainMenu, AutoFocus);
+            spawn_button(parent, back, BUTTON_SIZE, "Back");
         });
 }
 

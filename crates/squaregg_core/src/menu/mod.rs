@@ -8,7 +8,7 @@ use bevy::{
 };
 
 use crate::{
-    button::{button_list, button_size, spawn_button},
+    button::{button, button_columns, button_node, button_size, BUTTON_SIZE, COLUMN_GAP},
     eggs::EggImages,
     game::{
         bot::list::strongest,
@@ -28,6 +28,7 @@ use slide_in::SlideIn;
 mod about;
 mod appearance;
 mod bots;
+mod controls;
 mod demo;
 mod how_to_play;
 mod in_round;
@@ -42,6 +43,7 @@ mod rooms;
 pub(crate) mod settings;
 mod skins;
 pub mod slide_in;
+mod title;
 pub(crate) mod watch_bot;
 
 pub fn menu_plugin(app: &mut App) {
@@ -60,9 +62,12 @@ pub fn menu_plugin(app: &mut App) {
         )
         .add_systems(OnEnter(MenuState::Main), main_menu_setup)
         .add_plugins((
-            settings::settings_plugin,
+            (
+                settings::settings_plugin,
+                appearance::appearance_plugin,
+                controls::controls_plugin,
+            ),
             about::about_plugin,
-            appearance::appearance_plugin,
             demo::demo_plugin,
             how_to_play::how_to_play_plugin,
             in_round::in_round_plugin,
@@ -115,6 +120,7 @@ pub enum MenuState {
     OwnSkin,
     Settings,
     Appearance,
+    Controls,
     About,
     /// On top of a round or its results. How to play, the skins and the settings can be opened from there
     /// too.
@@ -198,6 +204,7 @@ fn menu_setup(
         Route::OwnSkin => MenuState::OwnSkin,
         Route::Settings => MenuState::Settings,
         Route::Appearance => MenuState::Appearance,
+        Route::Controls => MenuState::Controls,
         Route::About => MenuState::About,
     });
 }
@@ -216,8 +223,9 @@ pub enum MenuButtonAction {
     Skins,
     OwnSkin,
     Settings,
-    /// From the settings.
+    /// From the settings, like the next one.
     Appearance,
+    Controls,
     About,
     Quit,
     /// Back from another screen.
@@ -237,17 +245,19 @@ pub enum MenuButtonAction {
 // Quitting in the browser would only leave a frozen canvas behind.
 const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 
-const BUTTON_COUNT: usize = 9 + CAN_QUIT as usize;
-/// A bit lower than elsewhere. Windows from 600 pixels on have all of them below each other.
-const MAIN_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
+/// What most players are here for, so it's the biggest one.
+const PLAY_HEIGHT: f32 = 72.;
+const PLAY_TEXT: f32 = 28.;
+/// All the others.
+const BUTTON_COUNT: usize = 8 + CAN_QUIT as usize;
+/// A bit lower than elsewhere.
+const BUTTON_HEIGHT: f32 = 56.;
 const BUTTON_GAP: f32 = 8.;
 
 /// The width of the art, divided by its height.
 const ART_ASPECT: f32 = 1714. / 1600.;
 
 fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Res<Layout>) {
-    let button_slide = |index| button_slide(index, &layout);
-
     commands
         .spawn((DespawnOnExit(MenuState::Main), Arranged::new(background)))
         .with_children(|background| {
@@ -261,11 +271,19 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
                         SlideIn::new(-off_screen(&layout), 0., 6.),
                     ));
                 });
-            background
-                .spawn(button_list(BUTTON_COUNT, BUTTON_GAP))
-                .with_children(|button_container| {
-                    let play = (MenuButtonAction::Play, AutoFocus, button_slide(0));
-                    spawn_button(button_container, play, MAIN_BUTTON_SIZE, "Play");
+            let buttons = Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(BUTTON_GAP),
+                ..default()
+            };
+            background.spawn(buttons).with_children(|buttons| {
+                let play = (MenuButtonAction::Play, AutoFocus, button_slide(0., &layout));
+                buttons
+                    .spawn((play, button(play_node)))
+                    .with_child((Text::new("Play"), TextFont::from_font_size(PLAY_TEXT)));
+                let others = button_columns(BUTTON_COUNT, BUTTON_GAP, columns);
+                buttons.spawn(others).with_children(|list| {
+                    let quit = CAN_QUIT.then_some((MenuButtonAction::Quit, "Quit"));
                     for (index, (action, text)) in [
                         (MenuButtonAction::HowToPlay, "How to play"),
                         (MenuButtonAction::Maps, "Maps"),
@@ -277,20 +295,21 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>, layout: Re
                         (MenuButtonAction::About, "About"),
                     ]
                     .into_iter()
+                    .chain(quit)
                     .enumerate()
                     {
-                        let action = (action, button_slide(index + 1));
-                        spawn_button(button_container, action, MAIN_BUTTON_SIZE, text);
-                    }
-                    if CAN_QUIT {
-                        spawn_button(
-                            button_container,
-                            (MenuButtonAction::Quit, button_slide(BUTTON_COUNT - 1)),
-                            MAIN_BUTTON_SIZE,
-                            "Quit",
-                        );
+                        let rows = rows(&layout);
+                        // a second column is so close behind the first that they don't run into each other
+                        let turn = 1. + (index % rows) as f32 + 0.4 * (index / rows) as f32;
+                        list.spawn((
+                            action,
+                            button_slide(turn, &layout),
+                            button(|layout| button_node(main_button_size(layout))),
+                        ))
+                        .with_child(Text::new(text));
                     }
                 });
+            });
         });
 }
 
@@ -300,12 +319,43 @@ fn off_screen(layout: &Layout) -> f32 {
 }
 
 /// The buttons come in one after another, from the right.
-fn button_slide(index: usize, layout: &Layout) -> SlideIn {
-    let columns = if layout.is_low() { 2 } else { 1 };
-    let rows = BUTTON_COUNT.div_ceil(columns);
-    // a second column is so close behind the first that they don't run into each other
-    let turn = (index % rows) as f32 + 0.4 * (index / rows) as f32;
+fn button_slide(turn: f32, layout: &Layout) -> SlideIn {
     SlideIn::new(off_screen(layout), 0.3 + 0.07 * turn, 9.)
+}
+
+/// Below each other they would leave no room for the art on a small phone.
+fn columns(layout: &Layout) -> usize {
+    if layout.is_phone() {
+        2
+    } else {
+        1
+    }
+}
+
+fn rows(layout: &Layout) -> usize {
+    BUTTON_COUNT.div_ceil(columns(layout))
+}
+
+fn play_node(layout: &Layout) -> Node {
+    let columns = columns(layout) as f32;
+    let width = columns * (main_button_size(layout).x + COLUMN_GAP) - COLUMN_GAP;
+    button_node(Vec2::new(width, PLAY_HEIGHT))
+}
+
+/// Of every button but the first one.
+fn main_button_size(layout: &Layout) -> Vec2 {
+    if !layout.is_phone() {
+        // in a low window they are a bit lower still, so that all of them fit
+        let room = layout.ui_size.y - PLAY_HEIGHT - 20.;
+        let height = room / rows(layout) as f32 - BUTTON_GAP;
+        return Vec2::new(BUTTON_SIZE.x, height.min(BUTTON_HEIGHT));
+    }
+    let size = button_size(BUTTON_SIZE, layout);
+    if !layout.portrait {
+        return size;
+    }
+    let both = layout.ui_size.x - 40. - COLUMN_GAP;
+    Vec2::new((both / 2.).min(size.x), size.y)
 }
 
 fn menu_action(
@@ -377,6 +427,7 @@ fn menu_action(
         MenuButtonAction::OwnSkin => menu_state.set(MenuState::OwnSkin),
         MenuButtonAction::Settings => menu_state.set(MenuState::Settings),
         MenuButtonAction::Appearance => menu_state.set(MenuState::Appearance),
+        MenuButtonAction::Controls => menu_state.set(MenuState::Controls),
         MenuButtonAction::About => menu_state.set(MenuState::About),
     }
 }
@@ -429,10 +480,10 @@ fn cover_image(layout: &Layout) -> Node {
     }
 
     // as big as the buttons leave room for
-    let button = button_size(MAIN_BUTTON_SIZE, layout);
+    let button = main_button_size(layout);
     let room = match layout.portrait {
         true => {
-            let buttons = BUTTON_COUNT as f32 * (button.y + BUTTON_GAP);
+            let buttons = PLAY_HEIGHT + rows(layout) as f32 * (button.y + BUTTON_GAP);
             layout.ui_size - Vec2::new(40., buttons + 30.)
         }
         false => layout.ui_size - Vec2::new(2. * button.x + 80., 20.),
@@ -442,5 +493,37 @@ fn cover_image(layout: &Layout) -> Node {
         width: Val::Px(width),
         height: Val::Px(width / ART_ASPECT),
         ..default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_fits_and_phones_have_room_for_the_art() {
+        for (width, height) in [
+            (480., 800.),
+            (480., 1040.),
+            (768., 1024.),
+            (900., 500.),
+            (1000., 600.),
+            (1920., 1080.),
+        ] {
+            let layout = Layout {
+                portrait: height > width,
+                ui_size: Vec2::new(width, height),
+            };
+            let button = main_button_size(&layout);
+            let buttons = PLAY_HEIGHT + rows(&layout) as f32 * (button.y + BUTTON_GAP);
+            assert!(buttons < height, "{width}x{height}");
+            assert!(button.y >= 44., "{width}x{height}");
+            if layout.is_phone() {
+                let Val::Px(art) = cover_image(&layout).height else {
+                    panic!("it isn't measured");
+                };
+                assert!(art > 300., "{width}x{height}");
+            }
+        }
     }
 }

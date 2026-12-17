@@ -108,19 +108,16 @@ fn about_setup(mut commands: Commands, layout: Res<Layout>) {
     commands
         .spawn((DespawnOnExit(MenuState::About), Arranged::new(background)))
         .with_children(|parent| {
-            parent.spawn(Arranged::new(top)).with_children(|top| {
-                let back = (MenuButtonAction::MainMenu, AutoFocus);
-                spawn_button(top, back, BUTTON_SIZE, "Back To Menu");
-                top.spawn((BackgroundColor(PANEL_COLOR), Arranged::new(credits_panel)))
-                    .with_children(|credits| {
-                        for thing in ["Game", "Art", "Music"] {
-                            credits.spawn((
-                                Text::new(format!("{thing} by RiceL123!!! WHoooo!! the goat!!")),
-                                TextFont::from_font_size(credits_size),
-                            ));
-                        }
-                    });
-            });
+            parent
+                .spawn((BackgroundColor(PANEL_COLOR), Arranged::new(credits_panel)))
+                .with_children(|credits| {
+                    for thing in ["Game", "Art", "Music"] {
+                        credits.spawn((
+                            Text::new(format!("{thing} by RiceL123!!! WHoooo!! the goat!!")),
+                            TextFont::from_font_size(credits_size),
+                        ));
+                    }
+                });
             parent
                 .spawn((
                     BackgroundColor(PANEL_COLOR),
@@ -147,6 +144,8 @@ fn about_setup(mut commands: Commands, layout: Res<Layout>) {
                             }
                         });
                 });
+            let back = (MenuButtonAction::MainMenu, AutoFocus);
+            spawn_button(parent, back, BUTTON_SIZE, "Back");
         });
 }
 
@@ -217,21 +216,6 @@ fn background(layout: &Layout) -> Node {
     }
 }
 
-/// On a phone on its side, the button and the credits share the little height there is.
-fn top(layout: &Layout) -> Node {
-    Node {
-        flex_direction: match layout.is_low() {
-            true => FlexDirection::Row,
-            false => FlexDirection::Column,
-        },
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::SpaceEvenly,
-        row_gap: Val::Px(if layout.is_phone() { 10. } else { 20. }),
-        width: Val::Percent(100.),
-        ..default()
-    }
-}
-
 fn credits_panel(layout: &Layout) -> Node {
     Node {
         flex_direction: FlexDirection::Column,
@@ -245,12 +229,8 @@ fn credits_panel(layout: &Layout) -> Node {
 fn project_list(layout: &Layout) -> Node {
     let columns = if layout.portrait { 1 } else { 2 };
     let rows = PROJECTS.len().div_ceil(columns);
-    // everything above the list, and a margin
-    let taken = match (layout.is_low(), layout.is_phone()) {
-        (true, _) => 160.,
-        (false, true) => 230.,
-        (false, false) => 310.,
-    };
+    // everything above and below the list, and a margin
+    let taken = if layout.is_phone() { 230. } else { 300. };
     let height = (layout.ui_size.y - taken) / rows as f32 - GAP;
     Node {
         display: Display::Grid,

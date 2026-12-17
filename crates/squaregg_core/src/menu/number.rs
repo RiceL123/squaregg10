@@ -13,7 +13,7 @@ use bevy::{
 
 use crate::{
     background::PANEL_COLOR,
-    button::{COMPACT_BUTTON_SIZE, NORMAL_BUTTON, SELECTED_BUTTON},
+    button::{BUTTON_SIZE, NORMAL_BUTTON, SELECTED_BUTTON},
     layout::{Arranged, Layout},
     sfx::Sfx,
 };
@@ -89,12 +89,12 @@ pub fn spawn_number_screen(
                     ));
                 });
             parent
-                .spawn(Node {
+                .spawn(Arranged::new(|layout| Node {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: Val::Px(20.),
+                    row_gap: Val::Px(gap(layout)),
                     ..default()
-                })
+                }))
                 .with_children(|below| {
                     if has_pad {
                         spawn_number_pad(below);
@@ -102,6 +102,15 @@ pub fn spawn_number_screen(
                     buttons(below);
                 });
         });
+}
+
+/// The smallest phones have just enough room for the pad and everything else.
+fn gap(layout: &Layout) -> f32 {
+    if layout.is_phone() {
+        12.
+    } else {
+        20.
+    }
 }
 
 fn background(layout: &Layout, has_pad: bool) -> Node {
@@ -114,7 +123,7 @@ fn background(layout: &Layout, has_pad: bool) -> Node {
         flex_direction,
         align_items: AlignItems::Center,
         justify_content,
-        row_gap: Val::Px(20.),
+        row_gap: Val::Px(gap(layout)),
         height: Val::Percent(100.),
         width: Val::Percent(100.),
         ..default()
@@ -150,10 +159,11 @@ fn spawn_number_pad(parent: &mut ChildSpawnerCommands<'_>) {
     let gap = Val::Px(8.);
     let key_node = || Node {
         width: Val::Px(90.),
-        height: Val::Px(COMPACT_BUTTON_SIZE.y),
+        height: Val::Px(BUTTON_SIZE.y),
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
         border_radius: BorderRadius::all(Val::Px(10.)),
+        border: UiRect::all(Val::Px(5.)),
         ..default()
     };
 
@@ -181,8 +191,13 @@ fn spawn_number_pad(parent: &mut ChildSpawnerCommands<'_>) {
                             NumberKey::Digit(digit) => digit.to_string(),
                             NumberKey::Delete => "Del".to_string(),
                         };
-                        line.spawn((key, BackgroundColor(NORMAL_BUTTON), key_node()))
-                            .with_child((Text::new(label), Pickable::IGNORE));
+                        line.spawn((
+                            key,
+                            BackgroundColor(NORMAL_BUTTON),
+                            BorderColor::all(Color::BLACK),
+                            key_node(),
+                        ))
+                        .with_child((Text::new(label), Pickable::IGNORE));
                     }
                 });
             }

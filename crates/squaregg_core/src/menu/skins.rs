@@ -100,20 +100,13 @@ fn show_page(
     commands
         .spawn((OnSkinsScreen, Arranged::new(background)))
         .with_children(|screen| {
-            screen.spawn(Arranged::new(column)).with_children(|top| {
-                let back = MenuButtonAction::MainMenu;
-                match turned {
-                    true => spawn_button(top, back, BUTTON_SIZE, "Back To Menu"),
-                    false => spawn_button(top, (back, AutoFocus), BUTTON_SIZE, "Back To Menu"),
-                }
-                spawn_chosen_eggs(top, &eggs, &choice);
-            });
-            screen
-                .spawn(Arranged::new(move |layout| card_grid(layout, cards)))
-                .with_children(|grid| {
+            spawn_chosen_eggs(screen, &eggs, &choice);
+            screen.spawn(Arranged::new(column)).with_children(|below| {
+                let grid = Arranged::new(move |layout| card_grid(layout, cards));
+                below.spawn(grid).with_children(|grid| {
                     for skin in skins {
                         let look = Look::BuiltIn(skin);
-                        spawn_card(grid, SkinCard(look), look, skin.name, &choice);
+                        spawn_card(grid, SkinCard(look), look, skin.name, &choice, !turned);
                     }
                     for _ in 0..empty {
                         grid.spawn(Arranged::new(card_node));
@@ -129,8 +122,10 @@ fn show_page(
                     }
                     let own = Look::Own(choice.own);
                     let action = (SkinCard(own), MenuButtonAction::OwnSkin);
-                    spawn_card(grid, action, own, OWN_LABEL, &choice);
+                    spawn_card(grid, action, own, OWN_LABEL, &choice, !turned);
                 });
+                spawn_button(below, MenuButtonAction::MainMenu, BUTTON_SIZE, "Back");
+            });
         });
 }
 
@@ -199,7 +194,7 @@ fn big_eggs(layout: &Layout) -> (f32, usize) {
     }
     if layout.is_phone() {
         // what the cards leave
-        return (((layout.ui_size.y - 656.) / 2.).clamp(60., 84.), 5);
+        return (((layout.ui_size.y - 676.) / 2.).clamp(60., 84.), 5);
     }
     let room = (layout.ui_size.x - 80.) / NUMBERS as f32 / EGG_WIDTH;
     let size = room.min(0.15 * layout.ui_size.y).min(170.);
@@ -306,27 +301,32 @@ fn label_font() -> TextFont {
     TextFont::from_font_size(LABEL_SIZE)
 }
 
+/// With `select_chosen` the skin that is on is the one that starts out selected.
 fn spawn_card(
     grid: &mut ChildSpawnerCommands<'_>,
     action: impl Bundle,
     look: Look,
     label: &str,
     choice: &SkinChoice,
+    select_chosen: bool,
 ) {
-    grid.spawn((action, button(card_node)))
-        .insert(border(look, choice))
-        .with_children(|card| {
-            card.spawn((
-                Sample(look),
-                ImageNode::default(),
-                Arranged::new(sample_node),
-            ));
-            card.spawn((
-                Text::new(label),
-                label_font(),
-                TextLayout::justify(Justify::Center),
-            ));
-        });
+    let mut card = grid.spawn((action, button(card_node)));
+    card.insert(border(look, choice));
+    if select_chosen && look.id() == choice.look().id() {
+        card.insert(AutoFocus);
+    }
+    card.with_children(|card| {
+        card.spawn((
+            Sample(look),
+            ImageNode::default(),
+            Arranged::new(sample_node),
+        ));
+        card.spawn((
+            Text::new(label),
+            label_font(),
+            TextLayout::justify(Justify::Center),
+        ));
+    });
 }
 
 fn border(look: Look, choice: &SkinChoice) -> BorderColor {

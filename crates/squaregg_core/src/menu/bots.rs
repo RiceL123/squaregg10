@@ -4,7 +4,7 @@ use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, button_list, button_size, spawn_button, COMPACT_BUTTON_SIZE},
+    button::{button, button_columns, button_node, button_size, spawn_button, BUTTON_SIZE},
     game::{
         bot::list::{bots, ListedBot},
         session::map_name,
@@ -52,31 +52,30 @@ fn setup(mut commands: Commands, round: Res<BotRound>, mut map_to_show: ResMut<M
                     ..default()
                 },
             ));
+            // a few of them fit below each other everywhere
+            let columns = |layout: &Layout| {
+                if layout.is_low() && bots().len() > 4 {
+                    2
+                } else {
+                    1
+                }
+            };
             screen
-                .spawn(button_list(bots().len(), GAP))
+                .spawn(button_columns(bots().len(), GAP, columns))
                 .with_children(|list| {
                     for bot in bots() {
                         spawn_card(list, bot, round.bot == bot);
                     }
                 });
             let back = MenuButtonAction::Maps;
-            spawn_button(screen, back, COMPACT_BUTTON_SIZE, "Back");
+            spawn_button(screen, back, BUTTON_SIZE, "Back");
         });
 }
 
 fn spawn_card(list: &mut ChildSpawnerCommands<'_>, bot: &'static ListedBot, selected: bool) {
-    let node = |layout: &Layout| {
-        let size = button_size(CARD_SIZE, layout);
-        Node {
-            width: Val::Px(size.x),
-            height: Val::Px(size.y),
-            border: UiRect::all(Val::Px(5.)),
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(10.)),
-            ..default()
-        }
+    let node = |layout: &Layout| Node {
+        flex_direction: FlexDirection::Column,
+        ..button_node(button_size(CARD_SIZE, layout))
     };
     let mut card = list.spawn((BotCard(bot), button(node)));
     if selected {

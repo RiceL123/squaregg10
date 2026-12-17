@@ -18,8 +18,8 @@ gamepad:
 
 Moving off one side of the board comes back on at the other.
 
-All of these can be changed under Settings in the game, and are saved. In the browser, keys that the game has no use for
-do what they do on every page, such as F5 and everything with Ctrl, Alt or Cmd.
+All of these can be changed under Controls in the settings, and are saved. In the browser, keys that the game has no use
+for do what they do on every page, such as F5 and everything with Ctrl, Alt or Cmd.
 
 Escape, Start on a gamepad, or ☰ beside the score opens a menu to restart, get a new map, see how to play, and change the
 skin and the settings. When there is nothing left to pop, End round goes straight to the results. The round isn't paused
@@ -114,9 +114,10 @@ At first all of it is there.
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`,
 `#/maps/123456`, `#/maps/123456/bots`, `#/maps/123456/bot`, `#/maps/123456/bot/combo-bot`, `#/play/123456`,
 `#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`, `#/puzzles/daily/2026-12-17`, `#/co-op/123456`,
-`#/replays`, `#/skins`, `#/skins/own`, `#/settings`, `#/settings/appearance` and `#/about`. Opening `#/play/123456`
-shows that map, ready to start, `#/maps/123456/bot` has the strongest bot play it, the same with the id of another bot
-has that one play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts that skin on.
+`#/replays`, `#/skins`, `#/skins/own`, `#/settings`, `#/settings/appearance`, `#/settings/controls` and `#/about`.
+Opening `#/play/123456` shows that map, ready to start, `#/maps/123456/bot` has the strongest bot play it, the same with
+the id of another bot has that one play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts
+that skin on.
 
 ## Co-op and replays
 

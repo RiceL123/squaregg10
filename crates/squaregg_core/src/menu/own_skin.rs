@@ -12,10 +12,7 @@ use rand::RngExt;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{
-        button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE, COMPACT_BUTTON_SIZE,
-        NORMAL_BUTTON,
-    },
+    button::{button, spawn_button, MenuKeys, UsesLeftRight, BUTTON_SIZE, NORMAL_BUTTON},
     eggs::{EggImages, NUMBERS},
     layout::{Arranged, Layout},
     sfx::Sfx,
@@ -144,78 +141,79 @@ fn setup(mut commands: Commands, eggs: Res<EggImages>, choice: Res<SkinChoice>) 
     commands
         .spawn((DespawnOnExit(MenuState::OwnSkin), Arranged::new(background)))
         .with_children(|screen| {
-            screen.spawn(Arranged::new(column)).with_children(|top| {
-                let back = (MenuButtonAction::Skins, AutoFocus);
-                spawn_button(top, back, BUTTON_SIZE, "Back To Skins");
-                spawn_chosen_eggs(top, &eggs, &choice);
-            });
-            screen
-                .spawn((
-                    BackgroundColor(PANEL_COLOR),
-                    Arranged::new(|layout| Node {
-                        padding: UiRect::all(Val::Px(GAP)),
-                        row_gap: Val::Px(GAP),
-                        width: Val::Px(width_for_the_rest(layout, 680.)),
-                        ..column(layout)
-                    }),
-                ))
-                .with_children(|panel| {
-                    for (end, number) in [(End::First, 1), (End::Last, NUMBERS)] {
-                        panel
-                            .spawn(Node {
-                                align_items: AlignItems::Center,
-                                column_gap: Val::Px(GAP),
-                                width: Val::Percent(100.),
-                                ..default()
-                            })
-                            .with_children(|line| {
-                                line.spawn((eggs.image_node(number), egg_node(EGG_SIZE)));
-                                line.spawn(Node {
-                                    flex_direction: FlexDirection::Column,
-                                    row_gap: Val::Px(4.),
-                                    flex_grow: 1.,
+            spawn_chosen_eggs(screen, &eggs, &choice);
+            screen.spawn(Arranged::new(column)).with_children(|below| {
+                below
+                    .spawn((
+                        BackgroundColor(PANEL_COLOR),
+                        Arranged::new(|layout| Node {
+                            padding: UiRect::all(Val::Px(GAP)),
+                            row_gap: Val::Px(GAP),
+                            width: Val::Px(width_for_the_rest(layout, 680.)),
+                            ..column(layout)
+                        }),
+                    ))
+                    .with_children(|panel| {
+                        for (end, number) in [(End::First, 1), (End::Last, NUMBERS)] {
+                            panel
+                                .spawn(Node {
+                                    align_items: AlignItems::Center,
+                                    column_gap: Val::Px(GAP),
+                                    width: Val::Percent(100.),
                                     ..default()
                                 })
-                                .with_children(|strips| {
-                                    spawn_strip(strips, Strip::Hue(end));
-                                    spawn_strip(strips, Strip::Tone(end));
+                                .with_children(|line| {
+                                    line.spawn((eggs.image_node(number), egg_node(EGG_SIZE)));
+                                    line.spawn(Node {
+                                        flex_direction: FlexDirection::Column,
+                                        row_gap: Val::Px(4.),
+                                        flex_grow: 1.,
+                                        ..default()
+                                    })
+                                    .with_children(|strips| {
+                                        spawn_strip(strips, Strip::Hue(end));
+                                        spawn_strip(strips, Strip::Tone(end));
+                                    });
                                 });
-                            });
-                    }
-                    spawn_strip(panel, Strip::Pattern);
-                    spawn_button(panel, SurpriseButton, COMPACT_BUTTON_SIZE, "Surprise me");
-                });
+                        }
+                        spawn_strip(panel, Strip::Pattern);
+                        spawn_button(panel, SurpriseButton, BUTTON_SIZE, "Surprise me");
+                    });
+                spawn_button(below, MenuButtonAction::Skins, BUTTON_SIZE, "Back");
+            });
         });
 }
 
 fn spawn_strip(parent: &mut ChildSpawnerCommands<'_>, strip: Strip) {
-    parent
-        .spawn((strip, button(move |layout| strip_node(layout, strip))))
-        .with_children(|swatches| {
-            for index in 0..strip.count() {
-                // show_own fills in the colours
-                let mut swatch = swatches.spawn((
-                    Swatch(index),
-                    BackgroundColor::default(),
-                    BorderColor::default(),
-                    Node {
-                        height: Val::Px(STRIP_HEIGHT - 2. * STRIP_BORDER),
-                        border: UiRect::all(Val::Px(4.)),
-                        border_radius: BorderRadius::all(Val::Px(8.)),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
+    let mut line = parent.spawn((strip, button(move |layout| strip_node(layout, strip))));
+    if let Strip::Hue(End::First) = strip {
+        line.insert(AutoFocus);
+    }
+    line.with_children(|swatches| {
+        for index in 0..strip.count() {
+            // show_own fills in the colours
+            let mut swatch = swatches.spawn((
+                Swatch(index),
+                BackgroundColor::default(),
+                BorderColor::default(),
+                Node {
+                    height: Val::Px(STRIP_HEIGHT - 2. * STRIP_BORDER),
+                    border: UiRect::all(Val::Px(4.)),
+                    border_radius: BorderRadius::all(Val::Px(8.)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            ));
+            if let Strip::Pattern = strip {
+                swatch.with_child((
+                    Text::new(format!("{:?}", Pattern::ALL[index])),
+                    TextFont::from_font_size(18.),
+                    Pickable::IGNORE,
                 ));
-                if let Strip::Pattern = strip {
-                    swatch.with_child((
-                        Text::new(format!("{:?}", Pattern::ALL[index])),
-                        TextFont::from_font_size(18.),
-                        Pickable::IGNORE,
-                    ));
-                }
             }
-        });
+        }
+    });
 }
 
 fn strip_node(layout: &Layout, strip: Strip) -> Node {

@@ -4,7 +4,7 @@
 use bevy::{picking::events::PointerPress, prelude::*};
 
 use crate::{
-    button::COMPACT_BUTTON_SIZE,
+    button::BUTTON_SIZE,
     controls::{Action, ActionInput},
     icons::Icon,
     layout::Layout,
@@ -242,7 +242,7 @@ fn wanted_keys(playback: &Playback, advice: Option<&Advice>) -> Vec<ReplayKey> {
 /// There is more room below the board while it's paused.
 fn key_height(key: ReplayKey, layout: &Layout) -> f32 {
     match key {
-        ReplayKey::WatchBot | ReplayKey::Resume if layout.is_phone() => COMPACT_BUTTON_SIZE.y,
+        ReplayKey::WatchBot | ReplayKey::Resume if layout.is_phone() => BUTTON_SIZE.y,
         _ => KEY_HEIGHT,
     }
 }
