@@ -53,7 +53,7 @@ pub fn replay_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                record_pointers.run_if(is_recorded),
+                (record_pointers, record_stats).run_if(is_recorded),
                 // after the clock, or the last pops would be missing
                 play.after(run_timer).run_if(is_replay),
             )
@@ -72,6 +72,8 @@ enum Event {
     Left(i32),
     Popped(TilesPoppedEvent),
     Corrected(BoardCorrectedEvent),
+    /// Who in the team did what so far, as a pop doesn't say whose it is.
+    Stats(TeamStats),
 }
 
 #[derive(Resource, Clone, Serialize, Deserialize)]
@@ -97,6 +99,8 @@ pub struct Recording {
     /// What was recorded last of everyone who is here.
     #[serde(skip)]
     last: BTreeMap<i32, LastPointer>,
+    #[serde(skip)]
+    last_stats: TeamStats,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -122,6 +126,7 @@ impl Recording {
             solve: None,
             bot: None,
             last: BTreeMap::new(),
+            last_stats: TeamStats::default(),
         }
     }
 
@@ -188,6 +193,22 @@ impl Recording {
         let pause = (left / (pops.len() as u32 + 1)).min(LONGEST_PAUSE);
         self.go_on_with(BOT, from, pops, pause, config);
         self.end_ms = full_round().min(self.end_ms);
+    }
+
+    fn note_stats(&mut self, now: u32, team: &TeamStats) {
+        if self.last_stats != *team {
+            self.last_stats = team.clone();
+            self.events.push((now, Event::Stats(team.clone())));
+        }
+    }
+
+    /// Rounds of a team from before this was recorded don't have any.
+    fn team_stats(&self) -> impl DoubleEndedIterator<Item = (usize, &TeamStats)> {
+        let events = self.events.iter().enumerate();
+        events.filter_map(|(index, (_, event))| match event {
+            Event::Stats(team) => Some((index, team)),
+            _ => None,
+        })
     }
 
     /// The player points at everything that pops, like a bot does it.
@@ -293,6 +314,7 @@ impl Playback {
     }
 
     pub fn watch_again(&mut self, session: &mut Session) {
+        self.next = 0;
         *session = Session {
             mode: Mode::Replay(self.puzzle().map(|(id, _)| id)),
             round: self.recording.start.clone(),
@@ -307,26 +329,61 @@ impl Playback {
         self.recording.beginning()
     }
 
+    /// At the end of the round. It's empty if the recording doesn't say who got what.
     pub fn team(&self) -> TeamStats {
         let Recording {
             team, events, bot, ..
         } = &self.recording;
-        let bot_from = bot.map(|(_, from)| from);
-        if bot_from.is_none() && !team.is_empty() {
+        if bot.is_none() && !team.is_empty() {
             return team.clone();
+        }
+        match self.is_old_team() || !self.adds_up() {
+            true => TeamStats::default(),
+            false => self.stats_after(events.len()),
+        }
+    }
+
+    /// The same at this moment. If it isn't known who in a team got what, it's only what they have
+    /// together.
+    pub fn so_far(&self) -> TeamStats {
+        match self.adds_up() {
+            true => self.stats_after(self.next),
+            false => TeamStats::default(),
+        }
+    }
+
+    fn is_old_team(&self) -> bool {
+        self.recording.team.is_team() && self.recording.team_stats().next().is_none()
+    }
+
+    /// Without the stats of the team the pops have to do, and something could be missing there.
+    fn adds_up(&self) -> bool {
+        let Recording { events, score, .. } = &self.recording;
+        self.recording.team_stats().next().is_some()
+            || self.stats_after(events.len()).total() == *score
+    }
+
+    /// After so many of the events.
+    fn stats_after(&self, count: usize) -> TeamStats {
+        let Recording { events, bot, .. } = &self.recording;
+        let bot_from = bot.map(|(_, from)| from);
+        if self.is_old_team() {
+            return TeamStats::new(ALONE, [count_pops(ALONE, &events[..count])]);
         }
         // what the bot popped comes after everything else
         let bots = events.partition_point(|(at, _)| bot_from.is_none_or(|from| *at <= from));
-        let alone = count_pops(ALONE, &events[..bots]);
-        let bot = count_pops(BOT, &events[bots..]);
-        // it's different if there was a team
-        if team.is_team() || alone.points + bot.points != self.recording.score {
-            return TeamStats::default();
-        }
+        let (before, bots) = events[..count].split_at(bots.min(count));
+        let mut team_stats = self.recording.team_stats();
+        let so_far = team_stats.rfind(|(index, _)| *index < before.len());
+        let players = match (so_far, self.recording.team_stats().next()) {
+            (Some((_, team)), _) => team.clone(),
+            (None, Some((_, first))) => first.at_the_start(),
+            (None, None) => TeamStats::new(ALONE, [count_pops(ALONE, before)]),
+        };
         match bot_from {
-            None => TeamStats::new(ALONE, [alone]),
-            Some(0) => TeamStats::new(BOT, [bot]),
-            Some(_) => TeamStats::new(ALONE, [alone, bot]),
+            None => players,
+            Some(0) => TeamStats::new(BOT, [count_pops(BOT, bots)]),
+            Some(_) => players.and(count_pops(BOT, bots)),
         }
     }
 
@@ -374,11 +431,6 @@ impl Playback {
         self.before_bot = Some((before, now));
     }
 
-    /// When there is only one player.
-    pub fn so_far(&self, player: i32) -> PlayerStats {
-        count_pops(player, &self.recording.events[..self.next])
-    }
-
     /// What the round and everyone's pointers were like after this time. It goes on from there.
     fn go_to(&mut self, elapsed: Duration) -> (Squaregg, BTreeMap<i32, Pointer>) {
         let mut round = self.recording.beginning();
@@ -403,6 +455,7 @@ impl Playback {
                 }
                 Event::Popped(popped) => round.apply(popped),
                 Event::Corrected(corrected) => round.correct(corrected),
+                Event::Stats(_) => {}
             }
         }
         (round, pointers)
@@ -423,7 +476,7 @@ fn watch_bot(
     mut team: ResMut<TeamStats>,
 ) {
     playback.let_bot_play(state.0.timer.elapsed(), advice.moves(), &config);
-    *team = playback.team();
+    *team = playback.so_far();
     commands.remove_resource::<Advice>();
 }
 
@@ -431,15 +484,9 @@ fn watch_bot(
 #[derive(bevy::prelude::Event)]
 pub struct GoBack;
 
-fn go_back(
-    _: On<GoBack>,
-    mut commands: Commands,
-    mut playback: ResMut<Playback>,
-    mut team: ResMut<TeamStats>,
-) {
+fn go_back(_: On<GoBack>, mut commands: Commands, mut playback: ResMut<Playback>) {
     if let Some((recording, moment)) = playback.before_bot.take() {
         playback.recording = recording;
-        *team = playback.team();
         commands.trigger(GoTo(moment));
     }
 }
@@ -461,6 +508,10 @@ pub struct GoTo(pub Duration);
 /// The board isn't the one from before any more, so whatever shows it has to look again.
 #[derive(bevy::prelude::Event)]
 pub struct BoardReplaced;
+
+/// Something happened in the replay that counts for the stats. The board already shows it.
+#[derive(bevy::prelude::Event)]
+pub struct StatsChanged;
 
 fn go_to(
     to: On<GoTo>,
@@ -516,6 +567,18 @@ fn record_correction(
 ) {
     let event = Event::Corrected(corrected.clone());
     recording.events.push((now(&state), event));
+}
+
+/// Someone who plays alone doesn't need that.
+fn record_stats(
+    mut recording: ResMut<Recording>,
+    state: Res<InternalGameState>,
+    session: Res<Session>,
+    team: Res<TeamStats>,
+) {
+    if session.mode == Mode::Coop {
+        recording.note_stats(now(&state), &team);
+    }
 }
 
 #[derive(Clone)]
@@ -619,8 +682,10 @@ fn play(
     let Playback {
         recording, next, ..
     } = &mut *playback;
+    let mut counts = false;
     while let Some((_, event)) = recording.events.get(*next).filter(|(at, _)| *at <= now) {
         *next += 1;
+        counts |= matches!(event, Event::Popped(_) | Event::Stats(_));
         match event.clone() {
             Event::Pointer(player, x, y, selection) => {
                 pointers.0.insert(player, Pointer { x, y, selection });
@@ -630,7 +695,11 @@ fn play(
             }
             Event::Popped(popped) => commands.trigger(popped),
             Event::Corrected(corrected) => commands.trigger(corrected),
+            Event::Stats(_) => {}
         }
+    }
+    if counts {
+        commands.trigger(StatsChanged);
     }
 
     // the clock ends the other ones
@@ -879,6 +948,77 @@ mod tests {
         let mut session = Session::solo(7);
         replay.watch_again(&mut session);
         assert_eq!(session.mode, Mode::Replay(Some(id)));
+    }
+
+    /// Of two players who take turns, with a pop every second.
+    fn round_of_a_team(pops: usize) -> Recording {
+        let start = Round::new(7);
+        let mut game = Squaregg::from_round(&start);
+        let mut recording = Recording::new(start, 2);
+        let mut players = [1, 2].map(PlayerStats::new);
+        recording.note_stats(0, &TeamStats::new(2, players.clone()));
+        for (index, pop) in some_pops(&mut game, pops).into_iter().enumerate() {
+            let at = 1000 * (index as u32 + 1);
+            players[index % 2].count(&pop);
+            recording.score = pop.score;
+            recording.events.push((at, Event::Popped(pop)));
+            let team = TeamStats::new(2, players.clone());
+            // every frame looks whether they are different
+            recording.note_stats(at, &team);
+            recording.note_stats(at + 16, &team);
+            recording.team = team;
+        }
+        recording
+    }
+
+    /// Who popped how often after so many milliseconds.
+    fn pops_after(replay: &mut Playback, ms: u64) -> Vec<(i32, i32)> {
+        let (round, _) = replay.go_to(Duration::from_millis(ms));
+        let stats = replay.so_far();
+        assert_eq!(stats.total(), round.score, "after {ms} ms");
+        let players = stats.players().iter();
+        let mut pops: Vec<_> = players.map(|stats| (stats.player, stats.pops)).collect();
+        pops.sort();
+        pops
+    }
+
+    #[test]
+    fn the_replay_of_a_team_knows_who_had_what_at_any_moment() {
+        let mut replay = playback(round_of_a_team(5));
+        assert_eq!(replay.recording.team_stats().count(), 6);
+        assert_eq!(replay.so_far().own(), 2);
+        for (ms, pops) in [
+            (3500, [(1, 2), (2, 1)]),
+            (0, [(1, 0), (2, 0)]),
+            (9000, [(1, 3), (2, 2)]),
+            (1000, [(1, 1), (2, 0)]),
+        ] {
+            assert_eq!(pops_after(&mut replay, ms), pops);
+        }
+
+        let (mut game, _) = replay.go_to(Duration::from_millis(2500));
+        let bots = some_pops(&mut game, 3);
+        replay.let_bot_play(Duration::from_millis(2500), bots, &GameConfig::default());
+        assert_eq!(pops_after(&mut replay, 2500), [(1, 1), (2, 1), (BOT, 0)]);
+        let end = pops_after(&mut replay, 200_000);
+        assert_eq!(end, [(1, 1), (2, 1), (BOT, 3)]);
+        assert_eq!(replay.team(), replay.so_far());
+    }
+
+    #[test]
+    fn an_old_replay_of_a_team_only_knows_what_they_had_together() {
+        let mut recording = round_of_a_team(5);
+        let is_old = |(_, event): &(u32, Event)| !matches!(event, Event::Stats(_));
+        recording.events.retain(is_old);
+        let mut replay = playback(recording);
+        assert_eq!(pops_after(&mut replay, 3500), [(ALONE, 3)]);
+        assert!(!replay.so_far().is_team());
+        assert!(replay.team().is_team());
+
+        // and not even that if something is missing
+        replay.recording.score += 1;
+        assert!(replay.so_far().is_empty());
+        assert!(replay.team().is_team());
     }
 
     #[test]

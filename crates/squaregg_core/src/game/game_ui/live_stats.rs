@@ -1,5 +1,5 @@
-//! Where the points have come from so far, beside the board if there is room for it. A phone only has
-//! the score: the board needs all of the attention there.
+//! Where the points have come from so far, beside the board if there is room for it. If there isn't, only
+//! replays have them, as a line or two below the board.
 
 use bevy::{prelude::*, sprite::Anchor};
 
@@ -7,10 +7,9 @@ use crate::{
     appearance::Appearance,
     game::{
         pointers::player_color,
-        session::{Mode, Session},
         squaregg::combo_points,
-        team_stats::{TeamStats, MOST_ROWS},
-        view::{HudPosition, View},
+        team_stats::{PlayerStats, TeamStats, MOST_ROWS},
+        view::{HudPosition, StatsPlace, View},
         GameState, InternalGameState,
     },
     layout::Layout,
@@ -26,6 +25,7 @@ pub fn live_stats_plugin(app: &mut App) {
             (
                 update.run_if(resource_changed::<TeamStats>),
                 show_if_it_fits,
+                place_below,
             )
                 .run_if(in_state(SystemState::Game)),
         );
@@ -34,6 +34,15 @@ pub fn live_stats_plugin(app: &mut App) {
 #[derive(Component)]
 #[require(DespawnOnExit::<SystemState>(SystemState::Game))]
 struct LiveStats;
+
+/// The short version below the board.
+#[derive(Component)]
+#[require(DespawnOnExit::<SystemState>(SystemState::Game))]
+struct ShortStats;
+
+/// A line of that one.
+#[derive(Component)]
+struct InShort;
 
 /// A line of it, which is a span of its own for the colour.
 #[derive(Component, Clone, Copy)]
@@ -70,9 +79,33 @@ const FONT_SIZE: f32 = 18.;
 const COMBO_SIZE: f32 = 30.;
 const FROM_BOARD: f32 = 28.;
 /// The longest line, and something on both sides of it.
-const ROOM: f32 = 230.;
+pub const ROOM: f32 = 230.;
+
+const SHORT: [(Line, Color); 4] = [
+    (Line::Combo, COMBO_COLOR),
+    (Line::Eggs, EGGS_COLOR),
+    (Line::Area, AREA_COLOR),
+    (Line::Combos, COMBO_COLOR),
+];
+const BELOW_BOARD: f32 = 10.;
+
+/// The board of a phone on its side is wider, and looks smaller.
+fn short_size(layout: &Layout) -> f32 {
+    if layout.is_low() {
+        22.
+    } else {
+        FONT_SIZE
+    }
+}
+
+/// How much room the short version needs.
+pub fn height_below(team: &TeamStats, layout: &Layout) -> f32 {
+    let lines = if team.is_team() { 2. } else { 1. };
+    BELOW_BOARD + lines * 1.3 * short_size(layout)
+}
 
 fn setup(mut commands: Commands) {
+    let team = || (0..MOST_ROWS).map(|row| (Line::Player(row), TITLE_COLOR));
     commands
         .spawn((
             LiveStats,
@@ -86,8 +119,7 @@ fn setup(mut commands: Commands) {
             },
         ))
         .with_children(|text| {
-            let team = (0..MOST_ROWS).map(|row| (Line::Player(row), TITLE_COLOR));
-            for (line, color) in ABOVE_TEAM.into_iter().chain(team).chain(BELOW_TEAM) {
+            for (line, color) in ABOVE_TEAM.into_iter().chain(team()).chain(BELOW_TEAM) {
                 let size = match line {
                     Line::Combo => COMBO_SIZE,
                     _ => FONT_SIZE,
@@ -100,12 +132,26 @@ fn setup(mut commands: Commands) {
                 ));
             }
         });
+    commands
+        .spawn((
+            ShortStats,
+            Text2d::default(),
+            TextLayout::justify(Justify::Center),
+            Anchor::TOP_CENTER,
+            Visibility::Hidden,
+        ))
+        .with_children(|text| {
+            for (line, color) in SHORT.into_iter().chain(team()) {
+                let font = TextFont::from_font_size(FONT_SIZE);
+                text.spawn((line, InShort, TextSpan::default(), font, TextColor(color)));
+            }
+        });
 }
 
 fn update(
     team: Res<TeamStats>,
     internal_game_state: Res<InternalGameState>,
-    mut lines: Query<(&Line, &mut TextSpan, &mut TextColor)>,
+    mut lines: Query<(&Line, Has<InShort>, &mut TextSpan, &mut TextColor)>,
 ) {
     let stats = team.everyone();
     let players = if team.is_team() {
@@ -114,9 +160,10 @@ fn update(
         Vec::new()
     };
     let combo = internal_game_state.0.combo;
-    for (line, mut span, mut color) in &mut lines {
+    for (line, short, mut span, mut color) in &mut lines {
         // the letters are all equally wide
         let text = match line {
+            _ if short => short_text(*line, combo, &stats, &team, &players),
             Line::Combo => format!("COMBO {combo}\n"),
             Line::NextCombo => format!("the next gives {:+}\n\n", combo_points(combo + 1)),
             Line::Eggs => format!("Eggs {:5}\n", stats.eggs),
@@ -124,7 +171,6 @@ fn update(
             Line::Combos => format!("Combos {:5}\n\n", stats.combos),
             Line::Player(row) => match players.get(*row) {
                 Some(player) => {
-                    color.set_if_neq(TextColor(player_color(player.player)));
                     let name = team.name(player.player);
                     let percent = 100 * player.points / stats.points.max(1);
                     let end = if row + 1 == players.len() {
@@ -140,28 +186,67 @@ fn update(
             Line::BiggestArea => format!("Biggest area {:3}\n", stats.biggest_area),
             Line::Pops => format!("Pops {:3}", stats.pops),
         };
+        if let Line::Player(row) = line {
+            if let Some(player) = players.get(*row) {
+                color.set_if_neq(TextColor(player_color(player.player)));
+            }
+        }
         if span.0 != text {
             span.0 = text;
         }
     }
 }
 
+/// All of the short version is in one line, and the team in another.
+fn short_text(
+    line: Line,
+    combo: i32,
+    stats: &PlayerStats,
+    team: &TeamStats,
+    players: &[&PlayerStats],
+) -> String {
+    match line {
+        Line::Combo => format!("COMBO {combo}"),
+        Line::Eggs => format!("  Eggs {}", stats.eggs),
+        Line::Area => format!("  Area {}", stats.area),
+        Line::Combos => format!("  Combos {}", stats.combos),
+        Line::Player(row) => players.get(row).map_or_else(String::new, |player| {
+            let before = if row == 0 { "\n" } else { "  " };
+            format!("{before}{} {}", team.name(player.player), player.points)
+        }),
+        _ => String::new(),
+    }
+}
+
 fn show_if_it_fits(
     view: Res<View>,
-    layout: Res<Layout>,
     team: Res<TeamStats>,
-    session: Res<Session>,
     game_state: Res<State<GameState>>,
     appearance: Res<Appearance>,
-    mut stats: Single<&mut Visibility, With<LiveStats>>,
+    mut beside: Single<&mut Visibility, With<LiveStats>>,
+    mut below: Single<&mut Visibility, (With<ShortStats>, Without<LiveStats>)>,
 ) {
-    let fits = !layout.is_phone() && (view.size.x - view.board.x) / 2. >= ROOM;
     // the results have their own
     let playing = *game_state.get() == GameState::Playing;
-    // recordings don't say which of the players popped something
-    let known = team.alone().is_some() || (session.mode == Mode::Coop && team.is_team());
-    stats.set_if_neq(match fits && playing && known && appearance.stats {
+    let shown = playing && !team.is_empty() && appearance.stats;
+    let visible = |place| match shown && view.stats == place {
         true => Visibility::Inherited,
         false => Visibility::Hidden,
-    });
+    };
+    beside.set_if_neq(visible(StatsPlace::Beside));
+    below.set_if_neq(visible(StatsPlace::Below));
+}
+
+fn place_below(
+    view: Res<View>,
+    layout: Res<Layout>,
+    mut stats: Single<&mut Transform, With<ShortStats>>,
+    mut fonts: Query<&mut TextFont, With<InShort>>,
+) {
+    let place = view.to_world(Vec2::new(0., -view.board.y / 2. - BELOW_BOARD));
+    let place = Transform::from_translation(place.extend(0.)).with_rotation(view.upright);
+    stats.set_if_neq(place);
+    for mut font in &mut fonts {
+        font.set_if_neq(TextFont::from_font_size(short_size(&layout)));
+    }
 }

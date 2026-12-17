@@ -103,7 +103,7 @@ Appearance in the settings turns off what you don't want to see, also during a r
 
 - The words for the points of an area and of a combo, each on their own.
 - What it says about eggs that don't add up to 10: `7 < 10`, only `7`, or nothing. The sound for it stays.
-- GO! at the start, the yellow last area, the hints, the stats beside the board, the number of the map, and the eggs
+- GO! at the start, the yellow last area, the hints, the stats during a round, the number of the map, and the eggs
   behind the menu.
 
 At first all of it is there.
@@ -123,7 +123,9 @@ In co-op everyone shares the board, the score and the combos, and sees what the 
 The [main README](../../README.md#co-op) explains how the players find each other.
 
 If there is room beside the board, it shows during a round what the combo is, what the next one gives, and where the points
-have come from so far; in co-op also who got how many. Phones only show the score.
+have come from so far; in co-op also who got how many. Phones only show the score. Replays have the same stats as they were
+at that moment, and where there is no room beside the board, such as on a phone, they are in short below it. Replays of
+co-op rounds from before that was recorded only have what everyone got together.
 
 The results show where the points came from: eggs, area and combos, and also the number of pops, the highest combo and the
 biggest area. In co-op that's for every player, also for those who left, and for everyone together. The players are ranked

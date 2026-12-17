@@ -12,12 +12,13 @@ use bevy::{
     window::{PrimaryWindow, WindowEvent},
 };
 
-use crate::{layout::Layout, menu::settings::GameConfig, SystemState};
+use crate::{appearance::Appearance, layout::Layout, menu::settings::GameConfig, SystemState};
 
 use super::{
     bot::advice::Advice,
-    game_ui::board::conversions::board_size,
+    game_ui::{board::conversions::board_size, live_stats},
     session::{Mode, Session},
+    team_stats::TeamStats,
 };
 
 pub fn view_plugin(app: &mut App) {
@@ -38,6 +39,18 @@ pub struct View {
     pub board: Vec2,
     /// How wide and high the part of the world is that fits on the screen.
     pub size: Vec2,
+    pub stats: StatsPlace,
+}
+
+/// Where there is room for the stats.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum StatsPlace {
+    /// While playing on a phone, the board needs all of the room and the attention.
+    #[default]
+    Nowhere,
+    Beside,
+    /// In replays, if there is none beside it.
+    Below,
 }
 
 impl View {
@@ -85,6 +98,7 @@ fn fit_view(
     config: Res<GameConfig>,
     session: Res<Session>,
     advice: Option<Res<Advice>>,
+    (appearance, team): (Res<Appearance>, Res<TeamStats>),
     state: Res<State<SystemState>>,
     mut view: ResMut<View>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
@@ -101,11 +115,25 @@ fn fit_view(
         Mode::Puzzle(_) if layout.portrait => PUZZLE_MARGIN,
         Mode::Replay(_) | Mode::Puzzle(_) => KEYS_MARGIN,
     };
-    let (scale, height) = fit(window.size().max(Vec2::ONE), board, bottom_margin);
+    let window = window.size().max(Vec2::ONE);
+    let (mut scale, mut height) = fit(window, board, bottom_margin);
+    let beside = (window.x * scale - board.x) / 2.;
+    let stats = match session.mode {
+        _ if !layout.is_phone() && beside >= live_stats::ROOM => StatsPlace::Beside,
+        // what the bot says needs the room
+        _ if advice.is_some() => StatsPlace::Nowhere,
+        Mode::Replay(_) if appearance.stats && !team.is_empty() => StatsPlace::Below,
+        _ => StatsPlace::Nowhere,
+    };
+    if stats == StatsPlace::Below {
+        let margin = bottom_margin + live_stats::height_below(&team, &layout);
+        (scale, height) = fit(window, board, margin);
+    }
     view.set_if_neq(View {
         upright,
         board,
-        size: window.size() * scale,
+        size: window * scale,
+        stats,
     });
 
     let (place, scale) = match *state.get() == SystemState::Game {
@@ -248,6 +276,27 @@ mod tests {
     #[test]
     fn the_board_is_in_the_middle_of_a_big_window() {
         assert_eq!(fit(Vec2::new(1280., 720.), BOARD, BOTTOM_MARGIN), (1., 0.));
+    }
+
+    #[test]
+    fn the_stats_fit_below_the_board_of_a_phone() {
+        use super::super::team_stats::PlayerStats;
+        let team = TeamStats::new(1, [1, 2].map(PlayerStats::new));
+        for (window, board) in [
+            (Vec2::new(390., 664.), BOARD.yx()),
+            (Vec2::new(667., 375.), BOARD),
+        ] {
+            let layout = Layout {
+                portrait: window.y > window.x,
+                ui_size: window,
+            };
+            let stats = live_stats::height_below(&team, &layout);
+            let (scale, height) = fit(window, board, KEYS_MARGIN + stats);
+            let lowest = height - window.y * scale / 2.;
+            assert!(-board.y / 2. - stats - KEYS_MARGIN >= lowest - 0.01);
+            // the board doesn't get much smaller for that
+            assert!(scale < 1.12 * fit(window, board, KEYS_MARGIN).0);
+        }
     }
 
     #[test]

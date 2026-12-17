@@ -14,7 +14,7 @@ use super::{
     },
     playing::TilesPoppedEvent,
     pointers::{player_color, player_name},
-    replay::{BoardReplaced, Playback},
+    replay::{BoardReplaced, Playback, StatsChanged},
     session::{is_replay, Mode, Session},
     GameState,
 };
@@ -22,27 +22,23 @@ use super::{
 pub fn team_stats_plugin(app: &mut App) {
     app.init_resource::<TeamStats>()
         .add_systems(OnEnter(GameState::Starting), forget_last_round)
+        .add_systems(OnEnter(GameState::Finished), show_the_end.run_if(is_replay))
         .add_observer(count_own)
-        .add_observer(count_again.run_if(is_replay));
+        .add_observer(count_again::<BoardReplaced>.run_if(is_replay))
+        .add_observer(count_again::<StatsChanged>.run_if(is_replay));
 }
 
-/// A team hears about them along with the round, and the replay of its round already has them.
+/// A team hears about them along with the round.
 fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playback: Res<Playback>) {
     *team = match session.mode {
-        Mode::Replay(_) => {
-            let team = playback.team();
-            match team.alone() {
-                Some(own) => TeamStats::new(own.player, [PlayerStats::new(own.player)]),
-                None => team,
-            }
-        }
+        Mode::Replay(_) => playback.so_far(),
         Mode::Solo | Mode::Puzzle(_) => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
         Mode::Coop => return,
     };
 }
 
 fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session: Res<Session>) {
-    if session.mode == Mode::Coop {
+    if matches!(session.mode, Mode::Coop | Mode::Replay(_)) {
         return;
     }
     if let [own] = team.players.as_mut_slice() {
@@ -50,11 +46,14 @@ fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session:
     }
 }
 
-/// The replay goes on from another moment.
-fn count_again(_: On<BoardReplaced>, mut team: ResMut<TeamStats>, playback: Res<Playback>) {
-    if let [own] = team.players.as_mut_slice() {
-        *own = playback.so_far(own.player);
-    }
+/// Something popped in the replay, or it goes on from another moment.
+fn count_again<E: Event>(_: On<E>, mut team: ResMut<TeamStats>, playback: Res<Playback>) {
+    team.set_if_neq(playback.so_far());
+}
+
+/// The results are about the whole round, even if the replay didn't know everything on the way.
+fn show_the_end(mut team: ResMut<TeamStats>, playback: Res<Playback>) {
+    team.set_if_neq(playback.team());
 }
 
 /// The number of a player without a team.
@@ -105,8 +104,8 @@ impl PlayerStats {
     }
 }
 
-/// Of the round. Someone who plays alone is the only one in it, and that's also up to date while they
-/// play. The replay of a team has what it was like at the end.
+/// Of the round so far. Someone who plays alone is the only one in it. It's empty in the replay of an old
+/// recording that doesn't have all of it.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamStats {
     /// The number of the player who sees this.
@@ -129,6 +128,21 @@ impl TeamStats {
         Self { own, players }
     }
 
+    /// When nobody had popped anything yet.
+    pub fn at_the_start(&self) -> Self {
+        let players = self.players.iter();
+        Self::new(
+            self.own,
+            players.map(|stats| PlayerStats::new(stats.player)),
+        )
+    }
+
+    /// With someone else.
+    pub fn and(mut self, other: PlayerStats) -> Self {
+        self.players.push(other);
+        Self::new(self.own, self.players)
+    }
+
     #[cfg(test)]
     pub fn own(&self) -> i32 {
         self.own
@@ -142,13 +156,6 @@ impl TeamStats {
     /// Old recordings of a team don't have any.
     pub fn is_empty(&self) -> bool {
         self.players.is_empty()
-    }
-
-    pub fn alone(&self) -> Option<&PlayerStats> {
-        match self.players.as_slice() {
-            [alone] => Some(alone),
-            _ => None,
-        }
     }
 
     pub fn is_team(&self) -> bool {
