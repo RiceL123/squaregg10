@@ -154,11 +154,17 @@ impl MenuKeys<'_, '_> {
     }
 }
 
+/// Only when the mouse moves. A button that turns up where it happens to be isn't what the player
+/// wants to press with Enter.
 fn select_hovered(
-    buttons: Query<(Entity, &Hovered), (Changed<Hovered>, With<Button>)>,
+    mut moves: MessageReader<CursorMoved>,
+    buttons: Query<(Entity, &Hovered), With<Button>>,
     mut focus: ResMut<InputFocus>,
     mut sfx: MessageWriter<Sfx>,
 ) {
+    if moves.read().count() == 0 {
+        return;
+    }
     for (button, hovered) in &buttons {
         if hovered.get() && focus.get() != Some(button) {
             focus.set(button, FocusCause::Navigated);

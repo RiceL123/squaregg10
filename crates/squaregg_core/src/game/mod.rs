@@ -12,7 +12,7 @@ pub mod game_ui; // board with tiles - requires InternalGameState
 
 pub mod coop;
 mod finished;
-mod playing;
+pub mod playing;
 mod pointers;
 pub mod replay;
 mod scrubber;

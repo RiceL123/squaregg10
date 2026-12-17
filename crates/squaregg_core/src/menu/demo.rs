@@ -28,6 +28,7 @@ struct Move {
     to: Vec2,
     says: &'static str,
     color: Color,
+    speed: f32,
 }
 
 pub const ADD_UP: Demo = Demo {
@@ -42,6 +43,7 @@ pub const ADD_UP: Demo = Demo {
         to: Vec2::new(2., 0.),
         says: "+3",
         color: Color::WHITE,
+        speed: 1.,
     }],
 };
 pub const AREA: Demo = Demo {
@@ -52,44 +54,62 @@ pub const AREA: Demo = Demo {
         to: Vec2::new(2., 0.),
         says: "AREA +6",
         color: AREA_COLOR,
+        speed: 1.,
     }],
 };
-/// The second area crosses the first one.
+/// Every area overlaps the one before it, which begins as a cross.
 pub const COMBO: Demo = Demo {
-    size: Vec2::new(3., 3.),
+    size: Vec2::new(6., 3.),
     eggs: &[
+        (9, Vec2::new(0., 0.)),
         (3, Vec2::new(1., 0.)),
-        (1, Vec2::new(1., 1.)),
-        (6, Vec2::new(1., 2.)),
+        (7, Vec2::new(2., 0.)),
+        (7, Vec2::new(3., 0.)),
+        (1, Vec2::new(4., 0.)),
+        (4, Vec2::new(5., 0.)),
         (8, Vec2::new(0., 1.)),
+        (1, Vec2::new(1., 1.)),
         (2, Vec2::new(2., 1.)),
+        (2, Vec2::new(3., 1.)),
+        (3, Vec2::new(4., 1.)),
+        (5, Vec2::new(5., 1.)),
+        (4, Vec2::new(0., 2.)),
+        (6, Vec2::new(1., 2.)),
+        (3, Vec2::new(2., 2.)),
+        (6, Vec2::new(3., 2.)),
+        (5, Vec2::new(4., 2.)),
+        (8, Vec2::new(5., 2.)),
     ],
     moves: &[
-        Move {
-            from: Vec2::new(1., 0.),
-            to: Vec2::new(1., 2.),
-            says: "",
-            color: Color::WHITE,
-        },
-        Move {
-            from: Vec2::new(0., 1.),
-            to: Vec2::new(2., 1.),
-            says: "COMBO +1",
-            color: COMBO_COLOR,
-        },
+        combo_move((1., 0.), (1., 2.), "", 1.5),
+        combo_move((0., 1.), (2., 1.), "COMBO +1", 1.5),
+        combo_move((2., 0.), (2., 2.), "COMBO +2", 2.),
+        combo_move((0., 2.), (3., 2.), "COMBO +5", 2.4),
+        combo_move((3., 1.), (4., 2.), "COMBO +8", 2.4),
+        combo_move((4., 1.), (5., 0.), "COMBO +11", 2.4),
     ],
 };
+
+const fn combo_move(from: (f32, f32), to: (f32, f32), says: &'static str, speed: f32) -> Move {
+    Move {
+        from: Vec2::new(from.0, from.1),
+        to: Vec2::new(to.0, to.1),
+        says,
+        color: COMBO_COLOR,
+        speed,
+    }
+}
 
 pub const SIZE: Vec2 = Vec2::new(200., 108.);
 const BIGGEST_CELL: f32 = 50.;
 
-// When everything happens in a move, in seconds.
+// When everything happens in a move, in seconds if its speed is 1.
 const PRESS: f32 = 0.6;
 const ARRIVE: f32 = 1.3;
 const POP: f32 = 1.7;
 const NEXT_MOVE: f32 = 2.4;
 /// To look at what is left before it starts again.
-const REST: f32 = 1.;
+const REST: f32 = 1.4;
 /// How long the eggs take to come back then.
 const APPEAR: f32 = 0.25;
 
@@ -98,7 +118,11 @@ const FLIGHT: f32 = 0.7;
 /// Per second, in cells.
 const GRAVITY: f32 = 36.;
 const WORDS_SIZE: f32 = 24.;
-const WORDS_BACKING: Color = Color::srgba(0.05, 0.05, 0.07, 0.85);
+const WORDS_BACKING: Color = Color::srgba(0.05, 0.05, 0.07, WORDS_BACKING_ALPHA);
+const WORDS_BACKING_ALPHA: f32 = 0.85;
+/// How long they stay if there is another move, and how far they rise meanwhile.
+const WORDS_SECONDS: f32 = 0.9;
+const WORDS_RISE: f32 = 24.;
 /// In cells, and beside the numbers, so that they can still be read.
 const FINGER_SIZE: f32 = 0.4;
 const FINGER_BESIDE: Vec2 = Vec2::new(0.2, 0.34);
@@ -134,13 +158,25 @@ fn cells_between(a: Vec2, b: Vec2) -> Rect {
 
 impl Demo {
     fn seconds(&self) -> f32 {
-        self.moves.len() as f32 * NEXT_MOVE + REST
+        self.starts_at(self.moves.len()) + REST
     }
 
-    /// The move that is being made, and since when. After the last one that just goes on.
+    fn starts_at(&self, index: usize) -> f32 {
+        let before = &self.moves[..index];
+        before.iter().map(|step| NEXT_MOVE / step.speed).sum()
+    }
+
+    fn pops_at(&self, index: usize) -> f32 {
+        self.starts_at(index) + POP / self.moves[index].speed
+    }
+
+    /// The move that is being made, and how far it is. After the last one that just goes on.
     fn current(&self, age: f32) -> (usize, f32) {
-        let index = ((age / NEXT_MOVE) as usize).min(self.moves.len() - 1);
-        (index, age - index as f32 * NEXT_MOVE)
+        let index = (1..self.moves.len())
+            .take_while(|index| self.starts_at(*index) <= age)
+            .count();
+        let since = age - self.starts_at(index);
+        (index, since * self.moves[index].speed)
     }
 
     /// The first move that has this cell in its area pops what is there.
@@ -149,7 +185,7 @@ impl Demo {
             .moves
             .iter()
             .position(|step| step.area().contains(cell + 0.5));
-        index.map_or(f32::INFINITY, |index| index as f32 * NEXT_MOVE + POP)
+        index.map_or(f32::INFINITY, |index| self.pops_at(index))
     }
 }
 
@@ -167,11 +203,12 @@ enum Part {
     LastArea,
     Egg(usize),
     Finger,
-    Words,
+    /// What this move earned.
+    Words(usize),
 }
 
 pub fn spawn(parent: &mut ChildSpawnerCommands<'_>, demo: &'static Demo, eggs: &EggImages) {
-    let cell = BIGGEST_CELL.min(SIZE.y / demo.size.y);
+    let cell = (SIZE / demo.size).min_element().min(BIGGEST_CELL);
     let place = |position: Vec2, size: f32| Node {
         position_type: PositionType::Absolute,
         left: Val::Px(position.x),
@@ -236,21 +273,24 @@ pub fn spawn(parent: &mut ChildSpawnerCommands<'_>, demo: &'static Demo, eggs: &
                         BorderColor::all(Color::srgba(0., 0., 0., 0.7)),
                         Visibility::Hidden,
                     ));
-                    board.spawn((
-                        Part::Words,
-                        Text::default(),
-                        TextFont::from_font_size(WORDS_SIZE),
-                        TextLayout::no_wrap(),
-                        // yellow words on a yellow area would be hard to read
-                        BackgroundColor(WORDS_BACKING),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            padding: UiRect::horizontal(Val::Px(8.)),
-                            border_radius: BorderRadius::all(Val::Px(5.)),
-                            ..default()
-                        },
-                        Visibility::Hidden,
-                    ));
+                    for (index, step) in demo.moves.iter().enumerate() {
+                        board.spawn((
+                            Part::Words(index),
+                            Text::new(step.says),
+                            TextFont::from_font_size(WORDS_SIZE),
+                            TextColor(step.color),
+                            TextLayout::no_wrap(),
+                            // yellow words on a yellow area would be hard to read
+                            BackgroundColor(WORDS_BACKING),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                padding: UiRect::horizontal(Val::Px(8.)),
+                                border_radius: BorderRadius::all(Val::Px(5.)),
+                                ..default()
+                            },
+                            Visibility::Hidden,
+                        ));
+                    }
                 });
         });
 }
@@ -264,7 +304,7 @@ fn play(
         &mut UiTransform,
         &mut Visibility,
         Option<&mut ImageNode>,
-        Option<(&mut Text, &mut TextColor)>,
+        Option<(&mut TextColor, &mut BackgroundColor)>,
     )>,
 ) {
     for (mut playing, children) in &mut demos {
@@ -315,15 +355,17 @@ fn play(
                         ..default()
                     }
                 }),
-                Part::Words => {
-                    if let Some((mut text, mut color)) = words {
-                        text.set_if_neq(Text::new(step.says));
-                        color.set_if_neq(TextColor(step.color));
+                Part::Words(of) => {
+                    let since = age - demo.pops_at(*of);
+                    let stays = of + 1 == demo.moves.len();
+                    let gone = if stays { 0. } else { since / WORDS_SECONDS };
+                    if let Some((mut color, mut backing)) = words {
+                        let alpha = ((1. - gone) / 0.4).clamp(0., 1.);
+                        color.0.set_alpha(alpha);
+                        backing.0.set_alpha(alpha * WORDS_BACKING_ALPHA);
                     }
-                    let grown = ((since - POP) / 0.2).clamp(0., 1.);
-                    let scale = EaseFunction::BackOut.sample_clamped(grown);
-                    (since >= POP && !step.says.is_empty())
-                        .then(|| UiTransform::from_scale(Vec2::splat(scale)))
+                    let said = since >= 0. && gone < 1. && !demo.moves[*of].says.is_empty();
+                    said.then(|| demo.words(*of, since, gone, cell))
                 }
             };
 
@@ -334,6 +376,23 @@ fn play(
             if let Some(shown) = shown {
                 transform.set_if_neq(shown);
             }
+        }
+    }
+}
+
+impl Demo {
+    /// In the middle of what popped, as long as that isn't too far to the side. Later ones are bigger.
+    fn words(&self, index: usize, since: f32, gone: f32, cell: f32) -> UiTransform {
+        let step = &self.moves[index];
+        let size = 0.7 + 0.3 * (index + 1) as f32 / self.moves.len() as f32;
+        let half_width = (step.says.len() as f32 * WORDS_SIZE * 0.6 / 2. + 8.) * size;
+        let room = (SIZE.x / 2. - half_width).max(0.);
+        let middle = (step.area().center() - self.size / 2.) * cell;
+        let grown = EaseFunction::BackOut.sample_clamped((since / 0.15).min(1.));
+        UiTransform {
+            translation: Val2::px(middle.x.clamp(-room, room), middle.y - WORDS_RISE * gone),
+            scale: Vec2::splat(size * grown),
+            ..default()
         }
     }
 }
@@ -363,31 +422,57 @@ fn flight(egg: usize, seconds: f32, cell: f32) -> UiTransform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::squaregg::{combo_points, SUM_TARGET};
+    use crate::game::{
+        playing::TilesPoppedEvent,
+        session::Round,
+        squaregg::{Area, Squaregg},
+    };
+
+    /// Plays it with the rules of the game.
+    fn pops(demo: &Demo) -> Vec<TilesPoppedEvent> {
+        let mut game = Squaregg::from_round(&Round::new(0));
+        for number in game.board.iter_mut().flatten() {
+            *number = None;
+        }
+        for (number, position) in demo.eggs {
+            game.board[position.y as usize][position.x as usize] = Some(*number);
+        }
+        let pop = |step: &Move| {
+            let area = Area::between(step.from.as_ivec2(), step.to.as_ivec2());
+            let popped = game.try_pop(&area).expect("it doesn't add up to 10");
+            game.apply(&popped);
+            popped
+        };
+        demo.moves.iter().map(pop).collect()
+    }
 
     #[test]
-    fn every_move_pops_eggs_that_add_up() {
-        for demo in [ADD_UP, AREA, COMBO] {
-            for index in 0..demo.moves.len() {
-                let pop = index as f32 * NEXT_MOVE + POP;
-                let popped = demo.eggs.iter().filter(|egg| demo.popped_at(egg.1) == pop);
-                assert_eq!(popped.map(|egg| egg.0).sum::<i32>(), SUM_TARGET);
-            }
-            assert!(demo
-                .eggs
-                .iter()
-                .all(|egg| demo.popped_at(egg.1) < demo.seconds()));
+    fn they_say_what_the_game_gives() {
+        assert_eq!(pops(&ADD_UP)[0].tiles.len(), 3);
+        assert_eq!(ADD_UP.moves[0].says, "+3");
+        let says = format!("AREA +{}", pops(&AREA)[0].area_points);
+        assert_eq!(AREA.moves[0].says, says);
+
+        for (index, popped) in pops(&COMBO).iter().enumerate().skip(1) {
+            assert_eq!(popped.combo, index as i32);
+            let says = format!("COMBO +{}", popped.combo_points);
+            assert_eq!(COMBO.moves[index].says, says);
         }
     }
 
     #[test]
-    fn they_say_what_the_game_would_give() {
-        assert_eq!(ADD_UP.moves[0].says, format!("+{}", ADD_UP.eggs.len()));
-        let area = AREA.moves[0].area().size();
-        assert_eq!(AREA.moves[0].says, format!("AREA +{}", area.x * area.y));
-        assert_eq!(COMBO.moves[1].says, format!("COMBO +{}", combo_points(1)));
-        let crossing = COMBO.moves[0].area().intersect(COMBO.moves[1].area());
-        assert!(!crossing.is_empty());
+    fn eggs_pop_when_the_finger_is_lifted() {
+        for demo in [ADD_UP, AREA, COMBO] {
+            for (index, popped) in pops(&demo).iter().enumerate() {
+                for tile in &popped.tiles {
+                    let cell = Vec2::new(tile.col as f32, tile.row as f32);
+                    assert_eq!(demo.popped_at(cell), demo.pops_at(index));
+                }
+                let (current, since) = demo.current(demo.pops_at(index) + 0.001);
+                assert_eq!(current, index);
+                assert!((since - POP).abs() < 0.01);
+            }
+        }
     }
 
     #[test]
