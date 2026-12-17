@@ -1,5 +1,5 @@
 defmodule SquareggSite.Application do
-  # See https://hexdocs.pm/elixir/Application.html
+  # See https://elixir.hexdocs.pm/Application.html
   # for more information on OTP Applications
   @moduledoc false
 
@@ -12,15 +12,13 @@ defmodule SquareggSite.Application do
       SquareggSite.Repo,
       {DNSCluster, query: Application.get_env(:squaregg_site, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: SquareggSite.PubSub},
-      # Start the Finch HTTP client for sending emails
-      {Finch, name: SquareggSite.Finch},
       # Start a worker by calling: SquareggSite.Worker.start_link(arg)
       # {SquareggSite.Worker, arg},
       # Start to serve requests, typically the last entry
       SquareggSiteWeb.Endpoint
     ]
 
-    # See https://hexdocs.pm/elixir/Supervisor.html
+    # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: SquareggSite.Supervisor]
     Supervisor.start_link(children, opts)

@@ -18,40 +18,42 @@ defmodule SquareggSiteWeb.LandingPage do
 
   def render(assigns) do
     ~H"""
-    <div>Something is here</div>
-    <div>{@user}</div>
+    <Layouts.app flash={@flash}>
+      <div>Something is here</div>
+      <div>{@user}</div>
 
-    <div class="flex justify-around">
-      <div>
-        <button phx-click="submit-score" class="bg-yellow-200 p-2 rounded">Submit a score</button>
-        <h2 class="font-bold text-2xl">Recent Scores</h2>
-        <div id="recent-score-container" phx-update="stream" class="flex flex-col gap-2">
-          <div :for={{id, score} <- @streams.recent_scores} id={id} class="bg-gray-500 p-2">
-            <div>id: {id}</div>
-            <div>user: {score.user}</div>
-            <div>score: {score.score}</div>
-            <div>{score.inserted_at}</div>
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <h2 class="font-bold text-2xl">Chat</h2>
-        <div id="chat-container" phx-update="stream" class="flex flex-col gap-2">
-          <div :for={{id, message} <- @streams.chat} id={id} class="bg-slate-200 p-2">
-            <div>id: {id}</div>
-            <div>user: {message.user}</div>
-            <div>message: {message.message}</div>
-            <div>{message.inserted_at}</div>
+      <div class="flex justify-around">
+        <div>
+          <button phx-click="submit-score" class="bg-yellow-200 text-black p-2 rounded">Submit a score</button>
+          <h2 class="font-bold text-2xl">Recent Scores</h2>
+          <div id="recent-score-container" phx-update="stream" class="flex flex-col gap-2">
+            <div :for={{id, score} <- @streams.recent_scores} id={id} class="bg-base-300 p-2">
+              <div>id: {id}</div>
+              <div>user: {score.user}</div>
+              <div>score: {score.score}</div>
+              <div>{score.inserted_at}</div>
+            </div>
           </div>
         </div>
 
-        <form>
-          <input class="bg-gray-200 p-2"/>
-          <button>Send</button>
-        </form>
+        <div>
+          <h2 class="font-bold text-2xl">Chat</h2>
+          <div id="chat-container" phx-update="stream" class="flex flex-col gap-2">
+            <div :for={{id, message} <- @streams.chat} id={id} class="bg-base-200 p-2">
+              <div>id: {id}</div>
+              <div>user: {message.user}</div>
+              <div>message: {message.message}</div>
+              <div>{message.inserted_at}</div>
+            </div>
+          </div>
+
+          <form>
+            <input class="bg-base-200 p-2" />
+            <button>Send</button>
+          </form>
+        </div>
       </div>
-    </div>
+    </Layouts.app>
     """
   end
 
