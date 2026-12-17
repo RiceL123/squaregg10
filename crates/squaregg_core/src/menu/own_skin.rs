@@ -5,7 +5,7 @@ use bevy::{
     input_focus::{AutoFocus, InputFocus},
     picking::events::{PointerDragEnter, PointerPress},
     prelude::*,
-    settings::SaveSettingsSync,
+    settings::{SaveSettingsDeferred, SaveSettingsSync},
     ui_widgets::Activate,
 };
 use rand::RngExt;
@@ -285,7 +285,8 @@ fn change(choice: &mut ResMut<SkinChoice>, commands: &mut Commands, own: OwnSkin
         return false;
     }
     choice.own = own;
-    commands.queue(SaveSettingsSync::IfChanged);
+    // once, after a drag over many colours
+    commands.queue(SaveSettingsDeferred::default());
     true
 }
 
