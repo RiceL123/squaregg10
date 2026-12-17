@@ -15,6 +15,7 @@ use crate::menu::settings::GameConfig;
 use crate::sfx::Sfx;
 
 pub mod conversions;
+mod hint;
 mod input;
 mod tiles;
 
@@ -22,7 +23,7 @@ pub fn board_plugin(app: &mut App) {
     // if board_setup scheduled on OnEnter(SystemState::Playing), tiles might render previous board
     app.add_systems(OnEnter(GameState::Playing), board_setup)
         .add_systems(OnExit(GameState::Playing), despawn_screen::<OnBoard>)
-        .add_plugins((input::input_plugin, tiles::tiles_plugin))
+        .add_plugins((input::input_plugin, hint::hint_plugin, tiles::tiles_plugin))
         .add_observer(pop_tiles)
         .add_observer(correct_board)
         .add_observer(show_popped_area)

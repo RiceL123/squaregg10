@@ -29,7 +29,12 @@ use crate::{
     menu::settings::GameConfig,
 };
 
-use super::{conversions::cell_center, input::Selection, OnBoard};
+use super::{
+    conversions::cell_center,
+    hint::{Hint, Shake},
+    input::Selection,
+    OnBoard,
+};
 
 pub fn tiles_plugin(app: &mut App) {
     embedded_asset!(app, "tiles.wesl");
@@ -38,7 +43,7 @@ pub fn tiles_plugin(app: &mut App) {
         .add_systems(
             Update,
             update_tiles
-                .after(super::input::SelectionSystems)
+                .after(super::hint::give_hints)
                 .run_if(in_state(GameState::Playing)),
         )
         .add_observer(let_tiles_fly)
@@ -77,6 +82,7 @@ struct TilesUniform {
     upright: Vec2,
     raised: u32,
     padding: u32,
+    shake: Shake,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -181,6 +187,7 @@ fn spawn_tiles(
     internal_game_state: Res<InternalGameState>,
     config: Res<GameConfig>,
     eggs: Res<EggImages>,
+    hint: Res<Hint>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<TileMaterial>>,
 ) {
@@ -197,6 +204,7 @@ fn spawn_tiles(
                     upright: Vec2::X,
                     raised: raised as u32,
                     padding: 0,
+                    shake: hint.shake.clone(),
                 },
                 sheet: eggs.sheet(),
             })),
@@ -211,6 +219,7 @@ fn update_tiles(
     selection: Res<Selection>,
     others: Res<OtherPointers>,
     view: Res<View>,
+    hint: Res<Hint>,
     tiles: Query<(&Tiles, &MeshMaterial2d<TileMaterial>)>,
     mut materials: ResMut<Assets<TileMaterial>>,
 ) {
@@ -230,6 +239,7 @@ fn update_tiles(
             upright,
             raised: tiles.raised as u32,
             padding: 0,
+            shake: hint.shake.clone(),
         };
         // only what is different is sent to the GPU
         if materials

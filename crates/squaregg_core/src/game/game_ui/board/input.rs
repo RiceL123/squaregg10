@@ -70,8 +70,8 @@ pub struct Selection {
 
 /// The cell that the keyboard and gamepad act on, and the first of two clicks.
 #[derive(Resource)]
-struct Cursor {
-    cell: IVec2,
+pub struct Cursor {
+    pub cell: IVec2,
     /// The first corner of the selection, once there is one.
     corner: Option<IVec2>,
     /// Stays hidden for people who play with the mouse or by touch.

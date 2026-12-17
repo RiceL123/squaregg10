@@ -3,6 +3,15 @@
 
 import bevy_sprite_render::mesh2d::view_bindings::{view, globals};
 
+// The eggs that are shaken as a hint.
+struct Shake {
+    // Left, bottom, right and top.
+    area: vec4<f32>,
+    start: f32,
+    length: f32,
+    padding: vec2<f32>,
+}
+
 struct Tiles {
     // Left, bottom, right and top of what everyone has selected.
     selections: array<vec4<f32>, 9>,
@@ -11,6 +20,7 @@ struct Tiles {
     // The eggs that stick out are drawn by a second entity, in front of the others.
     raised: u32,
     padding: u32,
+    shake: Shake,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tiles: Tiles;
@@ -38,14 +48,46 @@ const GROWTH: f32 = 0.6;
 // The clock starts again at 0 after this many seconds.
 const CLOCK_WRAPS: f32 = 3600.0;
 
+// An egg is rocked this far to the side, in radians.
+const ROCK_ANGLE: f32 = 0.34;
+const ROCK_SPEED: f32 = 17.0;
+const ROCK_DAMPING: f32 = 2.5;
+// The last egg of a hint starts almost this much later than the first one.
+const ROCK_STAGGER: f32 = 0.25;
+// A shake ends softly, also when it's cut short.
+const ROCK_FADE: f32 = 0.15;
+
+fn seconds_since(start: f32) -> f32 {
+    let seconds = globals.time - start;
+    return select(seconds, seconds + CLOCK_WRAPS, seconds < 0.0);
+}
+
+fn is_in(area: vec4<f32>, position: vec2<f32>) -> bool {
+    return all(position >= area.xy) && all(position <= area.zw);
+}
+
+// How far an egg leans to the left now, in radians.
+fn lean(middle: vec2<f32>) -> f32 {
+    let shake = tiles.shake;
+    let since = seconds_since(shake.start);
+    if since > shake.length || !is_in(shake.area, middle) {
+        return 0.0;
+    }
+    let way = middle - shake.area.xy;
+    let size = shake.area.zw - shake.area.xy;
+    let seconds = max(since - ROCK_STAGGER * (way.x + way.y) / (size.x + size.y), 0.0);
+    let fade = min((shake.length - since) / ROCK_FADE, 1.0);
+    return ROCK_ANGLE * fade * exp(-ROCK_DAMPING * seconds) * sin(ROCK_SPEED * seconds);
+}
+
+// By an angle with this cosine and sine.
+fn rotate(v: vec2<f32>, by: vec2<f32>) -> vec2<f32> {
+    return vec2(v.x * by.x - v.y * by.y, v.x * by.y + v.y * by.x);
+}
+
 // From a direction on the screen to one in the world.
 fn turn(on_screen: vec2<f32>) -> vec2<f32> {
-    let cosine = tiles.upright.x;
-    let sine = tiles.upright.y;
-    return vec2(
-        on_screen.x * cosine - on_screen.y * sine,
-        on_screen.x * sine + on_screen.y * cosine,
-    );
+    return rotate(on_screen, tiles.upright);
 }
 
 @vertex
@@ -53,31 +95,32 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let flies = vertex.flight.z >= 0.0;
     var scale = 1.0;
     var moved = vec2(0.0);
+    var angle = 0.0;
 
     if flies {
-        var seconds = globals.time - vertex.flight.z;
-        if seconds < 0.0 {
-            seconds += CLOCK_WRAPS;
-        }
+        let seconds = seconds_since(vertex.flight.z);
         scale = 1.0 + GROWTH * seconds;
         moved = vertex.flight.xy * seconds - vec2(0.0, GRAVITY * seconds * seconds / 2.0);
     } else {
         for (var i = 0; i < 9; i++) {
-            let area = tiles.selections[i];
-            if all(vertex.middle >= area.xy) && all(vertex.middle <= area.zw) {
+            if is_in(tiles.selections[i], vertex.middle) {
                 scale = SELECTED_SCALE;
             }
         }
+        angle = lean(vertex.middle);
     }
 
     var out: VertexOutput;
     out.uv = vertex.uv;
-    if (flies || scale > 1.0) != (tiles.raised == 1u) {
+    if (flies || scale > 1.0 || angle != 0.0) != (tiles.raised == 1u) {
         // every corner in the same place is nothing to draw
         out.position = vec4(0.0, 0.0, 0.0, 1.0);
         return out;
     }
-    let position = vertex.middle + turn(vertex.corner.xy * scale + moved);
+    // it rocks on its bottom
+    let bottom = vec2(0.0, -abs(vertex.corner.y));
+    let corner = bottom + rotate(vertex.corner.xy - bottom, vec2(cos(angle), sin(angle)));
+    let position = vertex.middle + turn(corner * scale + moved);
     out.position = view.clip_from_world * vec4(position, 0.0, 1.0);
     return out;
 }

@@ -25,6 +25,9 @@ meanwhile, and neither is it while the tab or window is in the background. The h
 On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.
 
+When you haven't done anything for 8 seconds, some eggs that add up to 10 shake as a hint, and again every few seconds
+until you do. In co-op everyone gets their own hints.
+
 ## Maps
 
 Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board for
