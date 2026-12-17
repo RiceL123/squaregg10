@@ -2,7 +2,7 @@ use core::fmt;
 
 use bevy::prelude::*;
 
-use rand::{thread_rng, Rng};
+use rand::RngExt;
 
 use super::playing::TilesPoppedEvent;
 
@@ -86,13 +86,13 @@ impl fmt::Debug for Squaregg {
 
 impl Squaregg {
     pub fn new() -> Self {
-        let mut rng_generator = thread_rng();
+        let mut rng_generator = rand::rng();
 
         Squaregg {
             board: (0..ROWS)
                 .map(|_| {
                     (0..COLS)
-                        .map(|_| Some(rng_generator.gen_range(1..10)))
+                        .map(|_| Some(rng_generator.random_range(1..10)))
                         .collect()
                 })
                 .collect(),
@@ -104,12 +104,12 @@ impl Squaregg {
     }
 
     pub fn reset(&mut self) {
-        let mut rng_generator = thread_rng();
+        let mut rng_generator = rand::rng();
 
         self.board = (0..ROWS)
             .map(|_| {
                 (0..COLS)
-                    .map(|_| Some(rng_generator.gen_range(1..10)))
+                    .map(|_| Some(rng_generator.random_range(1..10)))
                     .collect()
             })
             .collect();
@@ -150,7 +150,8 @@ impl Squaregg {
         }
 
         if let Some(sum) = tiles.iter().try_fold(0i32, |acc, tile| {
-            acc.checked_add(self.board[tile.row][tile.col].unwrap())
+            // a tile that was already popped fails the whole selection
+            acc.checked_add(self.board[tile.row][tile.col]?)
         }) {
             if sum == 10 {
                 // also some event writer or something

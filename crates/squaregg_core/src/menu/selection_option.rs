@@ -1,8 +1,8 @@
-use bevy::prelude::*;
+use bevy::{picking::hover::Hovered, prelude::*, ui_widgets::Button, window::PrimaryWindow};
 
 use crate::{despawn_screen, SystemState};
 
-use super::{apply_menu_action, ButtonContainer, MenuButtonAction, MenuState, OnMainMenuScreen};
+use super::{apply_menu_action, MenuButtonAction, MenuState, OnMainMenuScreen, CAN_QUIT};
 
 pub fn selection_option(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Menu), setup_selection_option)
@@ -39,10 +39,11 @@ fn setup_selection_option(mut commands: Commands, asset_server: Res<AssetServer>
                 // column_gap: Val::Px(40.),
                 height: Val::Percent(100.),
                 width: Val::Percent(100.),
-                top: Val::Px(-180.0),
-                left: Val::Px(300.0),
                 ..Default::default()
             },
+            UiTransform::from_translation(Val2::px(300., -180.)),
+            // covers the whole menu, so let the pointer through to the buttons
+            Pickable::IGNORE,
             ZIndex(i32::MAX),
             Visibility::Visible,
             BackgroundColor(Color::srgba(0.2, 0.0, 0.1, 0.3)),
@@ -54,8 +55,9 @@ fn setup_selection_option(mut commands: Commands, asset_server: Res<AssetServer>
                     x_translation_anchor: 250.,
                 },
                 ImageNode::new(egg.clone()),
+                Pickable::IGNORE,
+                UiTransform::from_translation(Val2::px(250., 0.)),
                 Node {
-                    left: Val::Px(250.),
                     height: Val::Px(80.),
                     width: Val::Px(80.),
                     ..default()
@@ -79,8 +81,9 @@ fn setup_selection_option(mut commands: Commands, asset_server: Res<AssetServer>
                     x_translation_anchor: -250.,
                 },
                 ImageNode::new(egg.clone()),
+                Pickable::IGNORE,
+                UiTransform::from_translation(Val2::px(-250., 0.)),
                 Node {
-                    left: Val::Px(-250.),
                     height: Val::Px(80.),
                     width: Val::Px(80.),
                     ..default()
@@ -93,28 +96,14 @@ fn setup_selection_option(mut commands: Commands, asset_server: Res<AssetServer>
 const NORMAL_BUTTON: Color = Color::srgb(0.15, 0.15, 0.15);
 const HOVERED_BUTTON: Color = Color::srgb(0.25, 0.25, 0.25);
 
-// This system handles changing all buttons color based on mouse interaction
+// The button under the mouse becomes the selected one
 fn button_system_mouse(
-    mut interaction_query: Query<
-        (
-            &Interaction,
-            &mut BackgroundColor,
-            &MenuButtonAction,
-            Entity,
-        ),
-        (Changed<Interaction>, With<Button>),
-    >,
-    mut selected_button: Query<&mut SelectionButton, Without<Button>>,
+    buttons: Query<(&Hovered, &MenuButtonAction), (Changed<Hovered>, With<Button>)>,
+    mut selected_button: Single<&mut SelectionButton>,
 ) {
-    for (interaction, mut bg_color, mab, e) in &mut interaction_query {
-        bg_color.0 = match *interaction {
-            Interaction::None => NORMAL_BUTTON,
-            Interaction::Hovered => {
-                selected_button.single_mut().0 = mab.clone();
-
-                HOVERED_BUTTON
-            }
-            _ => NORMAL_BUTTON,
+    for (hovered, menu_action) in &buttons {
+        if hovered.get() {
+            selected_button.0 = menu_action.clone();
         }
     }
 }
@@ -122,17 +111,17 @@ fn button_system_mouse(
 fn button_system_keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     curr_menu_state: Res<State<MenuState>>,
-    app_exit_events: EventWriter<AppExit>,
+    app_exit_events: MessageWriter<AppExit>,
     menu_state: ResMut<NextState<MenuState>>,
     game_state: ResMut<NextState<SystemState>>,
-    mut selected_option: Query<&mut SelectionButton>,
+    mut selected_option: Single<&mut SelectionButton>,
     menu: Query<Entity, With<OnMainMenuScreen>>,
     commands: Commands,
 ) {
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
         apply_menu_action(
             curr_menu_state,
-            &selected_option.single().0.clone(),
+            &selected_option.0.clone(),
             app_exit_events,
             menu_state,
             game_state,
@@ -145,19 +134,21 @@ fn button_system_keyboard(
 
     match curr_menu_state.get() {
         MenuState::Main | MenuState::IntroSequence => {
-            let button_order = vec![
+            let mut button_order = vec![
                 MenuButtonAction::Play,
                 MenuButtonAction::Settings,
                 MenuButtonAction::About,
-                MenuButtonAction::Quit,
             ];
+            if CAN_QUIT {
+                button_order.push(MenuButtonAction::Quit);
+            }
 
             if let Some(curr_index) = button_order
                 .iter()
-                .position(|mba| *mba == selected_option.single().0)
+                .position(|mba| *mba == selected_option.0)
             {
                 if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
-                    selected_option.single_mut().0 = button_order
+                    selected_option.0 = button_order
                         [(curr_index + button_order.len() - 1) % button_order.len()]
                     .clone();
 
@@ -170,7 +161,7 @@ fn button_system_keyboard(
                 }
 
                 if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
-                    selected_option.single_mut().0 =
+                    selected_option.0 =
                         button_order[(curr_index + 1) % button_order.len()].clone();
                 }
             }
@@ -181,48 +172,43 @@ fn button_system_keyboard(
 
 fn selected_option_system(
     mut buttons: Query<
-        (&Transform, &mut BackgroundColor, &MenuButtonAction),
-        (With<Button>, Without<ButtonContainer>),
+        (
+            &ComputedNode,
+            &UiGlobalTransform,
+            &mut BackgroundColor,
+            &MenuButtonAction,
+        ),
+        With<Button>,
     >,
-    buttons_container: Query<&Transform, (Without<Button>, With<ButtonContainer>)>,
-    mut selection_option: Query<
-        (&mut Node, &SelectionButton),
-        (Without<Button>, Without<ButtonContainer>),
-    >,
+    window: Single<&Window, With<PrimaryWindow>>,
+    selection_option: Single<(&mut UiTransform, &SelectionButton), Without<Button>>,
 ) {
-    buttons
-        .iter_mut()
-        .for_each(|(button_transform, mut bg_color, menu_action)| {
-            // let (mut selection_transform, selection) = selected_option.single_mut();
-            if let Ok((mut style, selection)) = selection_option.get_single_mut() {
-                if *menu_action == selection.0 {
-                    let button_container_translation_x = buttons_container
-                        .get_single()
-                        .map(|transform| transform.translation.x)
-                        .ok();
+    let (mut selection_transform, selection) = selection_option.into_inner();
 
-                    match button_container_translation_x {
-                        Some(x) => style.left = Val::Px(x + button_transform.translation.x),
-                        None => style.left = Val::Px(button_transform.translation.x),
-                    }
-                    // if let Some(x) = button_container_translation_x {
-                    //     style.left = Val::Px(x + button_transform.translation.x);
-                    // }
-                    style.top = Val::Px(button_transform.translation.y);
-
-                    bg_color.0 = HOVERED_BUTTON;
-                } else {
-                    bg_color.0 = NORMAL_BUTTON;
-                }
+    for (node, button_transform, mut bg_color, menu_action) in &mut buttons {
+        if *menu_action == selection.0 {
+            // The selection node is centered in the window, so move it by the button's distance
+            // from there. Buttons have no size or position until their first layout.
+            if !node.is_empty() {
+                let center = button_transform.translation * node.inverse_scale_factor();
+                let offset = center - window.size() / 2.;
+                selection_transform.translation = Val2::px(offset.x, offset.y);
             }
-        });
+
+            bg_color.set_if_neq(BackgroundColor(HOVERED_BUTTON));
+        } else {
+            bg_color.set_if_neq(BackgroundColor(NORMAL_BUTTON));
+        }
+    }
 }
 
-fn animate_selected_option(time: Res<Time>, mut query: Query<(&mut Node, &SelectedOptionEgg)>) {
-    for (mut style, egg) in &mut query {
-        style.left = Val::Px(
-            egg.x_translation_anchor.signum() * 15.0 * f32::sin(time.elapsed_secs() * 4.)
-                + egg.x_translation_anchor,
-        );
+fn animate_selected_option(
+    time: Res<Time>,
+    mut query: Query<(&mut UiTransform, &SelectedOptionEgg)>,
+) {
+    for (mut transform, egg) in &mut query {
+        let x = egg.x_translation_anchor.signum() * 15.0 * f32::sin(time.elapsed_secs() * 4.)
+            + egg.x_translation_anchor;
+        transform.translation = Val2::px(x, 0.);
     }
 }

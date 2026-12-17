@@ -8,16 +8,17 @@ use super::Tile;
 pub fn animate_plugin(app: &mut App) {
     app.add_systems(Update, animate_tiles.run_if(in_state(GameState::Playing)))
         .add_systems(Update, begin_tile_animation)
-        .add_event::<StartTileAnimationEvent>();
+        .add_message::<StartTileAnimationEvent>();
 }
 
 const GRAVITY: f32 = 2000.;
+const GROWTH: f32 = 0.6; // scale gained per second
 
-#[derive(Event)]
+#[derive(Message)]
 pub struct StartTileAnimationEvent(pub Vec<(Entity, Transform)>);
 
 #[derive(Component)] // (stopwatch, x-velocity, y-velocity, x_start, y_start)
-struct TileAnimating {
+pub struct TileAnimating {
     stopwatch: Stopwatch,
     x_velocity: f32,
     y_velocity: f32,
@@ -40,7 +41,7 @@ struct TileAnimating {
 // }
 
 pub fn begin_tile_animation(
-    mut ev_reader: EventReader<StartTileAnimationEvent>,
+    mut ev_reader: MessageReader<StartTileAnimationEvent>,
     mut commands: Commands,
 ) {
     for event in ev_reader.read() {
@@ -74,9 +75,9 @@ fn animate_tiles(
         transform.translation.y =
             tile_animating.y_start + tile_animating.y_velocity * t - GRAVITY * t.powi(2) / 2.;
 
-        transform.scale = Vec3::new(transform.scale.x + 0.01, transform.scale.y + 0.01, 0.);
+        transform.scale = Vec2::splat(1. + GROWTH * t).extend(1.);
 
-        if let Ok(window) = window.get_single() {
+        if let Ok(window) = window.single() {
             let x_bounds = window.width() / 2.;
             let y_bounds = window.height() / 2.;
 
@@ -84,10 +85,10 @@ fn animate_tiles(
                 || transform.translation.x > x_bounds
                 || transform.translation.x < -x_bounds
             {
-                commands.entity(entity).despawn_recursive();
+                commands.entity(entity).despawn();
             }
         } else {
-            commands.entity(entity).despawn_recursive();
+            commands.entity(entity).despawn();
         };
 
         transform.translation.z = 100.; // put above ui elements and board

@@ -6,7 +6,11 @@ use bevy::{
 
 use crate::game::{playing::TilesPoppedEvent, squaregg::Position, GameState, InternalGameState};
 
-use super::{animate_tiles::StartTileAnimationEvent, conversions::RectBounds, Rectangle, Tile};
+use super::{
+    animate_tiles::{StartTileAnimationEvent, TileAnimating},
+    conversions::RectBounds,
+    Rectangle, Tile,
+};
 
 pub fn input_plugin(app: &mut App) {
     app.add_systems(
@@ -23,16 +27,15 @@ pub fn input_plugin(app: &mut App) {
 
 fn open_rectangle(
     mut rectangle: Query<(&mut Visibility, &mut Transform), With<Rectangle>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    camera_q: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
 ) {
-    let (camera, camera_transform) = camera_q.single();
-    if let Some(position) = windows
-        .single()
+    let (camera, camera_transform) = *camera;
+    if let Some(position) = window
         .cursor_position()
         .and_then(|cursor| camera.viewport_to_world_2d(camera_transform, cursor).ok())
     {
-        if let Ok((mut visibility, mut transform)) = rectangle.get_single_mut() {
+        if let Ok((mut visibility, mut transform)) = rectangle.single_mut() {
             transform.translation = position.extend(1.0);
             *visibility = Visibility::Visible;
         }
@@ -41,17 +44,16 @@ fn open_rectangle(
 
 fn extend_rectangle(
     mut rectangle: Query<(&mut Visibility, &mut Transform), With<Rectangle>>,
-    mut tiles: Query<(&Tile, &Transform, &mut Sprite), Without<Rectangle>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    camera_q: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
+    mut tiles: Query<(&Tile, &Transform, &mut Sprite), (Without<Rectangle>, Without<TileAnimating>)>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
 ) {
-    let (camera, camera_transform) = camera_q.single();
-    if let Some(position) = windows
-        .single()
+    let (camera, camera_transform) = *camera;
+    if let Some(position) = window
         .cursor_position()
         .and_then(|cursor| camera.viewport_to_world_2d(camera_transform, cursor).ok())
     {
-        if let Ok((_, mut transform)) = rectangle.get_single_mut() {
+        if let Ok((_, mut transform)) = rectangle.single_mut() {
             transform.scale = Vec3::new(
                 transform.translation.x - position.x,
                 transform.translation.y - position.y,
@@ -79,11 +81,15 @@ fn close_rectangle(
     // ev_writer_poptiles : EventWriter<TilesPoppedEvent>,
     mut commands: Commands,
     mut rectangle: Query<(&mut Visibility, &mut Transform), With<Rectangle>>,
-    mut tiles: Query<(Entity, &Transform, &mut Sprite, &Tile), Without<Rectangle>>,
+    // popped tiles keep flying for a moment and must not be selectable again
+    mut tiles: Query<
+        (Entity, &Transform, &mut Sprite, &Tile),
+        (Without<Rectangle>, Without<TileAnimating>),
+    >,
     mut internal_game_state: ResMut<InternalGameState>,
-    mut ev_writer: EventWriter<StartTileAnimationEvent>,
+    mut ev_writer: MessageWriter<StartTileAnimationEvent>,
 ) {
-    if let Ok((mut visibility, transform)) = rectangle.get_single_mut() {
+    if let Ok((mut visibility, transform)) = rectangle.single_mut() {
         *visibility = Visibility::Hidden;
 
         let bounds = RectBounds::new(&transform);
@@ -120,7 +126,7 @@ fn close_rectangle(
                     tiles: tile_positions.to_vec(),
                 });
 
-                ev_writer.send(StartTileAnimationEvent(
+                ev_writer.write(StartTileAnimationEvent(
                     tiles_selected
                         .iter()
                         .map(|(entity, transform, _, _)| (*entity, **transform))

@@ -45,7 +45,7 @@ fn background() -> (Node, BackgroundColor) {
     )
 }
 
-fn spawn_count_down(parent: &mut ChildBuilder<'_>) {
+fn spawn_count_down(parent: &mut ChildSpawnerCommands<'_>) {
     parent.spawn(Text::new("Starting!!!"));
 }
 
@@ -58,7 +58,7 @@ fn countdown(
     time: Res<Time>,
     mut timer: ResMut<StartingTimer>,
 ) {
-    if timer.tick(time.delta()).finished() {
+    if timer.tick(time.delta()).is_finished() {
         game_state.set(GameState::Playing);
     }
 }

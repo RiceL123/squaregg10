@@ -1,4 +1,9 @@
-use bevy::prelude::*;
+use bevy::{
+    picking::hover::Hovered,
+    prelude::*,
+    ui::Pressed,
+    ui_widgets::{Activate, Button},
+};
 
 use crate::{despawn_screen, menu::spawn_button, SystemState};
 
@@ -7,10 +12,8 @@ use super::GameState;
 pub fn finished_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Finished), game_finished_setup)
         .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
-        .add_systems(
-            Update,
-            (results_action, button_system).run_if(in_state(GameState::Finished)),
-        );
+        .add_systems(Update, button_system.run_if(in_state(GameState::Finished)))
+        .add_observer(results_action);
 }
 
 // recurisvely despawn onFinished elements on exit
@@ -46,7 +49,7 @@ fn background() -> (Node, ZIndex, BackgroundColor) {
     )
 }
 
-fn spawn_score(parent: &mut ChildBuilder<'_>) {
+fn spawn_score(parent: &mut ChildSpawnerCommands<'_>) {
     parent.spawn(Text::new("good job?? or bad job nice"));
 }
 
@@ -69,40 +72,43 @@ const PRESSED_BUTTON: Color = Color::srgb(0.35, 0.75, 0.35);
 
 // This system handles changing all buttons color based on mouse interaction
 fn button_system(
-    mut interaction_query: Query<
-        (&Interaction, &mut BackgroundColor, Option<&SelectedOption>),
-        (Changed<Interaction>, With<Button>),
+    mut buttons: Query<
+        (
+            &Hovered,
+            Has<Pressed>,
+            Has<SelectedOption>,
+            &mut BackgroundColor,
+        ),
+        With<Button>,
     >,
 ) {
-    for (interaction, mut image, selected) in &mut interaction_query {
-        image.0 = match (*interaction, selected) {
-            (Interaction::Pressed, _) | (Interaction::None, Some(_)) => PRESSED_BUTTON,
-            (Interaction::Hovered, Some(_)) => HOVERED_PRESSED_BUTTON,
-            (Interaction::Hovered, None) => HOVERED_BUTTON,
-            (Interaction::None, None) => NORMAL_BUTTON,
-        }
+    for (hovered, pressed, selected, mut image) in &mut buttons {
+        image.set_if_neq(BackgroundColor(match (pressed, hovered.get(), selected) {
+            (true, _, _) | (_, false, true) => PRESSED_BUTTON,
+            (_, true, true) => HOVERED_PRESSED_BUTTON,
+            (_, true, false) => HOVERED_BUTTON,
+            (_, false, false) => NORMAL_BUTTON,
+        }));
     }
 }
 
 fn results_action(
-    interaction_query: Query<
-        (&Interaction, &ReultsButtonAction),
-        (Changed<Interaction>, With<Button>),
-    >,
+    activate: On<Activate>,
+    actions: Query<&ReultsButtonAction>,
     mut game_state: ResMut<NextState<GameState>>,
     mut system_state: ResMut<NextState<SystemState>>,
 ) {
-    for (interaction, menu_button_action) in &interaction_query {
-        if *interaction == Interaction::Pressed {
-            match menu_button_action {
-                ReultsButtonAction::Menu => {
-                    system_state.set(SystemState::Menu);
-                }
-                ReultsButtonAction::Play => {
-                    game_state.set(GameState::Starting);
-                }
-                ReultsButtonAction::Share => { eprintln!("todo!()")},
-            }
+    let Ok(action) = actions.get(activate.entity) else {
+        return;
+    };
+
+    match action {
+        ReultsButtonAction::Menu => {
+            system_state.set(SystemState::Menu);
         }
+        ReultsButtonAction::Play => {
+            game_state.set(GameState::Starting);
+        }
+        ReultsButtonAction::Share => eprintln!("todo!()"),
     }
 }

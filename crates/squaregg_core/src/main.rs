@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{asset::AssetMetaCheck, prelude::*};
 
 mod game;
 mod menu;
@@ -19,8 +19,16 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Squaregg".to_string(),
+                        // Web only: draw into the page's canvas and fill the element around it.
+                        canvas: Some("#squaregg".to_string()),
+                        fit_canvas_to_parent: true,
                         ..default()
                     }),
+                    ..default()
+                })
+                // There are no .meta files, so don't request one per asset over HTTP.
+                .set(AssetPlugin {
+                    meta_check: AssetMetaCheck::Never,
                     ..default()
                 })
                 .set(ImagePlugin::default_nearest()),
@@ -32,12 +40,12 @@ fn main() {
 }
 
 fn setup(mut commands: Commands) {
-    commands.spawn(Camera2d::default());
+    commands.spawn(Camera2d);
 }
 
 // Generic system that takes a component as a parameter, and will despawn all entities with that component
 pub fn despawn_screen<T: Component>(to_despawn: Query<Entity, With<T>>, mut commands: Commands) {
     for entity in &to_despawn {
-        commands.entity(entity).despawn_recursive();
+        commands.entity(entity).despawn();
     }
 }

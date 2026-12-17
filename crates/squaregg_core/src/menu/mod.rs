@@ -1,4 +1,8 @@
-use bevy::prelude::*;
+use bevy::{
+    picking::hover::Hovered,
+    prelude::*,
+    ui_widgets::{Activate, ActivateOnPress, Button},
+};
 use selection_option::SelectionButton;
 
 use crate::{despawn_screen, SystemState};
@@ -30,7 +34,7 @@ pub fn menu_plugin(app: &mut App) {
             Update,
             check_squarea_loaded.run_if(in_state(MenuState::Loading)),
         )
-        .add_systems(Update, (menu_action).run_if(in_state(SystemState::Menu)));
+        .add_observer(menu_action);
 }
 
 #[derive(Resource)]
@@ -96,6 +100,9 @@ pub enum MenuButtonAction {
     MainMenu,
 }
 
+// Quitting in the browser would only leave a frozen canvas behind.
+const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
+
 #[derive(Component)]
 struct BackgroundImage;
 
@@ -118,54 +125,51 @@ fn main_menu_setup(mut commands: Commands, menu_res: Res<MenuImages>) {
                     spawn_button(button_container, MenuButtonAction::Play, "Play");
                     spawn_button(button_container, MenuButtonAction::Settings, "Settings");
                     spawn_button(button_container, MenuButtonAction::About, "About");
-                    spawn_button(button_container, MenuButtonAction::Quit, "Quit");
+                    if CAN_QUIT {
+                        spawn_button(button_container, MenuButtonAction::Quit, "Quit");
+                    }
                 });
         });
 }
 
 fn menu_action(
+    activate: On<Activate>,
+    actions: Query<&MenuButtonAction>,
     curr_menu_state: Res<State<MenuState>>,
     commands: Commands,
-    interaction_query: Query<
-        (&Interaction, &MenuButtonAction),
-        (Changed<Interaction>, With<Button>),
-    >,
-    app_exit_events: EventWriter<AppExit>,
+    app_exit_events: MessageWriter<AppExit>,
     menu_state: ResMut<NextState<MenuState>>,
     game_state: ResMut<NextState<SystemState>>,
     menu: Query<Entity, With<OnMainMenuScreen>>,
-    selected_button: Query<&mut SelectionButton>,
+    selected_button: Single<&mut SelectionButton>,
 ) {
-    for (interaction, menu_button_action) in &interaction_query {
-        if *interaction == Interaction::Pressed {
-            apply_menu_action(
-                curr_menu_state,
-                menu_button_action,
-                app_exit_events,
-                menu_state,
-                game_state,
-                selected_button,
-                menu,
-                commands,
-            );
-            return;
-        }
+    if let Ok(menu_button_action) = actions.get(activate.entity) {
+        apply_menu_action(
+            curr_menu_state,
+            menu_button_action,
+            app_exit_events,
+            menu_state,
+            game_state,
+            selected_button,
+            menu,
+            commands,
+        );
     }
 }
 
 pub fn apply_menu_action(
     curr_menu_state: Res<State<MenuState>>,
     menu_button_action: &MenuButtonAction,
-    mut app_exit_events: EventWriter<AppExit>,
+    mut app_exit_events: MessageWriter<AppExit>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut game_state: ResMut<NextState<SystemState>>,
-    mut selected_button: Query<&mut SelectionButton>,
+    mut selected_button: Single<&mut SelectionButton>,
     menu: Query<Entity, With<OnMainMenuScreen>>,
     commands: Commands,
 ) {
     match menu_button_action {
         MenuButtonAction::Quit => {
-            app_exit_events.send(AppExit::Success);
+            app_exit_events.write(AppExit::Success);
         }
         MenuButtonAction::Play => {
             game_state.set(SystemState::Game);
@@ -175,28 +179,30 @@ pub fn apply_menu_action(
             if *curr_menu_state.get() == MenuState::IntroSequence {
                 despawn_screen(menu, commands);
             }
-            selected_button.single_mut().0 = MenuButtonAction::MainMenu;
+            selected_button.0 = MenuButtonAction::MainMenu;
             menu_state.set(MenuState::Settings)
         }
         MenuButtonAction::MainMenu => {
-            selected_button.single_mut().0 = MenuButtonAction::Play;
+            selected_button.0 = MenuButtonAction::Play;
             menu_state.set(MenuState::Loading)
         }
         MenuButtonAction::About => {
             if *curr_menu_state.get() == MenuState::IntroSequence {
                 despawn_screen(menu, commands);
             }
-            selected_button.single_mut().0 = MenuButtonAction::MainMenu;
+            selected_button.0 = MenuButtonAction::MainMenu;
             menu_state.set(MenuState::About)
         }
     }
 }
 
-pub fn spawn_button(parent: &mut ChildBuilder<'_>, component: impl Component, text: &str) {
+pub fn spawn_button(parent: &mut ChildSpawnerCommands<'_>, component: impl Component, text: &str) {
     parent
         .spawn((
             component,
             Button,
+            ActivateOnPress,
+            Hovered::default(),
             Node {
                 width: Val::Px(300.0),
                 height: Val::Px(80.0),
@@ -204,10 +210,10 @@ pub fn spawn_button(parent: &mut ChildBuilder<'_>, component: impl Component, te
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 padding: UiRect::all(Val::Px(5.)),
+                border_radius: BorderRadius::all(Val::Px(10.)),
                 ..default()
             },
-            BorderColor(Color::BLACK),
-            BorderRadius::all(Val::Px(10.)),
+            BorderColor::all(Color::BLACK),
         ))
         .with_child(default_text_style(text));
 }
@@ -219,8 +225,9 @@ fn background() -> Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
         column_gap: Val::Px(40.),
-        height: Val::Percent(100.),
-        width: Val::Percent(100.),
+        // not percentages: those would let the cover image's full size stretch the whole menu
+        height: Val::Vh(100.),
+        width: Val::Vw(100.),
         ..default()
     }
 }
@@ -316,8 +323,8 @@ fn default_text_style(text: &str) -> Text {
 fn menu_intro_animation(
     time: Res<Time>,
     mut timer: ResMut<MenuIntroSequenceTimer>,
-    mut bg_query: Query<&mut Node, (Without<ButtonContainer>, With<BackgroundImage>)>,
-    mut buttons_query: Query<&mut Node, (With<ButtonContainer>, Without<BackgroundImage>)>,
+    mut bg_query: Query<&mut UiTransform, (Without<ButtonContainer>, With<BackgroundImage>)>,
+    mut buttons_query: Query<&mut UiTransform, (With<ButtonContainer>, Without<BackgroundImage>)>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut commands: Commands,
 ) {
@@ -329,11 +336,13 @@ fn menu_intro_animation(
         return;
     }
 
-    for mut style in &mut bg_query {
-        style.right = Val::Px(timer.0.remaining_secs() * 100.);
+    let offset = timer.0.remaining_secs() * 100.;
+
+    for mut transform in &mut bg_query {
+        transform.translation = Val2::px(-offset, 0.);
     }
 
-    for mut style in &mut buttons_query {
-        style.left = Val::Px(timer.0.remaining_secs() * 100.);
+    for mut transform in &mut buttons_query {
+        transform.translation = Val2::px(offset, 0.);
     }
 }

@@ -116,42 +116,20 @@ fn spawn_tiles(
         });
 }
 
+// Both rectangles are 1x1 sprites, so their transform's scale is their size in pixels.
 fn spawn_rectangle(commands: &mut Commands) {
     commands.spawn((
-        // SpriteBundle {
-        //     transform: Transform {
-        //         translation: Vec3::new(0.0, 0.0, 0.0),
-        //         scale: Vec3::new(500., 500., 1.0),
-        //         ..default()
-        //     },
-        //     sprite: Sprite {
-        //         color: Color::srgba(0.9, 0.8, 0.7, 0.2),
-        //         anchor: Anchor::TopRight,
-        //         ..default()
-        //     },
-        //     visibility: Visibility::Hidden,
-        //     ..default()
-        // },
-        Sprite::from_color(Color::srgba(0.9, 0.8, 0.7, 0.2), Vec2::new(500., 500.)),
+        Sprite::from_color(Color::srgba(0.9, 0.8, 0.7, 0.2), Vec2::ONE),
         Transform::from_xyz(0., 0., 3.),
         Visibility::Hidden,
-        Anchor::TopRight,
+        Anchor::TOP_RIGHT,
         Rectangle,
     ));
 }
 
 fn spawn_prev_rectangle(commands: &mut Commands) {
     commands.spawn((
-        // SpriteBundle {
-        //     transform: Transform::from_xyz(0., 0., 1.).with_scale(Vec3::new(0., 0., 1.)),
-        //     sprite: Sprite {
-        //         color: Color::srgba(0.9, 0.8, 0.2, 0.2),
-        //         ..default()
-        //     },
-        //     visibility: Visibility::Hidden,
-        //     ..default()
-        // },
-        Sprite::from_color(Color::srgba(0.9, 0.8, 0.7, 0.2), Vec2::new(0., 0.)),
+        Sprite::from_color(Color::srgba(0.9, 0.8, 0.2, 0.2), Vec2::ONE),
         Transform::from_xyz(0., 0., 2.),
         Visibility::Hidden,
         PrevRectangle,
@@ -165,20 +143,20 @@ fn board_cleanup(
     mut commands: Commands,
 ) {
     for entity in &tile_query {
-        commands.entity(entity).despawn_recursive();
+        commands.entity(entity).despawn();
     }
 
     for entity in &rectangle_query {
-        commands.entity(entity).despawn_recursive();
+        commands.entity(entity).despawn();
     }
 
     for entity in &prev_rectangle_query {
-        commands.entity(entity).despawn_recursive();
+        commands.entity(entity).despawn();
     }
 }
 
 fn observe_poptiles_event(
-    trigger: Trigger<TilesPoppedEvent>,
+    _: On<TilesPoppedEvent>,
     // mut ev_writer: EventWriter<StartTileAnimationEvent>,
     // commands: Commands,
     internal_game_state: Res<InternalGameState>,
@@ -196,7 +174,7 @@ fn observe_poptiles_event(
     //     }
     // }
 
-    if let Ok((mut prev_area_transform, mut prev_area_visibility)) = prev_area.get_single_mut() {
+    if let Ok((mut prev_area_transform, mut prev_area_visibility)) = prev_area.single_mut() {
         *prev_area_visibility = Visibility::Visible;
         *prev_area_transform = area_to_transform(&internal_game_state.0.prev_area, &config);
     }
