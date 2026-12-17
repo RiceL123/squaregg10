@@ -66,8 +66,19 @@ struct Step {
     rect: Rect,
 }
 
+/// When a new chain begins.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Chains {
+    /// Only when there is nothing to pop that goes on with the old one. That's almost always better, and
+    /// there is a lot less to look at.
+    GoOn,
+    /// At any time.
+    Break,
+}
+
 pub struct Beam {
     goal: Goal,
+    chains: Chains,
     weights: Weights,
     width: usize,
     /// How many pops it's at, and how many more there is time for.
@@ -83,6 +94,8 @@ pub struct Beam {
     best: (u32, u32),
     best_worth: Worth,
     complete: bool,
+    /// There was a chain that could have ended earlier.
+    kept_chain: bool,
 }
 
 impl Beam {
@@ -90,12 +103,14 @@ impl Beam {
         eggs: &Eggs,
         game: &Game,
         goal: Goal,
+        chains: Chains,
         pops_left: usize,
         width: usize,
         weights: Weights,
     ) -> Self {
         Self {
             goal,
+            chains,
             nodes: vec![Node::new(eggs, game, &weights)],
             weights,
             width,
@@ -110,6 +125,7 @@ impl Beam {
             best: (0, 0),
             best_worth: (0, 0),
             complete: true,
+            kept_chain: false,
         }
     }
 
@@ -131,6 +147,11 @@ impl Beam {
     /// Whether no position was left out, so that others would find the same.
     pub fn is_complete(&self) -> bool {
         self.complete
+    }
+
+    /// Whether it could find something else by breaking chains.
+    pub fn kept_chain(&self) -> bool {
+        self.kept_chain
     }
 
     /// Adds everything that can be popped in this position to the candidates.
@@ -169,11 +190,17 @@ impl Beam {
             is_stuck = false;
             add(candidates, node.combo + 1, rect);
         });
-        // a new chain only begins when this one can't go on
-        let can_begin = is_stuck && (goal == Goal::Points || self.pops == 0);
+        // a combo is over when its chain ends
+        let can_begin = goal == Goal::Points || (is_stuck && self.pops == 0);
+        if can_begin && !is_stuck && self.chains == Chains::GoOn {
+            self.kept_chain = true;
+            return;
+        }
         if can_begin && candidates.takes(value(0, Rect::EVERYWHERE, 10, node.pops)) {
             eggs.pops(&node.left, Rect::EVERYWHERE, |rect| {
-                add(candidates, 0, rect);
+                if !rect.overlaps(node.last) {
+                    add(candidates, 0, rect);
+                }
             });
         }
     }

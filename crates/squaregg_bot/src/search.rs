@@ -4,6 +4,9 @@
 //! them that judge positions a bit differently. Half of them begin in the middle of the best round
 //! so far, to look for a better end.
 //!
+//! None of them breaks a chain that can go on, as that's hardly ever better. Only when there is nothing
+//! else left to find, which takes a board with few eggs, it looks into that as well.
+//!
 //! What's best depends on the goal: the most points, or only the longest combo from here.
 
 use std::cmp::Reverse;
@@ -11,7 +14,7 @@ use std::cmp::Reverse;
 use squaregg_rules::{Area, Board, Game};
 
 use crate::{
-    beam::Beam,
+    beam::{Beam, Chains},
     board::{left_on, Eggs, Rect},
     clock::now,
     evaluation::{Goal, Random, Weights, Worth},
@@ -60,6 +63,7 @@ pub fn happened(game: &mut Game, area: &Area, combo: i32) {
 
 pub struct Search {
     goal: Goal,
+    chains: Chains,
     eggs: Eggs,
     /// The game as it is now.
     game: Game,
@@ -89,11 +93,13 @@ impl Search {
                 &eggs,
                 &game,
                 goal,
+                Chains::GoOn,
                 pops_left,
                 FIRST_WIDTH,
                 Weights::default(),
             ),
             goal,
+            chains: Chains::GoOn,
             eggs,
             game,
             pops_left,
@@ -150,7 +156,12 @@ impl Search {
             self.line = line;
             self.expected = self.after(self.line.len()).1;
         }
-        self.done = before == 0 && self.beam.is_complete();
+        if before == 0 && self.beam.is_complete() {
+            match self.beam.kept_chain() {
+                true => self.chains = Chains::Break,
+                false => self.done = true,
+            }
+        }
     }
 
     fn next_beam(&mut self) {
@@ -174,7 +185,15 @@ impl Search {
         let weights = Weights::varied(&mut self.random);
         let pops_left = self.pops_left - before;
         self.before_beam = (before, points.sum() as u32);
-        self.beam = Beam::new(&self.eggs, &game, self.goal, pops_left, width, weights);
+        self.beam = Beam::new(
+            &self.eggs,
+            &game,
+            self.goal,
+            self.chains,
+            pops_left,
+            width,
+            weights,
+        );
     }
 
     /// Finds out if the best line goes on for as long as something can be popped, or touched when it's
@@ -206,6 +225,7 @@ impl Search {
         self.check_line();
         self.moves.clear();
         self.width = FIRST_WIDTH;
+        self.chains = Chains::GoOn;
         self.begin_beam(0, FIRST_WIDTH);
         self.done = false;
     }

@@ -5,7 +5,7 @@ use squaregg_bot::{
     evaluation::Goal,
     search::{Search, Situation},
 };
-use squaregg_rules::{puzzles::PuzzleId, Game};
+use squaregg_rules::{puzzles::PuzzleId, Area, Game, COLS, ROWS};
 
 /// It usually only needs a moment. This is for a slow computer.
 const PATIENCE_MS: f64 = 60_000.;
@@ -40,4 +40,35 @@ fn every_puzzle_can_be_solved() {
         }
         assert!(game.score >= puzzle.goal, "{id:?}: only {}", game.score);
     }
+}
+
+/// It usually lets a chain go on for as long as it can, and that used to be all it knew.
+#[test]
+fn a_chain_is_given_up_when_that_brings_more() {
+    let mut board = vec![vec![None; COLS]; ROWS];
+    for (row, col, egg) in [
+        (9, 0, 5),
+        (9, 8, 1),
+        (7, 1, 1),
+        (7, 6, 4),
+        (6, 17, 3),
+        (4, 8, 6),
+        (3, 7, 7),
+        (0, 8, 8),
+        (0, 14, 5),
+    ] {
+        board[row][col] = Some(egg);
+    }
+    let situation = Situation {
+        board,
+        last_area: Some(Area::between((3, 6), (6, 10))),
+        combo: 0,
+        pops: usize::MAX,
+    };
+    let mut search = Search::new(situation, Goal::Points).expect("a board that can be played");
+    while !search.is_done() {
+        search.think(now() + 50.);
+    }
+    // going on with the chain brings 92
+    assert_eq!(search.expected().sum(), 315);
 }
