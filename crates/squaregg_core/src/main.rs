@@ -9,6 +9,7 @@ mod layout;
 mod menu;
 mod route;
 mod sfx;
+mod skins;
 mod splash;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]

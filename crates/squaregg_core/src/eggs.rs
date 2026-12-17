@@ -13,7 +13,7 @@ use swash::{
     FontRef,
 };
 
-use crate::menu::settings::GameConfig;
+use crate::skins::{Pixel, Skin, SKINS};
 
 pub fn eggs_plugin(app: &mut App) {
     app.add_systems(Startup, load_egg)
@@ -79,12 +79,11 @@ fn load_egg(mut commands: Commands, asset_server: Res<AssetServer>) {
 fn paint_eggs(
     mut commands: Commands,
     source: Res<EggSource>,
-    config: Res<GameConfig>,
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
     let egg = images.get(&source.0);
-    let Some(sheet) = egg.and_then(|egg| paint_sheet(egg, config.tile_text_color)) else {
+    let Some(sheet) = egg.and_then(|egg| paint_sheet(egg, &SKINS[0])) else {
         return;
     };
 
@@ -101,35 +100,24 @@ fn paint_eggs(
     });
 }
 
-/// Only the colours that eggs really have: white at 1, cream, the original at 5, and brown at 9.
-fn shade(color: Srgba, number: i32) -> Srgba {
-    let mut hsla = Hsla::from(color);
-    // the outline is white and grey, and stays like that
-    let strength = (hsla.saturation / 0.4).min(1.);
-    let t = (number - DEFAULT_NUMBER) as f32 / (NUMBERS - DEFAULT_NUMBER) as f32;
-
-    let (hue, saturation, lightness) = if t < 0. {
-        (-8. * t, 1. + 0.8 * t, hsla.lightness.powf(1. + 0.62 * t))
-    } else {
-        (-9. * t, 1. - 0.5 * t, hsla.lightness * (1. - 0.34 * t))
-    };
-    hsla.hue = (hsla.hue + hue).rem_euclid(360.);
-    hsla.saturation *= 1. + (saturation - 1.) * strength;
-    hsla.lightness += (lightness - hsla.lightness) * strength;
-    hsla.into()
-}
-
-fn paint_sheet(egg: &Image, number_color: Color) -> Option<Image> {
+fn paint_sheet(egg: &Image, skin: &Skin) -> Option<Image> {
     let egg = egg.convert(TextureFormat::Rgba8UnormSrgb)?;
     let egg = shrink(egg.data.as_ref()?, egg.size(), CELL);
     let cells: Vec<Vec<u8>> = (1..=NUMBERS)
         .map(|number| {
-            let pixels = egg.chunks_exact(4).flat_map(|pixel| {
+            let pixels = egg.chunks_exact(4).enumerate().flat_map(|(i, pixel)| {
+                let place = UVec2::new(i as u32 % CELL, i as u32 / CELL).as_vec2() + 0.5;
+                let position = (place / CELL as f32 * 2. - 1.) * Vec2::new(1., -1.);
                 let color = Srgba::from_u8_array([pixel[0], pixel[1], pixel[2], pixel[3]]);
-                shade(color, number).to_u8_array()
+                let pixel = Pixel {
+                    number,
+                    position,
+                    color,
+                };
+                (skin.paint)(pixel).to_u8_array()
             });
             let mut cell = pixels.collect();
-            draw_number(&mut cell, number, number_color.to_srgba());
+            draw_number(&mut cell, number, skin.number_color);
             cell
         })
         .collect();
