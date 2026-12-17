@@ -5,6 +5,7 @@ mod button;
 mod controls;
 mod eggs;
 mod game;
+mod layout;
 mod menu;
 mod sfx;
 mod splash;
@@ -44,6 +45,7 @@ fn main() {
         .init_state::<SystemState>()
         .add_systems(Startup, setup)
         .add_plugins((
+            layout::layout_plugin,
             button::button_plugin,
             eggs::eggs_plugin,
             background::background_plugin,
