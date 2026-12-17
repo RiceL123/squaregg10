@@ -6,7 +6,8 @@ Clear tiles in a rectangle that add up to 10.
 
 ## Controls
 
-A round lasts 200 seconds. Drag over the tiles with the mouse, or use the keyboard or a gamepad:
+A round lasts 200 seconds. Drag over the tiles with the mouse or click two opposite corners, or use the keyboard or a
+gamepad:
 
 | | Keyboard | Gamepad |
 |---|---|---|
@@ -21,7 +22,7 @@ All of these can be changed under Settings in the game, and are saved.
 Escape, Start on a gamepad, or ☰ beside the score opens a menu with how to play and the settings. The round isn't paused
 meanwhile, and neither is it while the tab or window is in the background. The house beside the score goes home.
 
-On a phone, drag a finger over the tiles. A second finger cancels the selection. Held upright, the board lies on its side
+On a phone, drag a finger over the tiles or tap two opposite corners. A second finger cancels the selection. Held upright, the board lies on its side
 so that the tiles are bigger; it is still the same map.
 
 ## Maps

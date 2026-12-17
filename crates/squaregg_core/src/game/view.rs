@@ -6,7 +6,11 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use bevy::{ecs::system::SystemParam, prelude::*, window::PrimaryWindow};
+use bevy::{
+    ecs::system::SystemParam,
+    prelude::*,
+    window::{PrimaryWindow, WindowEvent},
+};
 
 use crate::{layout::Layout, menu::settings::GameConfig, SystemState};
 
@@ -16,10 +20,13 @@ use super::{
 };
 
 pub fn view_plugin(app: &mut App) {
-    app.init_resource::<View>().add_systems(
-        Update,
-        (fit_view, place_hud.run_if(in_state(SystemState::Game))).chain(),
-    );
+    app.init_resource::<View>()
+        .init_resource::<MousePress>()
+        .add_systems(PreUpdate, note_mouse_press)
+        .add_systems(
+            Update,
+            (fit_view, place_hud.run_if(in_state(SystemState::Game))).chain(),
+        );
 }
 
 #[derive(Resource, Default)]
@@ -129,6 +136,7 @@ fn place_hud(view: Res<View>, mut hud: Query<(&HudPosition, &mut Transform)>) {
 pub struct Pressing<'w, 's> {
     mouse: Res<'w, ButtonInput<MouseButton>>,
     touches: Res<'w, Touches>,
+    mouse_press: Res<'w, MousePress>,
     window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
     camera: Single<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera2d>>,
 }
@@ -159,9 +167,43 @@ impl Pressing<'_, '_> {
 
     /// In the world. There is none while the mouse is outside of the window.
     pub fn position(&self) -> Option<Vec2> {
-        let position = self.finger().or(self.window.cursor_position())?;
+        self.in_world(self.finger().or(self.window.cursor_position())?)
+    }
+
+    /// Where it was when it was pressed. It can be somewhere else before the next frame already.
+    pub fn pressed_at(&self) -> Option<Vec2> {
+        let fingers = self.touches.iter().chain(self.touches.iter_just_released());
+        let finger = fingers.map(|finger| finger.start_position()).next();
+        let mouse = self.mouse_press.0.or(self.window.cursor_position());
+        self.in_world(finger.or(mouse)?)
+    }
+
+    fn in_world(&self, in_window: Vec2) -> Option<Vec2> {
         let (camera, transform) = *self.camera;
-        camera.viewport_to_world_2d(transform, position).ok()
+        camera.viewport_to_world_2d(transform, in_window).ok()
+    }
+}
+
+/// Where the mouse was in the window when its button was pressed.
+#[derive(Resource, Default)]
+pub struct MousePress(Option<Vec2>);
+
+fn note_mouse_press(
+    mut events: MessageReader<WindowEvent>,
+    mut position: Local<Option<Vec2>>,
+    mut press: ResMut<MousePress>,
+) {
+    // in the order in which they happened
+    for event in events.read() {
+        match event {
+            WindowEvent::CursorMoved(moved) => *position = Some(moved.position),
+            WindowEvent::MouseButtonInput(input)
+                if input.button == MouseButton::Left && input.state.is_pressed() =>
+            {
+                press.0 = *position;
+            }
+            _ => {}
+        }
     }
 }
 

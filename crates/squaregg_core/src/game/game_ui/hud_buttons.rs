@@ -125,7 +125,7 @@ fn press(
     if !pressing.just_pressed() {
         return;
     }
-    let Some(position) = pressing.position() else {
+    let Some(position) = pressing.pressed_at() else {
         return;
     };
     let center = Vec2::X * ICON_WIDTH / 2.;

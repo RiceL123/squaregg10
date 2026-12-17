@@ -56,10 +56,12 @@ fn how_to_play_setup(
             .join(", "),
     };
     let select = match touchscreen.0 {
-        true => "Drag over them with a finger. A second finger cancels the selection.".to_string(),
+        true => "Drag over them, or tap two opposite corners. A second finger cancels the \
+            selection."
+            .to_string(),
         false => format!(
-            "Drag over them, or move with {moving}: {} starts and finishes a selection, {} cancels \
-            it.",
+            "Drag over them, or click two opposite corners. Or move with {moving}: {} starts and \
+            finishes a selection, {} cancels it.",
             key(Action::Select),
             key(Action::Cancel),
         ),

@@ -1,5 +1,5 @@
-//! Selecting tiles: drag with the mouse or a finger, or move the cursor with the keyboard or a
-//! gamepad and select one corner and then the other. All of them end up in the same [`Selection`].
+//! Selecting tiles: drag with the mouse or a finger, or select one corner and then the other with
+//! clicks, taps, the keyboard or a gamepad. All of them end up in the same [`Selection`].
 
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ pub fn input_plugin(app: &mut App) {
             (
                 (
                     // the menu that can be opened on top of the round has its own use for these
-                    (drag, select_with_keys)
+                    (select_with_pointer, select_with_keys)
                         .chain()
                         .run_if(in_state(MenuState::Disabled)),
                     share_pointer,
@@ -60,11 +60,15 @@ pub struct Selection {
     pub area: Option<Rect>,
     /// Where the mouse or a finger was pressed, while it still is.
     drag_start: Option<Vec2>,
+    /// It has moved since, so it isn't a click.
+    dragged: bool,
+    /// The first corner was clicked with the mouse, which has a position in between clicks too.
+    follows: bool,
     /// Set for the frame in which the selected tiles should be checked.
     finished: bool,
 }
 
-/// The cell that the keyboard and gamepad act on.
+/// The cell that the keyboard and gamepad act on, and the first of two clicks.
 #[derive(Resource)]
 struct Cursor {
     cell: IVec2,
@@ -90,6 +94,8 @@ impl Default for Cursor {
 #[derive(Component)]
 pub struct CursorSprite;
 
+/// How far a click or a tap may slip. An egg is 40 wide.
+const CLICK_DISTANCE: f32 = 16.;
 const REPEAT_DELAY: Duration = Duration::from_millis(220);
 const REPEAT_INTERVAL: Duration = Duration::from_millis(60);
 
@@ -99,47 +105,79 @@ fn reset_selection(mut selection: ResMut<Selection>, mut cursor: ResMut<Cursor>)
     cursor.corner = None;
 }
 
-fn drag(
+/// Dragging from one corner to the other selects, and so does a click on each of them.
+fn select_with_pointer(
     pressing: Pressing,
     config: Res<GameConfig>,
     mut selection: ResMut<Selection>,
     mut cursor: ResMut<Cursor>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
     let position = pressing.position();
 
     if pressing.just_pressed() {
-        selection.drag_start = match position {
+        selection.drag_start = match pressing.pressed_at() {
             // a finger beside the board wants something else
             Some(position) if pressing.is_finger() && !near_board(position, &config) => None,
             position => position,
         };
+        selection.dragged = false;
         cursor.visible = false;
-        cursor.corner = None;
     }
 
     if selection.drag_start.is_some() && pressing.cancelled() {
         selection.drag_start = None;
         selection.area = None;
+        cursor.corner = None;
     }
 
+    let between = |first, last| Some(area_rect(&Area::between(first, last), &config));
+
     let Some(start) = selection.drag_start else {
+        // after the first click, the mouse shows what the second one would select
+        if let (Some(corner), Some(position), true) = (cursor.corner, position, selection.follows) {
+            selection.area = between(corner, cell_at(position, &config));
+        }
         return;
     };
+    let clicked = cell_at(start, &config);
+    let on_board = near_board(start, &config);
 
     // outside of the window there is no position, so the last one stays
     if let Some(position) = position {
-        selection.area = Some(if pressing.is_finger() {
-            // fingers aren't precise, so every egg that they touch counts
-            let (first, last) = (cell_at(start, &config), cell_at(position, &config));
-            area_rect(&Area::between(first, last), &config)
+        selection.dragged |= start.distance(position) > CLICK_DISTANCE;
+        selection.area = if selection.dragged {
+            cursor.corner = None;
+            match pressing.is_finger() {
+                // fingers aren't precise, so every egg that they touch counts
+                true => between(clicked, cell_at(position, &config)),
+                false => Some(Rect::from_corners(start, position)),
+            }
+        } else if on_board {
+            between(cursor.corner.unwrap_or(clicked), clicked)
         } else {
-            Rect::from_corners(start, position)
-        });
+            None
+        };
     }
 
-    if !pressing.pressed() {
-        selection.drag_start = None;
+    if pressing.pressed() {
+        return;
+    }
+    selection.drag_start = None;
+    if selection.dragged {
         selection.finished = true;
+        return;
+    }
+    match cursor.corner.take() {
+        None if on_board => {
+            cursor.corner = Some(clicked);
+            cursor.cell = clicked;
+            selection.follows = !pressing.is_finger();
+            sfx.write(Sfx::Select);
+        }
+        Some(corner) if on_board && corner != clicked => selection.finished = true,
+        // the same egg again, or beside the board
+        _ => selection.area = None,
     }
 }
 
@@ -179,6 +217,7 @@ fn select_with_keys(
         return;
     }
     cursor.visible = true;
+    selection.follows = false;
 
     // off one side of the board comes back on at the other
     let step = view.to_world(step.as_vec2()).round().as_ivec2();
