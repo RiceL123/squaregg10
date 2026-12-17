@@ -67,7 +67,7 @@ fn spawn(
             HudPosition {
                 side: -1.,
                 offset: Vec2::new(left, HUD_HEIGHT),
-                stretch: false,
+                stretch: None,
             },
         ));
     }
