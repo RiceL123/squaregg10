@@ -192,6 +192,8 @@ enum Message {
     Round(Round),
     Popped(TilesPoppedEvent),
     Corrected(BoardCorrectedEvent),
+    /// Who did what so far. Comes after everything that changes it.
+    Stats(TeamStats),
     /// What the player selected can't be popped.
     Refused,
     Finished(TeamStats),
@@ -389,6 +391,7 @@ fn receive(
                 commands.trigger(TilesPoppedEvent { late, ..popped });
             }
             Message::Corrected(corrected) => commands.trigger(corrected),
+            Message::Stats(stats) => *team_stats = stats,
             Message::Refused => {
                 sfx.write(Sfx::Miss);
             }
@@ -410,6 +413,7 @@ fn receive(
             mode: Mode::Coop,
             round: round.after(received.elapsed()),
         };
+        *team_stats = TeamStats::default();
         next_menu_state.set(MenuState::Disabled);
         if in_game {
             next_game_state.set(GameState::Starting);

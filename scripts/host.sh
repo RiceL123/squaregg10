@@ -8,9 +8,11 @@ cd "$(dirname "$0")/.."
 [ -f target/pages/index.html ] || ./scripts/build-web.sh
 play=site/priv/static/play
 rm -rf "$play"
-cp -r target/pages "$play"
+# The server tells by the size and time of a file whether a browser still has the right one, so keep
+# the times. Otherwise everyone downloads the whole game again each time this starts.
+cp -rp target/pages "$play"
 # Friends download the game through this computer's upload, and this makes it three times smaller.
-gzip -k "$play"/pkg/*
+gzip -kr "$play"
 
 export MIX_ENV=prod PHX_LAN=true PORT="${PORT:-4000}"
 # PHX_LAN changes what is compiled, and Mix doesn't notice, so keep this build apart from a normal one.

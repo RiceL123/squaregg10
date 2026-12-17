@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 use crate::background::PANEL_COLOR;
 
 use super::{
-    game_ui::action_text::{AREA_COLOR, COMBO_COLOR},
+    game_ui::{
+        action_text::{AREA_COLOR, COMBO_COLOR},
+        live_stats::EGGS_COLOR,
+    },
     playing::TilesPoppedEvent,
     pointers::{player_color, player_name},
-    replay::Playback,
+    replay::{BoardReplaced, Playback},
     session::{Mode, Session},
     GameState,
 };
@@ -19,21 +22,35 @@ use super::{
 pub fn team_stats_plugin(app: &mut App) {
     app.init_resource::<TeamStats>()
         .add_systems(OnEnter(GameState::Starting), forget_last_round)
-        .add_observer(count_own);
+        .add_observer(count_own)
+        .add_observer(count_again);
 }
 
-/// A team gets them when the round ends, and a replay already has them.
+/// A team hears about them along with the round, and the replay of its round already has them.
 fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playback: Res<Playback>) {
     *team = match session.mode {
-        Mode::Replay => playback.team(),
+        Mode::Replay => {
+            let team = playback.team();
+            match team.alone() {
+                Some(own) => TeamStats::new(own.player, [PlayerStats::new(own.player)]),
+                None => team,
+            }
+        }
         Mode::Solo => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
-        Mode::Coop => TeamStats::default(),
+        Mode::Coop => return,
     };
 }
 
 fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session: Res<Session>) {
-    if let (Mode::Solo, [own]) = (session.mode, team.players.as_mut_slice()) {
+    if let (Mode::Solo | Mode::Replay, [own]) = (session.mode, team.players.as_mut_slice()) {
         own.count(&popped);
+    }
+}
+
+/// The replay goes on from another moment.
+fn count_again(_: On<BoardReplaced>, mut team: ResMut<TeamStats>, playback: Res<Playback>) {
+    if let [own] = team.players.as_mut_slice() {
+        *own = playback.so_far(own.player);
     }
 }
 
@@ -85,7 +102,8 @@ impl PlayerStats {
     }
 }
 
-/// Of the round that just ended. Someone who plays alone is the only one in it.
+/// Of the round. Someone who plays alone is the only one in it, and that's also up to date while they
+/// play. The replay of a team has what it was like at the end.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TeamStats {
     /// The number of the player who sees this.
@@ -123,11 +141,18 @@ impl TeamStats {
         self.players.is_empty()
     }
 
+    pub fn alone(&self) -> Option<&PlayerStats> {
+        match self.players.as_slice() {
+            [alone] => Some(alone),
+            _ => None,
+        }
+    }
+
     pub fn is_team(&self) -> bool {
         self.players.len() > 1
     }
 
-    fn everyone(&self) -> PlayerStats {
+    pub fn everyone(&self) -> PlayerStats {
         let mut everyone = PlayerStats::default();
         for stats in &self.players {
             everyone.add(stats);
@@ -139,7 +164,7 @@ impl TeamStats {
         self.everyone().points
     }
 
-    fn name(&self, player: i32) -> String {
+    pub fn name(&self, player: i32) -> String {
         match player {
             _ if player == self.own => "You".to_string(),
             // someone whose number never got here
@@ -165,7 +190,7 @@ impl TeamStats {
     }
 
     /// The best ones and this player, as there isn't room for a big team.
-    fn rows(&self) -> Vec<&PlayerStats> {
+    pub fn rows(&self) -> Vec<&PlayerStats> {
         let mut rows: Vec<_> = self.players.iter().take(MOST_ROWS).collect();
         if rows.iter().all(|stats| stats.player != self.own) {
             if let Some(own) = self.players.iter().find(|stats| stats.player == self.own) {
@@ -179,12 +204,11 @@ impl TeamStats {
 
 /// Percent of the points, from where on it isn't teamwork any more.
 const CARRIED: i32 = 60;
-const MOST_ROWS: usize = 4;
+pub const MOST_ROWS: usize = 4;
 const COLUMN_GAP: f32 = 10.;
 const BAR_HEIGHT: f32 = 12.;
 const HEADER_COLOR: Color = Color::srgb(0.7, 0.7, 0.72);
 const BEST_COLOR: Color = AREA_COLOR;
-const EGGS_COLOR: Color = Color::srgb(0.96, 0.86, 0.74);
 
 pub fn spawn_team_stats(parent: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
     parent

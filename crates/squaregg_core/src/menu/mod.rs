@@ -11,6 +11,7 @@ use crate::{
     },
     layout::{Arranged, Layout},
     route::{OpenRoute, Route},
+    sfx::Sfx,
     skin_choice::SkinChoice,
     SystemState,
 };
@@ -182,6 +183,8 @@ pub enum MenuButtonAction {
     Resume,
     /// Begins the round again, with the same map.
     Restart,
+    /// For the results, when there is nothing left to pop.
+    EndRound,
     /// Begins another round instead.
     NewMap,
     /// Leaves the round.
@@ -269,6 +272,7 @@ fn menu_action(
     mut next_system_state: ResMut<NextState<SystemState>>,
     mut game_state: ResMut<NextState<GameState>>,
     mut session: ResMut<Session>,
+    mut sfx: MessageWriter<Sfx>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
         return;
@@ -296,6 +300,11 @@ fn menu_action(
             *session = Session::solo(map);
             game_state.set(GameState::Starting);
             menu_state.set(MenuState::Disabled);
+        }
+        // the menu closes by itself then
+        MenuButtonAction::EndRound => {
+            sfx.write(Sfx::TimeUp);
+            game_state.set(GameState::Finished);
         }
         MenuButtonAction::Home => commands.run_system_cached(go_home),
         MenuButtonAction::HowToPlay => menu_state.set(MenuState::HowToPlay),

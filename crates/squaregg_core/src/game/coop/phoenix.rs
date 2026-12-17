@@ -74,7 +74,7 @@ fn unreachable_message() -> String {
 struct Joined {
     number: i32,
     players: Vec<Player>,
-    round: Option<Round>,
+    round: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -82,8 +82,9 @@ struct Players {
     players: Vec<Player>,
 }
 
+/// What comes along with a round, every pop, and the end.
 #[derive(Deserialize, Default)]
-struct Finished {
+struct Stats {
     stats: Vec<PlayerStats>,
 }
 
@@ -166,6 +167,11 @@ impl Socket {
             return;
         }
 
+        let own = self.own_number.unwrap_or_default();
+        let stats_in = |payload: &Value| {
+            let stats = Stats::deserialize(payload).ok()?;
+            Some(TeamStats::new(own, stats.stats))
+        };
         let mut tell = |message| self.messages.push_back((received, message));
         match event.as_str() {
             "phx_reply" => {
@@ -181,8 +187,11 @@ impl Socket {
                                 own: joined.number,
                                 all: joined.players,
                             });
-                            if let Some(round) = joined.round {
-                                tell(Message::Round(round));
+                            let round = joined.round.unwrap_or_default();
+                            if let Ok(now) = Round::deserialize(&round) {
+                                let stats = Stats::deserialize(&round).unwrap_or_default().stats;
+                                tell(Message::Round(now));
+                                tell(Message::Stats(TeamStats::new(joined.number, stats)));
                             }
                         }
                         Err(_) => {
@@ -206,19 +215,21 @@ impl Socket {
                 }
             }
             "round" => {
+                let stats = stats_in(&payload);
                 if let Ok(round) = serde_json::from_value(payload) {
                     tell(Message::Round(round));
+                    stats.map(Message::Stats).map(&mut tell);
                 }
             }
             "popped" => {
+                let stats = stats_in(&payload);
                 if let Ok(popped) = serde_json::from_value(payload) {
                     tell(Message::Popped(popped));
+                    stats.map(Message::Stats).map(&mut tell);
                 }
             }
             "finished" => {
-                let Finished { stats } = serde_json::from_value(payload).unwrap_or_default();
-                let own = self.own_number.unwrap_or_default();
-                tell(Message::Finished(TeamStats::new(own, stats)));
+                tell(Message::Finished(stats_in(&payload).unwrap_or_default()));
             }
             "phx_error" | "phx_close" => {
                 let lost = self.lost();

@@ -3,6 +3,7 @@ use bevy::prelude::*;
 pub mod action_text;
 pub mod board;
 mod hud_buttons;
+pub mod live_stats;
 mod score;
 pub mod timer;
 
@@ -16,5 +17,6 @@ pub fn game_ui_plugin(app: &mut App) {
         timer::timer_plugin,
         action_text::action_text_plugin,
         hud_buttons::hud_buttons_plugin,
+        live_stats::live_stats_plugin,
     ));
 }

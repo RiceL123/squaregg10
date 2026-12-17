@@ -263,6 +263,14 @@ impl Room {
         self.messages.push_back((now, message));
     }
 
+    fn tell_stats(&mut self, now: Instant) {
+        if self.live().is_some() {
+            self.messages
+                .retain(|(_, message)| !matches!(message, Message::Stats(_)));
+            self.tell(Message::Stats(self.team_stats()), now);
+        }
+    }
+
     pub fn next_message(&mut self) -> Option<(Instant, Message)> {
         self.messages.pop_front()
     }
@@ -317,6 +325,7 @@ impl Room {
         }
         let own = self.number;
         self.tell(Message::Players { own, all }, now);
+        self.tell_stats(now);
     }
 
     /// Brings a bot, or sends it away again. It plays here, and everyone gets to see it.
@@ -441,6 +450,7 @@ impl Room {
         self.say(self.everyone(), &round.to_say(self.names(), now));
         self.tell(round.show(now), now);
         self.round = Some(round);
+        self.tell_stats(now);
     }
 
     pub fn pop(&mut self, area: &Area, now: Instant) {
@@ -482,6 +492,7 @@ impl Room {
         for message in messages {
             self.tell(message, now);
         }
+        self.tell_stats(now);
         true
     }
 
@@ -593,6 +604,7 @@ impl Room {
                     round.replay(&new);
                     let message = round.show(now);
                     self.tell(message, now);
+                    self.tell_stats(now);
                 } else {
                     self.hear_pops(from, pops, now);
                 }
@@ -605,6 +617,7 @@ impl Room {
                 self.pass_on(from, &round.to_say(self.names(), now));
                 self.tell(round.show(now), now);
                 self.round = Some(round);
+                self.tell_stats(now);
             }
         }
     }
@@ -632,6 +645,7 @@ impl Room {
         for message in messages {
             self.tell(message, now);
         }
+        self.tell_stats(now);
     }
 
     fn hear_pointer(&mut self, from: String, pointer: Pointer, now: Instant) {
@@ -674,6 +688,7 @@ mod tests {
         /// The numbers of everyone who is here, also the bots.
         here: Vec<i32>,
         pointing: BTreeMap<String, Pointer>,
+        live_stats: TeamStats,
         refused: usize,
         left: bool,
         /// Nothing happens there until then.
@@ -708,6 +723,7 @@ mod tests {
                 stats: TeamStats::default(),
                 here: Vec::new(),
                 pointing: BTreeMap::new(),
+                live_stats: TeamStats::default(),
                 refused: 0,
                 left: false,
                 frozen: None,
@@ -879,6 +895,7 @@ mod tests {
                     Message::Corrected(corrected) => {
                         self.screen.as_mut().unwrap().correct(&corrected);
                     }
+                    Message::Stats(stats) => self.live_stats = stats,
                     Message::Finished(stats) => {
                         self.finished += 1;
                         self.stats = stats;
@@ -1176,6 +1193,8 @@ mod tests {
             net.enter();
             net.run(1.);
             pop(&mut net, &[3, 0, 1]);
+            net.run(1.);
+            let live = [0, 1, 3].map(|player| net.players[player].live_stats.clone());
             net.run(200.);
 
             let screen = net.players[0].screen.as_ref().unwrap();
@@ -1186,6 +1205,8 @@ mod tests {
                 assert_eq!(stats(player).players(), stats(0).players());
                 assert_eq!(stats(player).own(), net.players[player].number);
             }
+            // nobody popped anything since
+            assert_eq!(live, [0, 1, 3].map(|player| stats(player).clone()));
             let mut pops: Vec<_> = stats(0)
                 .players()
                 .iter()
