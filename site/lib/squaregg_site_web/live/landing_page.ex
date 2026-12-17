@@ -1,19 +1,24 @@
 defmodule SquareggSiteWeb.LandingPage do
   use SquareggSiteWeb, :live_view
 
+  alias SquareggSite.{Chat, Plays}
+
+  # how many are on the page
+  @scores 5
+  @messages 50
+
   def mount(_params, _session, socket) do
-    if connected?(socket), do: SquareggSite.Score.subscribe()
+    if connected?(socket) do
+      Plays.subscribe()
+      Chat.subscribe()
+    end
 
-    recent_scores = SquareggSite.Score.get_recent_scores()
-    chat = SquareggSite.Chat.get_chat()
-
-    socket =
-      socket
-      |> assign(:user, "guest" <> Integer.to_string(:rand.uniform(9_999_999)))
-      |> stream(:recent_scores, recent_scores)
-      |> stream(:chat, chat)
-
-    {:ok, socket}
+    {:ok,
+     socket
+     |> assign(:user, "guest" <> Integer.to_string(:rand.uniform(9_999_999)))
+     |> assign(:message_form, to_form(Chat.change_message()))
+     |> stream(:recent_scores, Plays.list_recent_scores(@scores))
+     |> stream(:chat, Chat.list_recent_messages(@messages))}
   end
 
   def render(assigns) do
@@ -47,25 +52,56 @@ defmodule SquareggSiteWeb.LandingPage do
             </div>
           </div>
 
-          <form>
-            <input class="bg-base-200 p-2" />
-            <button>Send</button>
-          </form>
+          <.form
+            for={@message_form}
+            id="message-form"
+            phx-change="validate-message"
+            phx-submit="send-message"
+            class="flex items-start"
+          >
+            <.input
+              field={@message_form[:message]}
+              class="bg-base-200 p-2 text-base"
+              aria-label="Message"
+              autocomplete="off"
+            />
+            <button class="px-1 py-3">Send</button>
+          </.form>
         </div>
       </div>
     </Layouts.app>
     """
   end
 
-  def handle_event("submit-score", _thingos, socket) do
-    SquareggSite.Score.insert(socket.assigns.user, :rand.uniform(100))
+  # Only for trying out the page: the game doesn't send its scores yet.
+  def handle_event("submit-score", _params, socket) do
+    {:ok, _score} = Plays.create_score(socket.assigns.user, %{score: :rand.uniform(100)})
     {:noreply, socket}
   end
 
-  def handle_info({:insert, score}, socket) do
+  def handle_event("validate-message", %{"message" => params}, socket) do
+    form = params |> Chat.change_message() |> to_form(action: :validate)
+    {:noreply, assign(socket, :message_form, form)}
+  end
+
+  def handle_event("send-message", %{"message" => params}, socket) do
+    changeset =
+      case Chat.create_message(socket.assigns.user, params) do
+        {:ok, _message} -> Chat.change_message()
+        {:error, changeset} -> changeset
+      end
+
+    {:noreply, assign(socket, :message_form, to_form(changeset))}
+  end
+
+  def handle_info({:created, %Plays.Score{} = score}, socket) do
     {:noreply,
      socket
-     |> stream_insert(:recent_scores, score, at: 0, limit: 5)
-     |> put_flash(:info, "#{socket.assigns.user} uploaded a new score")}
+     |> stream_insert(:recent_scores, score, at: 0, limit: @scores)
+     |> put_flash(:info, "#{score.user} uploaded a new score")}
+  end
+
+  def handle_info({:created, %Chat.Message{} = message}, socket) do
+    {:noreply, stream_insert(socket, :chat, message, at: 0, limit: @messages)}
   end
 end

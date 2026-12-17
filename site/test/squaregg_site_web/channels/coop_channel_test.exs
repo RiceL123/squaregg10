@@ -141,6 +141,17 @@ defmodule SquareggSiteWeb.CoopChannelTest do
     assert [%{player: 1, points: 4}, %{player: 2, points: 0}, %{player: 3}] = round.stats
   end
 
+  test "nothing is missed between getting the board and joining the channel" do
+    {_, socket} = join_room()
+    start_playing(socket, [3, 7])
+
+    # like the channel does before Phoenix has subscribed it to the topic
+    assert %{round: %{board: [[3, 7 | _] | _]}} = Room.join()
+    assert_reply push(socket, "pop", %{left: 0, right: 1, lower: 0, upper: 0}), :ok
+
+    assert_receive {:coop, "popped", %{tiles: [[0, 0], [0, 1]]}}
+  end
+
   test "nothing pops without a round or during the countdown" do
     {_, socket} = join_room()
     area = %{left: 0, right: 0, lower: 0, upper: 0}

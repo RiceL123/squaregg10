@@ -27,6 +27,22 @@ defmodule SquareggSiteWeb.PlayControllerTest do
     assert get_resp_header(wasm, "content-type") == ["application/wasm"]
   end
 
+  test "browsers get the compressed file, and only once", %{conn: conn} do
+    File.mkdir_p!(Path.join(@play, "pkg"))
+    File.write!(Path.join(@play, "pkg/squaregg_bg.wasm"), "wasm")
+    File.write!(Path.join(@play, "pkg/squaregg_bg.wasm.gz"), :zlib.gzip("wasm"))
+    conn = put_req_header(conn, "accept-encoding", "gzip, deflate")
+
+    wasm = get(conn, "/play/pkg/squaregg_bg.wasm")
+    assert :zlib.gunzip(response(wasm, 200)) == "wasm"
+    assert get_resp_header(wasm, "content-encoding") == ["gzip"]
+    assert get_resp_header(wasm, "content-type") == ["application/wasm"]
+
+    [etag] = get_resp_header(wasm, "etag")
+    conn = put_req_header(conn, "if-none-match", etag)
+    assert response(get(conn, "/play/pkg/squaregg_bg.wasm"), 304) == ""
+  end
+
   test "says what to do when the game isn't there", %{conn: conn} do
     assert text_response(get(conn, "/play/"), 404) =~ "./scripts/host.sh"
   end
