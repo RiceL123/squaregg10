@@ -1,5 +1,5 @@
-//! What is below the board in a replay: how fast it goes and what the keys do, or what the bot would
-//! have done. `bot/advice.rs` finds that out.
+//! What is below the board in a replay: whether it's paused, how fast it goes and what the keys do, or
+//! what the bot would have done. `bot/advice.rs` finds that out.
 
 use bevy::{
     picking::{events::PointerPress, hover::HoverMap},
@@ -20,18 +20,19 @@ use super::{
     replay::{GoBack, Playback, WatchBot},
     scrubber::{is_scrubbing, ScrubberSystems},
     session::is_replay,
-    view::Pressing,
+    view::{Pressing, View},
     GameState,
 };
 
 pub fn replay_bar_plugin(app: &mut App) {
-    app.add_systems(OnEnter(GameState::Playing), spawn.run_if(is_replay))
+    app.init_resource::<Paused>()
+        .add_systems(OnEnter(GameState::Playing), spawn.run_if(is_replay))
         .add_systems(
             Update,
             (
                 (
                     // selecting something else is what starts the bot's play then
-                    change_speed.run_if(not(resource_exists::<Advice>)),
+                    pause.run_if(not(resource_exists::<Advice>)),
                     press_keys,
                 )
                     .chain()
@@ -48,9 +49,20 @@ pub fn replay_bar_plugin(app: &mut App) {
             OnExit(GameState::Playing),
             (
                 despawn_screen::<ReplayBar>,
-                |mut time: ResMut<Time<Virtual>>| time.set_relative_speed(1.),
+                |mut time: ResMut<Time<Virtual>>, mut paused: ResMut<Paused>| {
+                    time.set_relative_speed(1.);
+                    paused.0 = false;
+                },
             ),
         );
+}
+
+/// Only the round stands still then, and not the menu that can be opened on top of it.
+#[derive(Resource, Default)]
+pub struct Paused(bool);
+
+pub fn is_paused(paused: Res<Paused>) -> bool {
+    paused.0
 }
 
 #[derive(Component)]
@@ -66,6 +78,7 @@ struct BarKeys;
 /// Something to click or tap. The keyboard and the gamepad have their own keys for these.
 #[derive(Component, Clone, Copy, PartialEq)]
 enum BarKey {
+    Speed,
     AskBot,
     Resume,
     WatchBot,
@@ -76,6 +89,7 @@ enum BarKey {
 impl BarKey {
     fn action(self) -> Action {
         match self {
+            BarKey::Speed => Action::Down,
             BarKey::AskBot => Action::Up,
             BarKey::WatchBot => Action::Select,
             BarKey::Resume | BarKey::GoBack => Action::Cancel,
@@ -84,6 +98,7 @@ impl BarKey {
 
     fn label(self) -> &'static str {
         match self {
+            BarKey::Speed => "speed",
             BarKey::AskBot => "best play",
             BarKey::WatchBot => "watch",
             BarKey::Resume => "resume",
@@ -132,19 +147,21 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-fn change_speed(
+fn pause(
     input: ActionInput,
     pressing: Pressing,
+    view: Res<View>,
     mut presses: MessageReader<PointerPress>,
     keys: Query<(), With<BarKey>>,
-    mut time: ResMut<Time<Virtual>>,
+    mut paused: ResMut<Paused>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let on_key = presses.read().any(|press| keys.contains(press.entity));
-    if input.just_pressed(Action::Select) || (pressing.just_pressed() && !on_key) {
-        let current = SPEEDS.iter().position(|s| *s == time.relative_speed());
-        let next = current.map_or(0, |index| (index + 1) % SPEEDS.len());
-        time.set_relative_speed(SPEEDS[next]);
+    // the buttons and the time bar are above the board
+    let place = pressing.pressed_at().filter(|_| pressing.just_pressed());
+    let clicked = place.is_some_and(|place| view.to_screen(place).y < view.board.y / 2.);
+    if input.just_pressed(Action::Select) || (clicked && !on_key) {
+        paused.0 = !paused.0;
         sfx.write(Sfx::Move);
     }
 }
@@ -154,6 +171,8 @@ fn press_keys(
     input: ActionInput,
     mut presses: MessageReader<PointerPress>,
     keys: Query<&BarKey>,
+    mut time: ResMut<Time<Virtual>>,
+    mut paused: ResMut<Paused>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     let pressed = presses.read().find_map(|press| keys.get(press.entity).ok());
@@ -161,7 +180,16 @@ fn press_keys(
     let Some(key) = pressed else {
         return;
     };
+    // the bot's answer keeps the replay waiting by itself, and after the other ones it goes on
+    if *key != BarKey::Speed {
+        paused.0 = false;
+    }
     match key {
+        BarKey::Speed => {
+            let current = SPEEDS.iter().position(|s| *s == time.relative_speed());
+            let next = current.map_or(0, |index| (index + 1) % SPEEDS.len());
+            time.set_relative_speed(SPEEDS[next]);
+        }
         BarKey::AskBot => commands.trigger(AskBot),
         BarKey::Resume => commands.remove_resource::<Advice>(),
         BarKey::WatchBot => commands.trigger(WatchBot),
@@ -176,6 +204,7 @@ fn show(
     touchscreen: Res<Touchscreen>,
     layout: Res<Layout>,
     time: Res<Time<Virtual>>,
+    paused: Res<Paused>,
     playback: Res<Playback>,
     advice: Option<Res<Advice>>,
     bar: Single<Entity, With<BarKeys>>,
@@ -185,9 +214,9 @@ fn show(
     let wanted = match &advice {
         Some(advice) if advice.has_moves() => vec![BarKey::WatchBot, BarKey::Resume],
         Some(_) => vec![BarKey::Resume],
-        None if playback.can_go_back() => vec![BarKey::GoBack],
-        None if playback.is_bots() => vec![],
-        None => vec![BarKey::AskBot],
+        None if playback.can_go_back() => vec![BarKey::Speed, BarKey::GoBack],
+        None if playback.is_bots() => vec![BarKey::Speed],
+        None => vec![BarKey::Speed, BarKey::AskBot],
     };
     let labels = wanted.iter().map(|key| match touchscreen.0 {
         true => key.label()[..1].to_uppercase() + &key.label()[1..],
@@ -210,11 +239,15 @@ fn show(
     }
 
     let speed = time.relative_speed();
+    let (state, select) = match paused.0 {
+        true => ("PAUSED", "play"),
+        false => ("REPLAY", "pause"),
+    };
     let mut says = match &advice {
         Some(advice) => advice.text(),
-        None if touchscreen.0 => format!("REPLAY {speed}x   Tap: speed"),
+        None if touchscreen.0 => format!("{state} {speed}x   Tap: {select}"),
         None => format!(
-            "REPLAY {speed}x   {} or click: speed   {} / {}: time",
+            "{state} {speed}x   {} or click: {select}   {} / {}: time",
             input.key_name(Action::Select),
             input.key_name(Action::Left).trim_start_matches("Arrow"),
             input.key_name(Action::Right).trim_start_matches("Arrow"),

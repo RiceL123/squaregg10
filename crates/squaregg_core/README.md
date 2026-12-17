@@ -62,8 +62,8 @@ The results show where the points came from: eggs, area and combos, and also the
 biggest area. In co-op that's for every player, also for those who left, and for everyone together. A replay ends with the
 same stats as its round.
 
-The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
-a click makes a replay go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
+The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key, a
+click or a tap pauses a replay, and Speed (the down key) makes it go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
 to the left (later) or right (earlier) with the keys for those.
 
 ## The bot
