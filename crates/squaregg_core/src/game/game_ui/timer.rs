@@ -88,8 +88,7 @@ fn timer_setup(mut commands: Commands) {
 }
 
 pub fn clock_text(game_state: &InternalGameState) -> String {
-    let seconds = seconds_left(&game_state.0.timer);
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+    format!("{}s", seconds_left(&game_state.0.timer))
 }
 
 /// Partly gone seconds still count, so that it only says 0 once the time is up.
