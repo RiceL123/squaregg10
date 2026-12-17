@@ -16,7 +16,8 @@ const TRIES: usize = 300;
 /// if that wouldn't help. Afterwards there is at least one pop.
 ///
 /// The same board always shuffles in the same way, so everyone in a co-op room sees the same one, and
-/// nobody has better luck than others. Like the maps, this must not change.
+/// nobody has better luck than others. Like the maps, this must not change. The co-op server in
+/// `site/lib/squaregg_site/coop/shuffle.ex` shuffles in the same way.
 pub fn shuffle(board: &Board) -> Vec<(Position, Position)> {
     if can_pop(board) || !can_add_up(board) {
         return Vec::new();
@@ -139,16 +140,20 @@ mod tests {
         }
     }
 
+    /// The tests of the co-op server have the same boards.
     #[test]
     fn the_same_board_always_shuffles_in_the_same_way() {
-        let before = row(&[2, 9, 9, 9, 2, 9, 9, 6]);
-        let moves = shuffle(&before);
-        assert_eq!(moves, shuffle(&before.clone()));
-        // the places of the 2s, so that a change is noticed
-        let mut after = before;
-        move_eggs(&mut after, &moves);
-        let found: Vec<_> = (0..COLS).filter(|col| after[4][*col] == Some(2)).collect();
-        assert_eq!(found, [6, 7]);
+        let after_shuffle = |mut board: Board| {
+            let moves = shuffle(&board);
+            move_eggs(&mut board, &moves);
+            board
+        };
+        let stuck = row(&[2, 9, 9, 9, 2, 9, 9, 6]);
+        assert_eq!(after_shuffle(stuck), row(&[9, 9, 9, 9, 9, 6, 2, 2]));
+        // these have to go somewhere else
+        let block = board(&[(3, 3, 3), (3, 4, 9), (4, 3, 4), (4, 4, 3)]);
+        let elsewhere = board(&[(1, 17, 9), (4, 16, 3), (7, 8, 3), (8, 12, 4)]);
+        assert_eq!(after_shuffle(block), elsewhere);
     }
 
     #[test]

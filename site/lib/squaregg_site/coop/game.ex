@@ -7,9 +7,7 @@ defmodule SquareggSite.Coop.Game do
   Row 0 is the bottom row.
   """
 
-  import Bitwise
-
-  alias SquareggSite.Coop.Game
+  alias SquareggSite.Coop.{Game, Random, Shuffle}
 
   @rows 11
   @cols 18
@@ -32,16 +30,10 @@ defmodule SquareggSite.Coop.Game do
 
   def new(_no_map), do: @maps |> Enum.random() |> new()
 
-  # SplitMix32: the state goes up by the same step for every cell, and the rest scrambles it.
   defp map_number(map, cell) do
-    z = u32(map + (cell + 1) * 0x9E3779B9)
-    z = u32(bxor(z, z >>> 16) * 0x21F0AAAD)
-    z = u32(bxor(z, z >>> 15) * 0x735A2D97)
-    z = bxor(z, z >>> 15)
-    1 + ((z * 9) >>> 32)
+    {number, _random} = map |> Random.skip(cell) |> Random.below(9)
+    number + 1
   end
-
-  defp u32(number), do: number &&& 0xFFFFFFFF
 
   @doc """
   The board as a list of rows, with `nil` where a tile was popped.
@@ -54,6 +46,8 @@ defmodule SquareggSite.Coop.Game do
 
   @doc """
   Pops the tiles in the area if they add up to 10, and otherwise changes nothing.
+
+  If nothing adds up any more after that, the other tiles shuffle.
   """
   def pop(%Game{} = game, %{left: left, right: right, lower: lower, upper: upper})
       when 0 <= left and left <= right and right < @cols and
@@ -83,9 +77,12 @@ defmodule SquareggSite.Coop.Game do
         {0, 0}
       end
 
+    board = Map.drop(game.board, tiles)
+    shuffled = Shuffle.shuffle(board)
+
     game = %{
       game
-      | board: Map.drop(game.board, tiles),
+      | board: Shuffle.move_eggs(board, shuffled),
         prev_area: area,
         combo: combo,
         score: game.score + length(tiles) + area_points + combo_points
@@ -97,7 +94,8 @@ defmodule SquareggSite.Coop.Game do
       area_points: area_points,
       combo: combo,
       combo_points: combo_points,
-      score: game.score
+      score: game.score,
+      shuffled: for({from, to} <- shuffled, do: [Tuple.to_list(from), Tuple.to_list(to)])
     }
 
     {game, popped}
