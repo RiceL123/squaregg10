@@ -63,7 +63,8 @@ defmodule SquareggSite.Coop.Room do
          true <- playing?(state.round),
          {:ok, {game, popped}} <- Game.pop(state.round.game, area) do
       broadcast(state, "popped", Map.put(popped, :player, player.id))
-      {:reply, :ok, put_in(state.round.game, game)}
+      stats = count(state.round.stats, player.number, popped)
+      {:reply, :ok, %{state | round: %{state.round | game: game, stats: stats}}}
     else
       _ -> {:reply, :error, state}
     end
@@ -75,6 +76,8 @@ defmodule SquareggSite.Coop.Room do
 
     round = %{
       game: Game.new(map),
+      # by player number, so someone who comes back goes on with theirs
+      stats: %{},
       starts_at: starts_at,
       ends_at: starts_at + @play_ms,
       timer: :erlang.start_timer(@countdown_ms + @play_ms, self(), :finish)
@@ -88,7 +91,7 @@ defmodule SquareggSite.Coop.Room do
 
   @impl true
   def handle_info({:timeout, timer, :finish}, %{round: %{timer: timer} = round} = state) do
-    broadcast(state, "finished", %{score: round.game.score})
+    broadcast(state, "finished", %{score: round.game.score, stats: stats_payload(state)})
     {:noreply, %{state | round: nil}}
   end
 
@@ -114,6 +117,38 @@ defmodule SquareggSite.Coop.Room do
 
   defp player_list(state) do
     state.players |> Map.values() |> Enum.sort_by(& &1.number)
+  end
+
+  # The game counts these too when it's without a server, in `team_stats.rs`.
+  defp count(stats, number, popped) do
+    points = length(popped.tiles) + popped.area_points + popped.combo_points
+
+    Map.update(
+      stats,
+      number,
+      %{
+        points: points,
+        pops: 1,
+        best_combo: popped.combo,
+        biggest_area: popped.area_points
+      },
+      &%{
+        points: &1.points + points,
+        pops: &1.pops + 1,
+        best_combo: max(&1.best_combo, popped.combo),
+        biggest_area: max(&1.biggest_area, popped.area_points)
+      }
+    )
+  end
+
+  # Everyone who popped something or is here now.
+  defp stats_payload(state) do
+    nothing = %{points: 0, pops: 0, best_combo: 0, biggest_area: 0}
+    here = for {_pid, player} <- state.players, into: %{}, do: {player.number, nothing}
+
+    here
+    |> Map.merge(state.round.stats)
+    |> Enum.map(fn {number, stats} -> Map.put(stats, :player, number) end)
   end
 
   defp playing?(nil), do: false

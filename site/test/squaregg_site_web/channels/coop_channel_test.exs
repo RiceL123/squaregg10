@@ -151,6 +151,33 @@ defmodule SquareggSiteWeb.CoopChannelTest do
     assert_push "round", _
   end
 
+  test "the end says who did what, also of players who left or did nothing" do
+    {_, first} = join_room()
+    {_, second} = join_room()
+    join_room()
+    start_playing(first, [3, 7, 4, 6, 5])
+
+    for {socket, left} <- [{first, 0}, {second, 2}] do
+      area = %{left: left, right: left + 1, lower: 0, upper: 0}
+      assert_reply push(socket, "pop", area), :ok
+    end
+
+    # the third pop overlaps the second one
+    :sys.replace_state(Room, &put_in(&1, [:round, :game, Access.key(:board), {0, 3}], 5))
+    assert_reply push(second, "pop", %{left: 3, right: 4, lower: 0, upper: 0}), :ok
+
+    Process.unlink(second.channel_pid)
+    assert_reply leave(second), :ok
+    send(Room, {:timeout, :sys.get_state(Room).round.timer, :finish})
+    assert_push "finished", %{score: 13, stats: stats}
+
+    assert Enum.sort_by(stats, & &1.player) == [
+             %{player: 1, points: 4, pops: 1, best_combo: 0, biggest_area: 2},
+             %{player: 2, points: 9, pops: 2, best_combo: 1, biggest_area: 2},
+             %{player: 3, points: 0, pops: 0, best_combo: 0, biggest_area: 0}
+           ]
+  end
+
   test "the round is dropped when the last player leaves" do
     {_, socket} = join_room()
     start_playing(socket, [])

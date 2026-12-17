@@ -18,6 +18,7 @@ pub mod replay;
 mod scrubber;
 pub mod session;
 mod starting;
+mod team_stats;
 pub mod view;
 
 pub fn game_plugin(app: &mut App) {
@@ -32,6 +33,7 @@ pub fn game_plugin(app: &mut App) {
             scrubber::scrubber_plugin,
             coop::coop_plugin,
             view::view_plugin,
+            team_stats::team_stats_plugin,
         ))
         .add_systems(OnEnter(SystemState::Game), game_setup)
         .add_systems(OnExit(SystemState::Game), game_cleanup)

@@ -19,6 +19,7 @@ use super::{
     coop::{Connection, Status},
     replay::{Playback, Recording},
     session::{map_name, random_map, Mode, Session},
+    team_stats::{spawn_team_stats, TeamStats},
     GameState, InternalGameState,
 };
 
@@ -51,19 +52,21 @@ fn game_finished_setup(
     time: Res<Time>,
     internal_game_state: Res<InternalGameState>,
     session: Res<Session>,
+    team: Res<TeamStats>,
 ) {
     let shown_at = time.elapsed();
     commands
-        .spawn((OnFinished { shown_at }, background()))
+        .spawn((OnFinished { shown_at }, background(team.is_team())))
         .with_children(|parent| {
             parent.spawn(column()).with_children(|texts| {
-                texts.spawn((
-                    Text::new(format!("Score: {}", internal_game_state.0.score)),
-                    TextFont {
-                        font_size: FontSize::Px(64.),
-                        ..default()
-                    },
-                ));
+                let score = Text::new(format!("Score: {}", internal_game_state.0.score));
+                if team.is_team() {
+                    // smaller, as the stats need room. The map is at the top, too.
+                    texts.spawn((score, TextFont::from_font_size(48.)));
+                    spawn_team_stats(texts, &team);
+                    return;
+                }
+                texts.spawn((score, TextFont::from_font_size(64.)));
                 let map = map_name(session.round.map);
                 texts.spawn((
                     Text::new(format!("good job?? or bad job nice\nMap {map}")),
@@ -105,11 +108,12 @@ fn column() -> Node {
     }
 }
 
-fn background() -> (Arranged, ZIndex, BackgroundColor) {
+fn background(has_stats: bool) -> (Arranged, ZIndex, BackgroundColor) {
     (
-        Arranged::new(|layout: &Layout| {
+        Arranged::new(move |layout: &Layout| {
             // the buttons are beside the score where they wouldn't fit below it
-            let (flex_direction, justify_content) = match layout.is_low() {
+            let beside = layout.is_low() || (has_stats && !layout.portrait);
+            let (flex_direction, justify_content) = match beside {
                 true => (FlexDirection::Row, JustifyContent::SpaceEvenly),
                 false => (FlexDirection::Column, JustifyContent::Center),
             };

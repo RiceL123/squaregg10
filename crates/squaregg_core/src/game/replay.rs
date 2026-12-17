@@ -23,6 +23,7 @@ use super::{
     scrubber::{is_scrubbing, ScrubberSystems},
     session::{is_replay, Mode, Round, Session},
     squaregg::{Squaregg, DURATION},
+    team_stats::TeamStats,
     view::Pressing,
     GameState, InternalGameState,
 };
@@ -84,6 +85,9 @@ pub struct Recording {
     pub score: i32,
     /// The player's number in co-op, and 1 when playing alone.
     player: i32,
+    /// Who did what in co-op. Older recordings don't have it.
+    #[serde(default)]
+    team: TeamStats,
     /// What was recorded last of everyone who is here.
     #[serde(skip)]
     last: BTreeMap<i32, LastPointer>,
@@ -96,6 +100,7 @@ impl Recording {
             events: Vec::new(),
             score: 0,
             player,
+            team: TeamStats::default(),
             last: BTreeMap::new(),
         }
     }
@@ -155,6 +160,10 @@ impl Playback {
             mode: Mode::Replay,
             round: self.recording.start.clone(),
         };
+    }
+
+    pub fn team(&self) -> &TeamStats {
+        &self.recording.team
     }
 
     /// What the round and everyone's pointers were like after this time. It goes on from there.
@@ -313,8 +322,10 @@ fn save_recording(
     mut recording: ResMut<Recording>,
     mut saved: ResMut<SavedReplays>,
     state: Res<InternalGameState>,
+    team: Res<TeamStats>,
 ) {
     recording.score = state.0.score;
+    recording.team = team.clone();
     if let Ok(json) = serde_json::to_string(&*recording) {
         saved.add(json);
         commands.queue(SaveSettingsSync::IfChanged);

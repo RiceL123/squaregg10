@@ -13,7 +13,12 @@ use ewebsock::{WsEvent, WsMessage, WsSender};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::game::{pointers::Pointer, session::Round, squaregg::Area};
+use crate::game::{
+    pointers::Pointer,
+    session::Round,
+    squaregg::Area,
+    team_stats::{PlayerStats, TeamStats},
+};
 
 use super::{Message, Player, Transport};
 
@@ -75,6 +80,11 @@ struct Joined {
 #[derive(Deserialize)]
 struct Players {
     players: Vec<Player>,
+}
+
+#[derive(Deserialize, Default)]
+struct Finished {
+    stats: Vec<PlayerStats>,
 }
 
 #[derive(Deserialize)]
@@ -205,7 +215,11 @@ impl Socket {
                     tell(Message::Popped(popped));
                 }
             }
-            "finished" => tell(Message::Finished),
+            "finished" => {
+                let Finished { stats } = serde_json::from_value(payload).unwrap_or_default();
+                let own = self.own_number.unwrap_or_default();
+                tell(Message::Finished(TeamStats::new(own, stats)));
+            }
             "phx_error" | "phx_close" => {
                 let lost = self.lost();
                 self.messages.push_back((received, lost));

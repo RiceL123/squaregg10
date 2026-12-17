@@ -55,6 +55,9 @@ shows that map, ready to start, and `#/skins/galaxy` puts that skin on.
 In co-op everyone shares the board, the score and the combos, and sees what the others are pointing at and selecting.
 The [main README](../../README.md#co-op) explains how the players find each other.
 
+The results show who contributed what: points, pops, the highest combo someone reached with a pop, and the biggest area.
+Players who left are in there too. The replays of co-op rounds end with the same stats.
+
 The last five rounds are saved, and can be watched from Replays in the menu or right after the round. The select key or
 a click makes a replay go faster. The time bar has a handle there: drag it to any moment of the round, or go 5 seconds
 to the left (later) or right (earlier) with the keys for those.

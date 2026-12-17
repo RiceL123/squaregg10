@@ -28,6 +28,7 @@ use super::{
     pointers::{OtherPointers, OwnPointer, Pointer},
     session::{Mode, Round, Session},
     squaregg::Area,
+    team_stats::TeamStats,
     GameState,
 };
 
@@ -177,7 +178,7 @@ enum Message {
     Corrected(BoardCorrectedEvent),
     /// What the player selected can't be popped.
     Refused,
-    Finished,
+    Finished(TeamStats),
     Trouble(Option<String>),
     /// With what to tell the player.
     Lost(String),
@@ -296,6 +297,7 @@ fn receive(
     mut room: ResMut<CurrentRoom>,
     mut pointers: ResMut<OtherPointers>,
     mut session: ResMut<Session>,
+    mut team_stats: ResMut<TeamStats>,
     system_state: Res<State<SystemState>>,
     game_state: Res<State<GameState>>,
     mut next_system_state: ResMut<NextState<SystemState>>,
@@ -351,12 +353,13 @@ fn receive(
                 sfx.write(Sfx::Miss);
             }
             // unless the player just left
-            Message::Finished if in_game => {
+            Message::Finished(stats) if in_game => {
                 finished = true;
+                *team_stats = stats;
                 next_game_state.set(GameState::Finished);
                 sfx.write(Sfx::TimeUp);
             }
-            Message::Finished => {}
+            Message::Finished(_) => {}
             Message::Trouble(trouble) => room.trouble = trouble,
             Message::Lost(message) => lost = Some(message),
         }
