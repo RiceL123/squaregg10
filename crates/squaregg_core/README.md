@@ -16,7 +16,11 @@ A round lasts 200 seconds. Drag over the tiles with the mouse, or use the keyboa
 
 Moving off one side of the board comes back on at the other.
 
-All of these can be changed under Settings in the game, and are saved. Escape goes back to the menu.
+All of these can be changed under Settings in the game, and are saved. Escape or the button beside the score goes back to
+the menu.
+
+On a phone, drag a finger over the tiles. A second finger cancels the selection. Held upright, the board lies on its side
+so that the tiles are bigger; it is still the same map.
 
 ## Maps
 
