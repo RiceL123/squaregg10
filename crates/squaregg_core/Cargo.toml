@@ -26,6 +26,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_settings",
 ] }
 rand = "0.10"
+squaregg_rules = { path = "../squaregg_rules" }
 ewebsock = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -35,4 +36,4 @@ swash = "0.2"
 getrandom = { version = "0.4", features = ["wasm_js"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Document", "Element", "EventTarget", "History", "KeyboardEvent", "Location", "MediaQueryList", "PointerEvent", "Window"] }
+web-sys = { version = "0.3", features = ["Document", "Element", "EventTarget", "History", "KeyboardEvent", "Location", "MediaQueryList", "MessageEvent", "PointerEvent", "Window", "Worker", "WorkerOptions", "WorkerType"] }

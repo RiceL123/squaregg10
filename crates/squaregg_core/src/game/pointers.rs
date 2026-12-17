@@ -61,6 +61,17 @@ pub struct OwnPointer(pub Pointer);
 #[derive(Resource, Default)]
 pub struct OtherPointers(pub BTreeMap<i32, Pointer>);
 
+/// A bot has the number of the player who brought it, plus this. Without such a player it's just this.
+pub const BOT: i32 = 100;
+
+pub fn player_name(player: i32) -> String {
+    match player {
+        BOT => "Bot".to_string(),
+        _ if player > BOT => format!("Bot {}", player - BOT),
+        _ => format!("P{player}"),
+    }
+}
+
 #[derive(Component)]
 struct PointerCursor(i32);
 
@@ -70,7 +81,8 @@ struct PointerSelection(i32);
 /// In front of the eggs, also the ones that fly away.
 const CURSOR_Z: f32 = 600.;
 const SELECTION_Z: f32 = -2.5;
-const TAG_SIZE: Vec2 = Vec2::new(34., 22.);
+const TAG_HEIGHT: f32 = 22.;
+const TAG_LETTER: f32 = 11.;
 /// Pointers arrive a few times per second, so the cursors glide from one place to the next.
 const GLIDE: f32 = 18.;
 
@@ -129,7 +141,9 @@ fn add_and_remove(
             0.,
         );
         let fill = arrow(Vec2::ZERO, Vec2::Y * -27., Vec2::new(19., -19.), color, 1.);
-        let tag = Vec3::new(32., -36., 2.);
+        let name = player_name(player);
+        let tag_size = Vec2::new(name.len() as f32 * TAG_LETTER + 12., TAG_HEIGHT);
+        let tag = Vec3::new(15. + tag_size.x / 2., -36., 2.);
 
         commands
             .spawn((
@@ -141,15 +155,15 @@ fn add_and_remove(
                 cursor.spawn(outline);
                 cursor.spawn(fill);
                 cursor.spawn((
-                    Sprite::from_color(Color::BLACK, TAG_SIZE + 4.),
+                    Sprite::from_color(Color::BLACK, tag_size + 4.),
                     Transform::from_translation(tag),
                 ));
                 cursor.spawn((
-                    Sprite::from_color(color, TAG_SIZE),
+                    Sprite::from_color(color, tag_size),
                     Transform::from_translation(tag + Vec3::Z),
                 ));
                 cursor.spawn((
-                    Text2d::new(format!("P{player}")),
+                    Text2d::new(name),
                     TextFont {
                         font_size: FontSize::Px(18.),
                         ..default()

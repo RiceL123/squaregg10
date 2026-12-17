@@ -15,6 +15,7 @@ use bevy::{
 use crate::{layout::Layout, menu::settings::GameConfig, SystemState};
 
 use super::{
+    bot::advice::Advice,
     game_ui::board::conversions::board_size,
     session::{Mode, Session},
 };
@@ -56,6 +57,8 @@ const TOP_MARGIN: f32 = 80.;
 const BOTTOM_MARGIN: f32 = 12.;
 /// For the line of text that replays and co-op have below the board.
 const TEXT_MARGIN: f32 = 56.;
+/// For what the bot says in a paused replay, with the buttons for it.
+const ADVICE_MARGIN: f32 = 150.;
 
 /// The world's units are pixels, unless the window is too small for everything.
 fn fit(window: Vec2, board: Vec2, bottom_margin: f32) -> (f32, f32) {
@@ -77,6 +80,7 @@ fn fit_view(
     layout: Res<Layout>,
     config: Res<GameConfig>,
     session: Res<Session>,
+    advice: Option<Res<Advice>>,
     state: Res<State<SystemState>>,
     mut view: ResMut<View>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
@@ -87,6 +91,7 @@ fn fit_view(
         false => (Quat::IDENTITY, board),
     };
     let bottom_margin = match session.mode {
+        _ if advice.is_some() => ADVICE_MARGIN,
         Mode::Solo => BOTTOM_MARGIN,
         Mode::Coop | Mode::Replay => TEXT_MARGIN,
     };

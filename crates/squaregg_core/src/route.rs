@@ -8,10 +8,11 @@ use crate::{
     game::{
         coop::CurrentRoom,
         go_home,
+        replay::Playback,
         session::{map_name, Mode, Session},
         squaregg::MAPS,
     },
-    menu::{number::Number, MenuState},
+    menu::{number::Number, watch_bot::BotMap, MenuState},
     skin_choice::{find_skin, OWN},
     SystemState,
 };
@@ -30,6 +31,8 @@ pub enum Route {
     /// With the number that is filled in.
     Maps(Option<u32>),
     Play(u32),
+    /// A bot plays this map.
+    Bot(u32),
     /// With the number of the room.
     Coop(Option<u32>),
     Replays,
@@ -51,6 +54,7 @@ impl Route {
             Route::Maps(None) => "#/maps".to_string(),
             Route::Maps(Some(map)) => format!("#/maps/{}", map_name(map)),
             Route::Play(map) => format!("#/play/{}", map_name(map)),
+            Route::Bot(map) => format!("#/maps/{}/bot", map_name(map)),
             Route::Coop(None) => "#/co-op".to_string(),
             Route::Coop(Some(room)) => format!("#/co-op/{}", map_name(room)),
             Route::Replays => "#/replays".to_string(),
@@ -71,7 +75,10 @@ impl Route {
         let mut parts = path.split('/');
         match parts.next().unwrap_or_default() {
             "how-to-play" => Route::HowToPlay,
-            "maps" => Route::Maps(parts.next().and_then(map)),
+            "maps" => match (parts.next().and_then(map), parts.next()) {
+                (Some(map), Some("bot")) => Route::Bot(map),
+                (map, _) => Route::Maps(map),
+            },
             "play" => parts
                 .next()
                 .and_then(map)
@@ -112,6 +119,8 @@ fn show_route(
     menu_state: Res<State<MenuState>>,
     next_menu_state: Res<NextState<MenuState>>,
     session: Res<Session>,
+    playback: Res<Playback>,
+    bot_map: Option<Res<BotMap>>,
     number: Query<&Number>,
     room: Res<CurrentRoom>,
     mut shown: ResMut<Shown>,
@@ -127,12 +136,17 @@ fn show_route(
         SystemState::Game => match session.mode {
             Mode::Solo => Route::Play(session.round.map),
             Mode::Coop => Route::Coop(room.number()),
+            Mode::Replay if playback.is_all_bots() => Route::Bot(session.round.map),
             Mode::Replay => Route::Replay,
         },
         SystemState::Menu => match menu_state.get() {
             MenuState::Main => Route::Menu,
             MenuState::HowToPlay => Route::HowToPlay,
             MenuState::Maps => Route::Maps(number.iter().find_map(Number::get)),
+            MenuState::WatchBot => match bot_map {
+                Some(map) => Route::Bot(map.0),
+                None => return,
+            },
             MenuState::Coop | MenuState::Rooms => Route::Coop(room.number()),
             MenuState::Replays => Route::Replays,
             // going back to it later shouldn't put on the one from before
@@ -256,6 +270,7 @@ mod tests {
             Route::Maps(None),
             Route::Maps(Some(42)),
             Route::Play(123_456),
+            Route::Bot(123_456),
             Route::Coop(None),
             Route::Coop(Some(4217)),
             Route::Replays,
@@ -284,6 +299,7 @@ mod tests {
     fn broken_links_open_something_close() {
         assert_eq!(Route::parse("", "#/play/egg"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/maps/1000000"), Route::Maps(None));
+        assert_eq!(Route::parse("", "#/maps/egg/bot"), Route::Maps(None));
         assert_eq!(Route::parse("", "#/co-op/egg"), Route::Coop(None));
         assert_eq!(Route::parse("", "#/skins/scrambled"), Route::Skins(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);

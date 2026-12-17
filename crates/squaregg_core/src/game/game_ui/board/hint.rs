@@ -192,7 +192,7 @@ fn easiest(game: &Squaregg, given: &[Area]) -> Option<Area> {
 
 /// Every area that adds up to the target, only as big as its eggs need it to be, and how many eggs
 /// it has.
-fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
+pub fn areas_to_pop(board: &[Vec<Option<i32>>]) -> Vec<(Area, i32)> {
     let mut areas = Vec::new();
     for lower in 0..ROWS {
         // what every column adds up to between the lower and the upper row, and its eggs

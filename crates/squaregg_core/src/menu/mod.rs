@@ -38,6 +38,7 @@ mod rooms;
 pub(crate) mod settings;
 mod skins;
 pub mod slide_in;
+pub(crate) mod watch_bot;
 
 pub fn menu_plugin(app: &mut App) {
     app.init_state::<MenuState>()
@@ -72,6 +73,7 @@ pub fn menu_plugin(app: &mut App) {
             skins::skins_plugin,
             own_skin::own_skin_plugin,
             slide_in::slide_in_plugin,
+            watch_bot::watch_bot_plugin,
         ))
         .add_observer(menu_action);
 
@@ -99,6 +101,8 @@ pub enum MenuState {
     Main,
     HowToPlay,
     Maps,
+    /// Until it has thought about the map.
+    WatchBot,
     Coop,
     /// From the co-op lobby.
     Rooms,
@@ -158,6 +162,10 @@ fn menu_setup(
         Route::Play(number) => {
             map.0 = Some(number);
             MenuState::Maps
+        }
+        Route::Bot(number) => {
+            commands.insert_resource(watch_bot::BotMap(number));
+            MenuState::WatchBot
         }
         Route::Coop(number) => {
             room.0 = number.map(coop::RoomChoice::Number);

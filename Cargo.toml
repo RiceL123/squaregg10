@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/squaregg_core"]
+members = ["crates/squaregg_bot", "crates/squaregg_core", "crates/squaregg_rules"]
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]
@@ -17,3 +17,7 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
+
+# The bot is small anyway, and gets further in the same time when it's fast.
+[profile.web.package.squaregg_bot]
+opt-level = 3

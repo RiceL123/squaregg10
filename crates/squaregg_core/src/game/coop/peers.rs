@@ -34,18 +34,28 @@ type OnEvent = dyn FnMut(String, String, String);
 
 pub struct Peers {
     room: Rc<RefCell<Room>>,
-    link: Rc<Link>,
-    _on_event: Closure<OnEvent>,
+    /// Nothing in a room for one player and a bot.
+    link: Option<(Rc<Link>, Closure<OnEvent>)>,
 }
 
 impl Peers {
+    fn new_room() -> Rc<RefCell<Room>> {
+        let time = js_sys::Date::now() as u64;
+        Rc::new(RefCell::new(Room::new(time, Instant::now())))
+    }
+
+    pub fn alone() -> Self {
+        let room = Self::new_room();
+        room.borrow_mut().open(None, Instant::now());
+        Self { room, link: None }
+    }
+
     pub fn join(choice: RoomChoice) -> Self {
         let number = match choice {
             RoomChoice::Network => None,
             RoomChoice::Number(number) => Some(number),
         };
-        let time = js_sys::Date::now() as u64;
-        let room = Rc::new(RefCell::new(Room::new(time, Instant::now())));
+        let room = Self::new_room();
         let link = Rc::new(RefCell::new(None::<Rc<Link>>));
 
         let on_event = {
@@ -63,14 +73,15 @@ impl Peers {
 
         Self {
             room,
-            link: joined,
-            _on_event: on_event,
+            link: Some((joined, on_event)),
         }
     }
 
     fn change(&self, change: impl FnOnce(&mut Room)) {
         change(&mut self.room.borrow_mut());
-        deliver(&self.room, &self.link);
+        if let Some((link, _)) = &self.link {
+            deliver(&self.room, link);
+        }
     }
 }
 
@@ -87,13 +98,11 @@ fn handle(room: &mut Room, event: &str, from: &str, text: &str) {
         "room" => {
             if let Ok(number) = text.parse() {
                 let is_networks = from == "network";
-                room.open(
-                    RoomName {
-                        number,
-                        is_networks,
-                    },
-                    now,
-                );
+                let name = RoomName {
+                    number,
+                    is_networks,
+                };
+                room.open(Some(name), now);
             }
         }
         "connected" => {
@@ -134,7 +143,9 @@ fn explain(problem: &str) -> &'static str {
 
 impl Drop for Peers {
     fn drop(&mut self) {
-        self.link.leave();
+        if let Some((link, _)) = &self.link {
+            link.leave();
+        }
     }
 }
 
@@ -157,5 +168,17 @@ impl Transport for Peers {
 
     fn point(&mut self, pointer: Pointer) {
         self.change(|room| room.point(pointer));
+    }
+
+    fn bring_bot(&mut self, here: bool) {
+        self.change(|room| room.bring_bot(here, Instant::now()));
+    }
+
+    fn pop_as_bot(&mut self, area: &Area) {
+        self.change(|room| room.pop_as_bot(area, Instant::now()));
+    }
+
+    fn point_as_bot(&mut self, pointer: Pointer) {
+        self.change(|room| room.point_as_bot(pointer, Instant::now()));
     }
 }

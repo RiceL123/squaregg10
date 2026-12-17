@@ -1,0 +1,3 @@
+[
+  { "id": "squaregg-bot", "name": "Squaregg Bot", "author": "Squaregg", "worker": "squaregg-bot/worker.js" }
+]
