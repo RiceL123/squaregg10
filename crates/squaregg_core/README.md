@@ -4,6 +4,20 @@
 
 Clear tiles in a rectangle that add up to 10.
 
+## Controls
+
+A round lasts 200 seconds. Drag over the tiles with the mouse, or use the keyboard or a gamepad:
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Move | Arrow keys | D-pad |
+| Start a selection, and again to finish it | Space | South (A / Cross) |
+| Cancel the selection | Backspace | East (B / Circle) |
+
+All of these can be changed under Settings in the game, and are saved. Escape goes back to the menu.
+
+## Scoring
+
 The scoring system is calculated by
 ```
 score += n_tiles_popped + area_multiplier + combo_multiplier

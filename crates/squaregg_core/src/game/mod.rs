@@ -1,7 +1,7 @@
 use bevy::{input::common_conditions::input_just_pressed, prelude::*};
 use squaregg::Squaregg;
 
-use crate::SystemState;
+use crate::{controls::Rebinding, SystemState};
 
 mod squaregg; // internal game board state
 
@@ -17,14 +17,13 @@ pub fn game_plugin(app: &mut App) {
         .add_plugins(game_ui::game_ui_plugin)
         .add_systems(OnEnter(SystemState::Game), game_setup)
         .add_systems(OnExit(SystemState::Game), game_cleanup)
-        .add_plugins((
-            starting::starting_plugin,
-            playing::playing_plugin,
-            finished::finished_plugin,
-        ))
+        .add_systems(OnEnter(GameState::Starting), new_round)
+        .add_plugins((starting::starting_plugin, finished::finished_plugin))
         .add_systems(
             Update,
-            go_main_menu.run_if(input_just_pressed(KeyCode::Escape)),
+            go_main_menu
+                .run_if(input_just_pressed(KeyCode::Escape))
+                .run_if(not(resource_exists::<Rebinding>)),
         );
 }
 
@@ -40,13 +39,12 @@ enum GameState {
 #[derive(Resource)]
 pub struct InternalGameState(Squaregg);
 
-fn game_setup(
-    commands: Commands,
-    mut menu_state: ResMut<NextState<GameState>>,
-    mut internal_game_state: ResMut<InternalGameState>,
-) {
-    menu_state.set(GameState::Starting);
-    internal_game_state.0.reset();
+fn game_setup(mut game_state: ResMut<NextState<GameState>>) {
+    game_state.set(GameState::Starting);
+}
+
+fn new_round(mut internal_game_state: ResMut<InternalGameState>) {
+    internal_game_state.0 = Squaregg::new();
 }
 
 fn game_cleanup(mut game_state: ResMut<NextState<GameState>>) {

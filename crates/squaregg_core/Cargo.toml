@@ -9,7 +9,7 @@ rust-version = "1.97.1"
 dev = ["bevy/dynamic_linking"]
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui"] }
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "bevy_audio", "wav", "bevy_settings"] }
 rand = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -1,23 +1,13 @@
 use bevy::prelude::*;
 
-use crate::despawn_screen;
+use super::squaregg::Area;
 
-use super::{squaregg::Position, GameState};
-
-pub fn playing_plugin(app: &mut App) {
-    app.add_systems(OnEnter(GameState::Playing), game_playing_setup)
-        .add_systems(OnExit(GameState::Playing), despawn_screen::<OnPlaying>);
-}
-
-// recurisvely despawn onPlaying elements on exit
-#[derive(Component)]
-struct OnPlaying;
-
-#[derive(Event)]
+/// Tiles that added up to 10 were popped, and this is what that earned on top of one point each.
+#[derive(Event, Debug, PartialEq)]
 pub struct TilesPoppedEvent {
-    pub tiles: Vec<Position>
-}
-
-fn game_playing_setup(commands: Commands) {
-
+    pub area: Area,
+    pub area_points: i32,
+    /// How many pops in a row touched the one before them.
+    pub combo: i32,
+    pub combo_points: i32,
 }

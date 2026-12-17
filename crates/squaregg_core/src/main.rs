@@ -1,7 +1,12 @@
-use bevy::{asset::AssetMetaCheck, prelude::*};
+use bevy::{asset::AssetMetaCheck, prelude::*, settings::SettingsPlugin};
 
+mod background;
+mod button;
+mod controls;
+mod eggs;
 mod game;
 mod menu;
+mod sfx;
 mod splash;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, Debug, Hash, States)]
@@ -33,9 +38,19 @@ fn main() {
                 })
                 .set(ImagePlugin::default_nearest()),
         )
+        .register_type::<controls::Controls>()
+        .add_plugins(SettingsPlugin::new("io.github.ricel123.squaregg10"))
         .init_state::<SystemState>()
         .add_systems(Startup, setup)
-        .add_plugins((splash::splash_plugin, menu::menu_plugin, game::game_plugin))
+        .add_plugins((
+            button::button_plugin,
+            eggs::eggs_plugin,
+            background::background_plugin,
+            sfx::sfx_plugin,
+            splash::splash_plugin,
+            menu::menu_plugin,
+            game::game_plugin,
+        ))
         .run();
 }
 

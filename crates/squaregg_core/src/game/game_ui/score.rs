@@ -1,78 +1,38 @@
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
-use crate::{
-    despawn_screen,
-    game::{
-        playing::TilesPoppedEvent,
-        squaregg::{COLS, ROWS},
-        InternalGameState,
-    },
-    menu::settings::GameConfig,
-    SystemState,
-};
+use crate::{despawn_screen, game::InternalGameState, menu::settings::GameConfig, SystemState};
+
+use super::{board::conversions::board_size, HUD_HEIGHT};
 
 pub fn score_plugin(app: &mut App) {
     app.add_systems(OnEnter(SystemState::Game), score_setup)
-        // .add_systems(Update, update_score.run_if(in_state(GameState::Playing)));
-        .add_systems(OnExit(SystemState::Game), despawn_screen::<OnScoreBoard>)
-        .add_observer(update_score);
-        // .add_systems(Update, update_score);
+        .add_systems(Update, show_score.run_if(in_state(SystemState::Game)))
+        .add_systems(OnExit(SystemState::Game), despawn_screen::<ScoreText>);
 }
-
-#[derive(Component)]
-struct OnScoreBoard;
 
 #[derive(Component)]
 struct ScoreText;
 
 fn score_setup(mut commands: Commands, config: Res<GameConfig>) {
-    commands
-        .spawn((
-            OnScoreBoard,
-            Text2d::new("Score: "),
-            Transform {
-                translation: Vec3::new(
-                    -(COLS as f32 / 2.) * (config.tile_size + config.tile_gap),
-                    (ROWS as f32 / 2.) * (config.tile_size + config.tile_gap) + 50.,
-                    0.,
-                ),
-                ..default()
-            },
-            // Text2dBundle {
-            //     text: Text::from_sections([
-            //         TextSection::new(
-            //             "Score: ",
-            //             TextStyle {
-            //                 ..Default::default()
-            //             },
-            //         ),
-            //         TextSection::new(
-            //             "0",
-            //             TextStyle {
-            //                 ..Default::default()
-            //             },
-            //         ),
-            //     ]),
-            //     transform: Transform {
-            //         translation: Vec3::new(
-            //             -(COLS as f32 / 2.) * (config.tile_size + config.tile_gap),
-            //             (ROWS as f32 / 2.) * (config.tile_size + config.tile_gap) + 50.,
-            //             0.,
-            //         ),
-            //         ..Default::default()
-            //     },
-            //     ..Default::default()
-            // },
-        ))
-        .with_child((ScoreText, TextSpan::new("0")));
+    let board = board_size(&config);
+    commands.spawn((
+        ScoreText,
+        Text2d::default(),
+        TextFont {
+            font_size: FontSize::Px(28.),
+            ..default()
+        },
+        Anchor::CENTER_LEFT,
+        Transform::from_xyz(-board.x / 2., board.y / 2. + HUD_HEIGHT, 0.),
+    ));
 }
 
-fn update_score(
-    _: On<TilesPoppedEvent>,
+fn show_score(
     internal_game_state: Res<InternalGameState>,
-    mut score_text: Query<&mut TextSpan, With<ScoreText>>,
+    mut text: Single<&mut Text2d, With<ScoreText>>,
 ) {
-    if let Ok(mut text) = score_text.single_mut() {
-        text.0 = internal_game_state.0.score.to_string();
+    let score = format!("Score: {}", internal_game_state.0.score);
+    if text.0 != score {
+        text.0 = score;
     }
 }

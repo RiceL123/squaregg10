@@ -26,20 +26,6 @@ pub struct TileAnimating {
     y_start: f32,
 }
 
-// pub fn start_tile_animation(mut commands: Commands, mut tiles: Vec<(Entity, &mut Transform)>) {
-//     tiles.iter_mut().for_each(|(e, t)| {
-//         commands.entity(*e).insert(TileAnimating {
-//             stopwatch: Stopwatch::new(),
-//             x_velocity: (random::<f32>() - 0.5) * 1200.,
-//             y_velocity: random::<f32>() * 1200.,
-//             x_start: t.translation.x,
-//             y_start: t.translation.y,
-//         });
-
-//         t.translation.z = 100.; // put above ui elements and board
-//     });
-// }
-
 pub fn begin_tile_animation(
     mut ev_reader: MessageReader<StartTileAnimationEvent>,
     mut commands: Commands,

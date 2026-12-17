@@ -4,7 +4,7 @@ Clear tiles in a rectangle that add up to 10. Play it at https://ricel123.github
 
 | | |
 |---|---|
-| [`crates/squaregg_core`](crates/squaregg_core) | The game, in Rust with [Bevy](https://bevy.org) 0.20. Its README explains the scoring. |
+| [`crates/squaregg_core`](crates/squaregg_core) | The game, in Rust with [Bevy](https://bevy.org) 0.20. Its README explains the controls and the scoring. |
 | [`site`](site) | A [Phoenix](https://www.phoenixframework.org) 1.8 app with live scores and chat, backed by PostgreSQL. |
 | [`web`](web) | The page the browser version of the game runs in. |
 

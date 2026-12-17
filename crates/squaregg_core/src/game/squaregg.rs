@@ -10,7 +10,7 @@ pub const ROWS: usize = 11;
 pub const COLS: usize = 18;
 const DURATION: f32 = 200.;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Area {
     pub upper: i32,
     pub lower: i32,
@@ -30,6 +30,16 @@ impl Default for Area {
 }
 
 impl Area {
+    /// The area with these two cells (column, row) in opposite corners.
+    pub fn between(a: IVec2, b: IVec2) -> Self {
+        Self {
+            upper: a.y.max(b.y),
+            lower: a.y.min(b.y),
+            left: a.x.min(b.x),
+            right: a.x.max(b.x),
+        }
+    }
+
     pub fn intersect(&self, other: &Area) -> bool {
         if self.right < other.left || other.right < self.left {
             return false;
@@ -98,37 +108,13 @@ impl Squaregg {
                 .collect(),
             score: 0,
             combo: 0,
-            timer: Timer::from_seconds(DURATION, TimerMode::Repeating),
+            timer: Timer::from_seconds(DURATION, TimerMode::Once),
             prev_area: Area::default(),
         }
     }
 
-    pub fn reset(&mut self) {
-        let mut rng_generator = rand::rng();
-
-        self.board = (0..ROWS)
-            .map(|_| {
-                (0..COLS)
-                    .map(|_| Some(rng_generator.random_range(1..10)))
-                    .collect()
-            })
-            .collect();
-        self.score = 0;
-        self.timer = Timer::from_seconds(DURATION, TimerMode::Repeating);
-        self.prev_area = Area::default();
-    }
-
-    // on success get the previous area
-    pub fn try_pop_area(area: Area) -> Result<Area, ()> {
-        Ok(Area::default())
-    }
-
-    pub fn try_pop_tiles(
-        &mut self,
-        tiles: &Vec<Position>,
-        // mut ev: EventWriter<TilesPoppedEvent>,
-        // mut commands: Commands
-    ) -> bool {
+    /// Pops the tiles if they add up to 10, and otherwise leaves everything as it is.
+    pub fn try_pop_tiles(&mut self, tiles: &[Position]) -> Option<TilesPoppedEvent> {
         let mut bounds = Area::default();
 
         for pos in tiles {
@@ -149,41 +135,39 @@ impl Squaregg {
             }
         }
 
-        if let Some(sum) = tiles.iter().try_fold(0i32, |acc, tile| {
+        let sum = tiles.iter().try_fold(0i32, |acc, tile| {
             // a tile that was already popped fails the whole selection
             acc.checked_add(self.board[tile.row][tile.col]?)
-        }) {
-            if sum == 10 {
-                // also some event writer or something
-                tiles.iter().for_each(|pos| {
-                    self.board[pos.row][pos.col] = None;
-                });
-
-                let combo_multiplier = match combo_multiplier(&bounds, &self.prev_area, self.combo)
-                {
-                    Some(combo_multiplier) => {
-                        self.combo += 1;
-                        combo_multiplier
-                    }
-                    None => {
-                        self.combo = 0;
-                        0
-                    }
-                };
-
-                self.score += tiles.len() as i32 + area_multiplier(&bounds) + combo_multiplier;
-
-                self.prev_area = bounds.clone();
-
-                // ev.send(TilesPoppedEvent {
-                //     tiles: tiles.to_vec()
-                // });
-
-                return true
-            }
+        })?;
+        if sum != 10 {
+            return None;
         }
 
-        false
+        for pos in tiles {
+            self.board[pos.row][pos.col] = None;
+        }
+
+        let combo_points = match combo_multiplier(&bounds, &self.prev_area, self.combo) {
+            Some(combo_points) => {
+                self.combo += 1;
+                combo_points
+            }
+            None => {
+                self.combo = 0;
+                0
+            }
+        };
+        let area_points = area_multiplier(&bounds);
+
+        self.score += tiles.len() as i32 + area_points + combo_points;
+        self.prev_area = bounds.clone();
+
+        Some(TilesPoppedEvent {
+            area: bounds,
+            area_points,
+            combo: self.combo,
+            combo_points,
+        })
     }
 }
 
@@ -204,5 +188,54 @@ fn combo_multiplier(area: &Area, prev_area: &Area, curr_combo: i32) -> Option<i3
             Some(combo_bonus)
         }
         false => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_top_row(numbers: &[i32]) -> Squaregg {
+        let mut game = Squaregg::new();
+        for (col, number) in numbers.iter().enumerate() {
+            game.board[0][col] = Some(*number);
+        }
+        game
+    }
+
+    fn tiles(cols: &[usize]) -> Vec<Position> {
+        cols.iter().map(|&col| Position { row: 0, col }).collect()
+    }
+
+    #[test]
+    fn popping_scores_the_tiles_and_their_area() {
+        let mut game = with_top_row(&[3, 7]);
+        let popped = game.try_pop_tiles(&tiles(&[0, 1])).unwrap();
+
+        assert_eq!((popped.area_points, popped.combo), (2, 0));
+        assert_eq!(game.score, 2 + 2);
+        assert_eq!(game.board[0][0], None);
+    }
+
+    #[test]
+    fn touching_the_previous_area_is_a_combo() {
+        let mut game = with_top_row(&[4, 3, 7, 6]);
+        game.try_pop_tiles(&tiles(&[1, 2])).unwrap();
+        let popped = game.try_pop_tiles(&tiles(&[0, 3])).unwrap();
+
+        assert_eq!(
+            (popped.area_points, popped.combo, popped.combo_points),
+            (4, 1, 1)
+        );
+        assert_eq!(game.score, (2 + 2) + (2 + 4 + 1));
+    }
+
+    #[test]
+    fn other_sums_and_popped_tiles_change_nothing() {
+        let mut game = with_top_row(&[3, 7, 1]);
+        assert_eq!(game.try_pop_tiles(&tiles(&[0, 2])), None);
+        game.try_pop_tiles(&tiles(&[0, 1])).unwrap();
+        assert_eq!(game.try_pop_tiles(&tiles(&[0, 1])), None);
+        assert_eq!(game.score, 4);
     }
 }

@@ -1,8 +1,12 @@
-use ::bevy::prelude::*;
+use bevy::{input_focus::AutoFocus, prelude::*};
 
-use crate::despawn_screen;
+use crate::{
+    background::PANEL_COLOR,
+    button::{spawn_button, BUTTON_SIZE},
+    despawn_screen,
+};
 
-use super::{default_text_style, spawn_button, MenuButtonAction, MenuState};
+use super::{MenuButtonAction, MenuState};
 
 pub fn about_plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::About), about_setup)
@@ -15,18 +19,30 @@ pub fn about_plugin(app: &mut App) {
 #[derive(Component)]
 struct OnAboutMenuScreen;
 
-fn about_setup(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn about_setup(mut commands: Commands) {
     commands
         .spawn((OnAboutMenuScreen, background()))
         .with_children(|parent| {
-            spawn_button(parent, MenuButtonAction::MainMenu, "Back To Menu");
-            parent.spawn(default_text_style(
-                "Game by RiceL123!!! WHoooo!! the goat!!",
-            ));
-            parent.spawn(default_text_style("Art by RiceL123!!! WHoooo!! the goat!!"));
-            parent.spawn(default_text_style(
-                "Music by RiceL123!!! WHoooo!! the goat!!",
-            ));
+            let back = (MenuButtonAction::MainMenu, AutoFocus);
+            spawn_button(parent, back, BUTTON_SIZE, "Back To Menu");
+            parent
+                .spawn((
+                    BackgroundColor(PANEL_COLOR),
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(20.),
+                        padding: UiRect::all(Val::Px(20.)),
+                        ..default()
+                    },
+                ))
+                .with_children(|credits| {
+                    for thing in ["Game", "Art", "Music"] {
+                        credits.spawn(Text::new(format!(
+                            "{thing} by RiceL123!!! WHoooo!! the goat!!"
+                        )));
+                    }
+                });
         });
 }
 

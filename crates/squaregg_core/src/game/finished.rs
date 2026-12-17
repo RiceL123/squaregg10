@@ -1,33 +1,52 @@
-use bevy::{
-    picking::hover::Hovered,
-    prelude::*,
-    ui::Pressed,
-    ui_widgets::{Activate, Button},
+use std::time::Duration;
+
+use bevy::{clipboard::Clipboard, input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
+
+use crate::{
+    button::{spawn_button, BUTTON_SIZE},
+    despawn_screen, SystemState,
 };
 
-use crate::{despawn_screen, menu::spawn_button, SystemState};
-
-use super::GameState;
+use super::{GameState, InternalGameState};
 
 pub fn finished_plugin(app: &mut App) {
     app.add_systems(OnEnter(GameState::Finished), game_finished_setup)
         .add_systems(OnExit(GameState::Finished), despawn_screen::<OnFinished>)
-        .add_systems(Update, button_system.run_if(in_state(GameState::Finished)))
         .add_observer(results_action);
 }
 
 // recurisvely despawn onFinished elements on exit
 #[derive(Component)]
-struct OnFinished;
+struct OnFinished {
+    shown_at: Duration,
+}
 
-fn game_finished_setup(mut commands: Commands) {
+/// Right after the time is up, a click was still meant for the board.
+const IGNORE_CLICKS: Duration = Duration::from_millis(600);
+
+const WEBSITE: &str = "https://ricel123.github.io/squaregg10/";
+
+fn game_finished_setup(
+    mut commands: Commands,
+    time: Res<Time>,
+    internal_game_state: Res<InternalGameState>,
+) {
+    let shown_at = time.elapsed();
     commands
-        .spawn((OnFinished, background()))
+        .spawn((OnFinished { shown_at }, background()))
         .with_children(|parent| {
-            spawn_score(parent);
-            spawn_button(parent, ReultsButtonAction::Play, "Retry");
-            spawn_button(parent, ReultsButtonAction::Menu, "Menu");
-            spawn_button(parent, ReultsButtonAction::Share, "Share");
+            parent.spawn((
+                Text::new(format!("Score: {}", internal_game_state.0.score)),
+                TextFont {
+                    font_size: FontSize::Px(64.),
+                    ..default()
+                },
+            ));
+            parent.spawn(Text::new("good job?? or bad job nice"));
+            let retry = (ReultsButtonAction::Play, AutoFocus);
+            spawn_button(parent, retry, BUTTON_SIZE, "Retry");
+            spawn_button(parent, ReultsButtonAction::Menu, BUTTON_SIZE, "Menu");
+            spawn_button(parent, ReultsButtonAction::Share, BUTTON_SIZE, "Share");
         });
 }
 
@@ -41,16 +60,11 @@ fn background() -> (Node, ZIndex, BackgroundColor) {
             row_gap: Val::Px(20.),
             height: Val::Percent(100.),
             width: Val::Percent(100.),
-
-            ..Default::default()
+            ..default()
         },
         ZIndex(50),
-        BackgroundColor(Color::srgba(0., 0.2, 0.2, 0.2)),
+        BackgroundColor(Color::srgba(0.05, 0.12, 0.12, 0.7)),
     )
-}
-
-fn spawn_score(parent: &mut ChildSpawnerCommands<'_>) {
-    parent.spawn(Text::new("good job?? or bad job nice"));
 }
 
 // All actions that can be triggered from a button click
@@ -61,46 +75,23 @@ enum ReultsButtonAction {
     Share,
 }
 
-// Tag component used to mark which setting is currently selected
-#[derive(Component)]
-struct SelectedOption;
-
-const NORMAL_BUTTON: Color = Color::srgb(0.15, 0.15, 0.15);
-const HOVERED_BUTTON: Color = Color::srgb(0.25, 0.25, 0.25);
-const HOVERED_PRESSED_BUTTON: Color = Color::srgb(0.25, 0.65, 0.25);
-const PRESSED_BUTTON: Color = Color::srgb(0.35, 0.75, 0.35);
-
-// This system handles changing all buttons color based on mouse interaction
-fn button_system(
-    mut buttons: Query<
-        (
-            &Hovered,
-            Has<Pressed>,
-            Has<SelectedOption>,
-            &mut BackgroundColor,
-        ),
-        With<Button>,
-    >,
-) {
-    for (hovered, pressed, selected, mut image) in &mut buttons {
-        image.set_if_neq(BackgroundColor(match (pressed, hovered.get(), selected) {
-            (true, _, _) | (_, false, true) => PRESSED_BUTTON,
-            (_, true, true) => HOVERED_PRESSED_BUTTON,
-            (_, true, false) => HOVERED_BUTTON,
-            (_, false, false) => NORMAL_BUTTON,
-        }));
-    }
-}
-
 fn results_action(
     activate: On<Activate>,
-    actions: Query<&ReultsButtonAction>,
+    actions: Query<(&ReultsButtonAction, &Children)>,
+    screen: Single<&OnFinished>,
+    time: Res<Time>,
+    internal_game_state: Res<InternalGameState>,
+    mut clipboard: ResMut<Clipboard>,
+    mut texts: Query<&mut Text>,
     mut game_state: ResMut<NextState<GameState>>,
     mut system_state: ResMut<NextState<SystemState>>,
 ) {
-    let Ok(action) = actions.get(activate.entity) else {
+    let Ok((action, children)) = actions.get(activate.entity) else {
         return;
     };
+    if time.elapsed() - screen.shown_at < IGNORE_CLICKS {
+        return;
+    }
 
     match action {
         ReultsButtonAction::Menu => {
@@ -109,6 +100,18 @@ fn results_action(
         ReultsButtonAction::Play => {
             game_state.set(GameState::Starting);
         }
-        ReultsButtonAction::Share => eprintln!("todo!()"),
+        ReultsButtonAction::Share => {
+            let score = internal_game_state.0.score;
+            let copied = clipboard.set_text(format!("I scored {score} in Squaregg! {WEBSITE}"));
+            let mut texts = texts.iter_many_mut(children);
+            if let Some(Ok(mut text)) = texts.fetch_next() {
+                text.0 = if copied.is_ok() {
+                    "Copied!"
+                } else {
+                    "Couldn't copy"
+                }
+                .to_string();
+            }
+        }
     }
 }

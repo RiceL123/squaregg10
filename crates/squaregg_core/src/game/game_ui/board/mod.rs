@@ -1,181 +1,124 @@
-use animate_tiles::StartTileAnimationEvent;
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
-use conversions::area_to_transform;
+use conversions::{area_rect, board_size, cell_center, cover};
+use input::CursorSprite;
 
+use crate::background::PANEL_COLOR;
+use crate::despawn_screen;
+use crate::eggs::{relative_size, EggImages};
 use crate::game::playing::TilesPoppedEvent;
-use crate::game::squaregg::{COLS, ROWS};
 use crate::game::GameState;
-use crate::menu::settings::GameConfig;
 use crate::game::InternalGameState;
+use crate::menu::settings::GameConfig;
+
+use super::HUD_HEIGHT;
 
 mod animate_tiles;
-mod conversions;
+pub mod conversions;
 mod input;
 
 pub fn board_plugin(app: &mut App) {
     // if board_setup scheduled on OnEnter(SystemState::Playing), tiles might render previous board
     app.add_systems(OnEnter(GameState::Playing), board_setup)
-        .add_systems(OnExit(GameState::Playing), board_cleanup)
+        .add_systems(OnExit(GameState::Playing), despawn_screen::<OnBoard>)
         .add_plugins((input::input_plugin, animate_tiles::animate_plugin))
-        .add_observer(observe_poptiles_event);
-        // .add_systems(Update, observe_poptiles_event);
+        .add_observer(show_popped_area);
 }
 
+/// Everything that is cleared away when the round ends.
+#[derive(Component, Default)]
+struct OnBoard;
+
+/// The current selection.
 #[derive(Component)]
-pub struct Rectangle;
+#[require(OnBoard)]
+struct Rectangle;
+
+/// The area that was popped last, which the next one has to touch for a combo.
+#[derive(Component)]
+#[require(OnBoard)]
+struct PrevRectangle;
 
 #[derive(Component)]
-pub struct PrevRectangle;
-
-#[derive(Component)]
+#[require(OnBoard)]
 struct Tile {
     row: i32,
     col: i32,
+    size: f32,
 }
+
+/// How much an egg grows while it is selected.
+const SELECTED_SCALE: f32 = 1.27;
+
+/// The egg art is square with the egg filling its height, so this is the egg's height.
+const EGG_SIZE: f32 = 44.;
+
+const CURSOR_Z: f32 = -1.;
+const PREV_RECTANGLE_Z: f32 = -2.;
+const RECTANGLE_Z: f32 = -3.;
+const PANEL_Z: f32 = -10.;
 
 fn board_setup(
     mut commands: Commands,
-    asset_server: Res<AssetServer>,
     internal_game_state: Res<InternalGameState>,
     config: Res<GameConfig>,
+    eggs: Res<EggImages>,
 ) {
-    spawn_tiles(&mut commands, asset_server, internal_game_state, config);
-    spawn_rectangle(&mut commands);
-    spawn_prev_rectangle(&mut commands);
-}
+    for (row, numbers) in internal_game_state.0.board.iter().enumerate() {
+        for (col, number) in numbers.iter().enumerate() {
+            let Some(number) = number else { continue };
+            let (row, col) = (row as i32, col as i32);
+            let size = EGG_SIZE * relative_size(*number);
 
-fn spawn_tiles(
-    commands: &mut Commands,
-    asset_server: Res<AssetServer>,
-    internal_game_state: Res<InternalGameState>,
-    config: Res<GameConfig>,
-) {
-    let offset_x = -((COLS - 1) as f32) * (config.tile_size + config.tile_gap) / 2.;
-    let offset_y = -((ROWS - 1) as f32) * (config.tile_size + config.tile_gap) / 2.;
+            commands
+                .spawn((
+                    Tile { row, col, size },
+                    eggs.sprite(*number, size),
+                    Transform::from_translation(cell_center(col, row, &config).extend(0.)),
+                ))
+                .with_child((
+                    Text2d::new(number.to_string()),
+                    TextColor(config.tile_text_color),
+                    // an egg is widest just below its middle
+                    Transform::from_xyz(0., -2., 1.),
+                ));
+        }
+    }
 
-    internal_game_state
-        .0
-        .board
-        .iter()
-        .enumerate()
-        .for_each(|(row_index, row)| {
-            row.iter().enumerate().for_each(|(col_index, val)| {
-                if let Some(val) = val {
-                    let pos = Vec2::new(
-                        offset_x + col_index as f32 * (config.tile_size + config.tile_gap),
-                        offset_y + row_index as f32 * (config.tile_size + config.tile_gap),
-                    );
-
-                    commands
-                        .spawn((
-                            Sprite::from_color(Color::hsl(0.2, 0.2, 0.9), Vec2::new(
-                                config.tile_size,
-                                config.tile_size,
-                            )),
-                            Transform::from_translation(pos.extend(0.0)),
-                            // SpriteBundle {
-                            //     sprite: Sprite {
-                            //         custom_size: Some(Vec2::new(
-                            //             config.tile_size,
-                            //             config.tile_size,
-                            //         )),
-                            //         color: Color::hsl(0.2, 0.2, 0.9),
-                            //         ..default()
-                            //     },
-                            //     transform: Transform::from_translation(pos.extend(0.0)),
-                            //     ..default()
-                            // },
-                            Tile {
-                                row: row_index as i32,
-                                col: col_index as i32,
-                            },
-                        ))
-                        .with_children(|builder| {
-                            builder.spawn(
-                                (
-                                    Text2d::new(val.to_string()),
-                                    TextColor(config.tile_text_color),
-                                    Transform::from_xyz(0., 0., 1.)
-                                ),
-                                // Text2dBundle {
-                                //     text: Text::from_section(
-                                //         format!("{}", val),
-                                //         TextStyle {
-                                //             color: config.tile_text_color,
-                                //             ..default()
-                                //         },
-                                //     ),
-                                //     transform: Transform::from_translation(Vec3::new(0., 0., 1.)),
-                                //     ..default()
-                                // }
-                            );
-                        });
-                }
-            });
-        });
-}
-
-// Both rectangles are 1x1 sprites, so their transform's scale is their size in pixels.
-fn spawn_rectangle(commands: &mut Commands) {
+    // also behind the score and the clock
+    let edge = board_size(&config) / 2. + 15.;
+    let panel = Rect::from_corners(-edge, edge + Vec2::Y * (HUD_HEIGHT + 10.));
     commands.spawn((
-        Sprite::from_color(Color::srgba(0.9, 0.8, 0.7, 0.2), Vec2::ONE),
-        Transform::from_xyz(0., 0., 3.),
-        Visibility::Hidden,
-        Anchor::TOP_RIGHT,
+        OnBoard,
+        Sprite::from_color(PANEL_COLOR, panel.size()),
+        Transform::from_translation(panel.center().extend(PANEL_Z)),
+    ));
+
+    // All of these are 1x1 sprites behind the eggs, so their scale is their size in pixels.
+    commands.spawn((
         Rectangle,
-    ));
-}
-
-fn spawn_prev_rectangle(commands: &mut Commands) {
-    commands.spawn((
-        Sprite::from_color(Color::srgba(0.9, 0.8, 0.2, 0.2), Vec2::ONE),
-        Transform::from_xyz(0., 0., 2.),
+        Sprite::from_color(Color::srgba(0.2, 0.8, 0.7, 0.55), Vec2::ONE),
         Visibility::Hidden,
+    ));
+    commands.spawn((
         PrevRectangle,
+        Sprite::from_color(Color::srgba(0.9, 0.8, 0.2, 0.3), Vec2::ONE),
+        Visibility::Hidden,
+    ));
+    commands.spawn((
+        CursorSprite,
+        OnBoard,
+        Sprite::from_color(Color::srgb(1., 0.88, 0.45), Vec2::ONE),
+        Transform::from_scale(Vec2::splat(config.tile_size + config.tile_gap).extend(1.)),
+        Visibility::Hidden,
     ));
 }
 
-fn board_cleanup(
-    tile_query: Query<Entity, With<Tile>>,
-    rectangle_query: Query<Entity, With<Rectangle>>,
-    prev_rectangle_query: Query<Entity, With<PrevRectangle>>,
-    mut commands: Commands,
-) {
-    for entity in &tile_query {
-        commands.entity(entity).despawn();
-    }
-
-    for entity in &rectangle_query {
-        commands.entity(entity).despawn();
-    }
-
-    for entity in &prev_rectangle_query {
-        commands.entity(entity).despawn();
-    }
-}
-
-fn observe_poptiles_event(
-    _: On<TilesPoppedEvent>,
-    // mut ev_writer: EventWriter<StartTileAnimationEvent>,
-    // commands: Commands,
-    internal_game_state: Res<InternalGameState>,
+fn show_popped_area(
+    popped: On<TilesPoppedEvent>,
     config: Res<GameConfig>,
-    mut prev_area: Query<(&mut Transform, &mut Visibility), With<PrevRectangle>>,
+    prev_area: Single<(&mut Transform, &mut Visibility), With<PrevRectangle>>,
 ) {
-    // despawn popped tile information is just row and column info
-    // must be converted to rendered entities where we inject an animation flag
-
-    // draw new prev area
-    // for _ in ev_reader.read() {
-    //     if let Ok((mut prev_area_transform, mut prev_area_visibility)) = prev_area.get_single_mut() {
-    //         *prev_area_visibility = Visibility::Visible;
-    //         *prev_area_transform = area_to_transform(&internal_game_state.0.prev_area, &config);
-    //     }
-    // }
-
-    if let Ok((mut prev_area_transform, mut prev_area_visibility)) = prev_area.single_mut() {
-        *prev_area_visibility = Visibility::Visible;
-        *prev_area_transform = area_to_transform(&internal_game_state.0.prev_area, &config);
-    }
+    let (mut transform, mut visibility) = prev_area.into_inner();
+    *transform = cover(area_rect(&popped.area, &config), PREV_RECTANGLE_Z);
+    *visibility = Visibility::Visible;
 }
