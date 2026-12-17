@@ -16,13 +16,15 @@ use crate::{
     },
     menu::{no_menu, MenuState},
     sfx::Sfx,
+    warm_up::WarmUp,
     SystemState,
 };
 
 use super::HUD_HEIGHT;
 
 pub fn hud_buttons_plugin(app: &mut App) {
-    app.add_systems(OnEnter(SystemState::Game), spawn)
+    app.add_systems(Startup, warm_up)
+        .add_systems(OnEnter(SystemState::Game), spawn)
         .add_systems(OnExit(SystemState::Game), despawn_screen::<HudButton>)
         .add_systems(
             Update,
@@ -71,6 +73,15 @@ fn spawn(
             },
         ));
     }
+}
+
+fn warm_up(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    let material = MeshMaterial2d(materials.add(COLOR));
+    commands.spawn((WarmUp, Mesh2d(meshes.add(lines())), material));
 }
 
 fn lines() -> Mesh {
