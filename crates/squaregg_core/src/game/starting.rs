@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use crate::sfx::Sfx;
+use crate::{background::PANEL_COLOR, sfx::Sfx};
 
 use super::{session::Session, GameState};
 
@@ -27,18 +27,31 @@ fn game_starting_setup(mut commands: Commands, session: Res<Session>) {
             GlobalZIndex(-2),
         ))
         .with_children(|parent| {
-            parent.spawn((
-                CountdownText,
-                Text::default(),
-                TextFont {
-                    font_size: FontSize::Px(160.),
-                    ..default()
-                },
-            ));
-            parent.spawn((
-                Text::new("Select eggs that add up to 10\nOverlap the last area for a combo"),
-                TextLayout::justify(Justify::Center),
-            ));
+            // in front of the eggs that fall into their places
+            let panel = Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                padding: UiRect::all(Val::Px(20.)),
+                ..default()
+            };
+            parent
+                .spawn((panel, BackgroundColor(PANEL_COLOR)))
+                .with_children(|panel| {
+                    panel.spawn((
+                        CountdownText,
+                        Text::default(),
+                        TextFont {
+                            font_size: FontSize::Px(160.),
+                            ..default()
+                        },
+                    ));
+                    panel.spawn((
+                        Text::new(
+                            "Select eggs that add up to 10\nOverlap the last area for a combo",
+                        ),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                });
         });
 
     commands.insert_resource(StartingTimer(Timer::new(

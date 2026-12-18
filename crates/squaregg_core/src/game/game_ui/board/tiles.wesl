@@ -33,7 +33,8 @@ struct Vertex {
     @location(1) uv: vec2<f32>,
     @location(2) middle: vec2<f32>,
     // How fast it flies away and since when, which is negative while it's still there. From -2 on it's an
-    // egg that came from another place: how far away that was, and -2 minus when it leaves there.
+    // egg that came from another place: how far away that was, and -2 minus when it leaves there. From
+    // -FALLING on it falls into its place from above the screen, and it's -FALLING minus when it starts.
     @location(3) flight: vec3<f32>,
 }
 
@@ -50,6 +51,16 @@ const GRAVITY: f32 = 2000.0;
 const GROWTH: f32 = 0.6;
 // The clock starts again at 0 after this many seconds.
 const CLOCK_WRAPS: f32 = 3600.0;
+
+// Further away than an egg can slide.
+const FALLING: f32 = 10000.0;
+// How long an egg falls, and then bounces where it lands.
+const FALL: f32 = 0.45;
+const BOUNCE: f32 = 0.2;
+const BOUNCE_HEIGHT: f32 = 10.0;
+// Where on the screen an egg falls from: a bit above the top, which is at 1.
+const FALL_FROM: f32 = 1.3;
+const PI: f32 = 3.14159265;
 
 // An egg is rocked this far to the side, in radians.
 const ROCK_ANGLE: f32 = 0.34;
@@ -95,11 +106,15 @@ fn turn(on_screen: vec2<f32>) -> vec2<f32> {
 
 @vertex
 fn vertex(vertex: Vertex) -> VertexOutput {
+    var out: VertexOutput;
+    out.uv = vertex.uv;
     let flies = vertex.flight.z >= 0.0;
     var scale = 1.0;
     var moved = vec2(0.0);
     var slid = vec2(0.0);
     var angle = 0.0;
+    // since it began to fall, and negative while it doesn't
+    var fell = -1.0;
 
     if flies {
         let seconds = seconds_since(vertex.flight.z);
@@ -112,7 +127,18 @@ fn vertex(vertex: Vertex) -> VertexOutput {
             }
         }
         angle = lean(vertex.middle);
-        if vertex.flight.z <= -2.0 {
+        if vertex.flight.z <= -FALLING {
+            fell = seconds_since(-FALLING - vertex.flight.z);
+            // until then it isn't there yet
+            if fell > CLOCK_WRAPS / 2.0 {
+                out.position = vec4(0.0, 0.0, 0.0, 1.0);
+                return out;
+            }
+            if fell > FALL && fell < FALL + BOUNCE {
+                let up = BOUNCE_HEIGHT * sin(PI * (fell - FALL) / BOUNCE);
+                slid = turn(vec2(0.0, up));
+            }
+        } else if vertex.flight.z <= -2.0 {
             let since = seconds_since(-2.0 - vertex.flight.z);
             // it seems to be very long ago until it leaves
             let left = select(1.0 - min(since / SLIDE, 1.0), 1.0, since > CLOCK_WRAPS / 2.0);
@@ -120,9 +146,8 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         }
     }
 
-    var out: VertexOutput;
-    out.uv = vertex.uv;
-    let slides = any(slid != vec2(0.0));
+    let falls = fell >= 0.0 && fell < FALL;
+    let slides = any(slid != vec2(0.0)) || falls;
     if (flies || slides || scale > 1.0 || angle != 0.0) != (tiles.raised == 1u) {
         // every corner in the same place is nothing to draw
         out.position = vec4(0.0, 0.0, 0.0, 1.0);
@@ -133,6 +158,12 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let corner = bottom + rotate(vertex.corner.xy - bottom, vec2(cos(angle), sin(angle)));
     let position = vertex.middle + slid + turn(corner * scale + moved);
     out.position = view.clip_from_world * vec4(position, 0.0, 1.0);
+    if falls {
+        // faster and faster, from above the screen whichever way it's turned
+        let middle = view.clip_from_world * vec4(vertex.middle, 0.0, 1.0);
+        let done = fell / FALL;
+        out.position.y += (FALL_FROM - middle.y) * (1.0 - done * done);
+    }
     return out;
 }
 

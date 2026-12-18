@@ -19,9 +19,11 @@ use bevy::{
 use crate::{
     eggs::{relative_size, use_new_sheet, EggImages, PaintEggs},
     game::{
+        new_round,
         playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
         pointers::{OtherPointers, Pointer},
         replay::BoardReplaced,
+        session::Session,
         squaregg::{Position, COLS, ROWS},
         view::View,
         GameState, InternalGameState,
@@ -40,6 +42,7 @@ pub fn tiles_plugin(app: &mut App) {
     embedded_asset!(app, "tiles.wesl");
     app.add_plugins(Material2dPlugin::<TileMaterial>::default())
         .add_systems(OnEnter(GameState::Playing), spawn_tiles)
+        .add_systems(OnEnter(GameState::Starting), drop_tiles.after(new_round))
         .add_systems(Update, warm_up.run_if(resource_added::<EggImages>))
         .add_systems(
             Update,
@@ -69,6 +72,15 @@ const EGG_SIZE: f32 = 44.;
 const FASTEST: f32 = 1200.;
 /// The flight of an egg that is still on the board.
 const RESTING: [f32; 3] = [0., 0., -1.];
+/// Minus when an egg begins to fall into its place, minus this, is its flight.
+const FALLING: f32 = 10_000.;
+/// How long an egg falls and bounces, in `tiles.wesl`.
+const FALL: f32 = 0.65;
+/// The first eggs begin to fall a little after the countdown, and the last ones this much later at most.
+const FIRST_FALL: f32 = 0.15;
+const WAVE: f32 = 1.4;
+/// They are all in their places this long before the round starts.
+const IN_PLACE: f32 = 0.4;
 
 const RESTING_Z: f32 = 0.;
 /// In front of everything else that is on the board.
@@ -196,27 +208,103 @@ fn spawn_tiles(
     config: Res<GameConfig>,
     eggs: Res<EggImages>,
     hint: Res<Hint>,
+    view: Res<View>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<TileMaterial>>,
 ) {
     let mesh = meshes.add(tiles_mesh(&internal_game_state.0.board, &config, &eggs));
+    let material = |raised| tile_material(raised, &hint, &eggs, &view);
+    spawn_both(
+        &mut commands,
+        mesh,
+        material,
+        &mut materials,
+        GameState::Playing,
+    );
+}
 
+/// The eggs that rest are behind the ones that move.
+fn spawn_both(
+    commands: &mut Commands,
+    mesh: Handle<Mesh>,
+    material: impl Fn(bool) -> TileMaterial,
+    materials: &mut Assets<TileMaterial>,
+    until: GameState,
+) {
     for (raised, z) in [(false, RESTING_Z), (true, RAISED_Z)] {
-        let material = materials.add(tile_material(raised, &hint, &eggs));
+        let material = materials.add(material(raised));
         commands.spawn((
             Tiles { raised },
-            DespawnOnExit(GameState::Playing),
+            DespawnOnExit(until),
             drawn(mesh.clone(), material),
             Transform::from_xyz(0., 0., z),
         ));
     }
 }
 
-fn tile_material(raised: bool, hint: &Hint, eggs: &EggImages) -> TileMaterial {
+/// During the countdown the eggs fall into their places, in a wave from the left. When the round
+/// starts, the ones of [spawn_tiles] are in the same places.
+fn drop_tiles(
+    mut commands: Commands,
+    internal_game_state: Res<InternalGameState>,
+    session: Res<Session>,
+    time: Res<Time>,
+    config: Res<GameConfig>,
+    eggs: Res<EggImages>,
+    hint: Res<Hint>,
+    view: Res<View>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<TileMaterial>>,
+) {
+    // also when someone comes during the countdown of the others
+    let countdown = session.round.starts_in_ms as f32 / 1000.;
+    let wave = WAVE.min(countdown - FIRST_FALL - FALL - IN_PLACE);
+    if wave < 0. {
+        return;
+    }
+    let mut mesh = tiles_mesh(&internal_game_state.0.board, &config, &eggs);
+    let Some(VertexAttributeValues::Float32x3(flights)) = mesh.attribute_mut(ATTRIBUTE_FLIGHT)
+    else {
+        return;
+    };
+    let now = time.elapsed_secs_wrapped() + FIRST_FALL;
+    let wraps = time.wrap_period().as_secs_f32();
+    // the board is turned on a phone held upright, and the wave goes over the screen
+    let on_screen =
+        |col: usize, row: usize| view.to_screen(cell_center(col as i32, row as i32, &config));
+    let corner = on_screen(COLS as usize - 1, ROWS as usize - 1).abs();
+    for row in 0..ROWS as usize {
+        for col in 0..COLS as usize {
+            let at = on_screen(col, row) / corner.max(Vec2::ONE);
+            let start = (now + wave * wave_delay(at)) % wraps;
+            let first = first_corner(row, col);
+            flights[first..first + 4].fill([0., 0., -FALLING - start]);
+        }
+    }
+    let material = |raised| tile_material(raised, &hint, &eggs, &view);
+    let mesh = meshes.add(mesh);
+    spawn_both(
+        &mut commands,
+        mesh,
+        material,
+        &mut materials,
+        GameState::Starting,
+    );
+}
+
+/// From 0 for the first egg to 1 for the last one, by where it is on the screen: from -1 to 1 across and
+/// up. From the left, and in every column the lowest egg first, so that none falls through another one.
+fn wave_delay(at: Vec2) -> f32 {
+    let across = (at.x + 1.) / 2.;
+    let up = (at.y + 1.) / 2.;
+    0.8 * across + 0.2 * up
+}
+
+fn tile_material(raised: bool, hint: &Hint, eggs: &EggImages, view: &View) -> TileMaterial {
     TileMaterial {
         uniform: TilesUniform {
             selections: [NO_SELECTION; SELECTIONS],
-            upright: Vec2::X,
+            upright: view.to_world(Vec2::X),
             raised: raised as u32,
             padding: 0,
             shake: hint.shake.clone(),
@@ -245,7 +333,7 @@ fn warm_up(
 ) {
     let mesh = meshes.add(tiles_mesh(&internal_game_state.0.board, &config, &eggs));
     // none of the eggs is raised, so this one shows nothing
-    let material = materials.add(tile_material(true, &hint, &eggs));
+    let material = materials.add(tile_material(true, &hint, &eggs, &View::default()));
     commands.spawn((WarmUp, drawn(mesh, material)));
 }
 
