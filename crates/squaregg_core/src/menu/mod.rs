@@ -12,11 +12,11 @@ use crate::{
     eggs::EggImages,
     game::{
         bot::list::strongest,
-        coop, go_home,
+        go_home,
         puzzle::StartOver,
         replay::LeaveReplay,
         session::{random_map, Mode, Session},
-        GameState,
+        versus, GameState,
     },
     layout::{Arranged, Layout},
     route::{OpenRoute, Route},
@@ -113,8 +113,8 @@ pub enum MenuState {
     Bots,
     /// Until it has thought about the map.
     WatchBot,
-    Coop,
-    /// From the co-op lobby.
+    Versus,
+    /// From the versus lobby.
     Rooms,
     Replays,
     Skins,
@@ -150,19 +150,19 @@ fn load_images(mut commands: Commands, asset_server: Res<AssetServer>) {
 
 fn menu_setup(
     mut commands: Commands,
-    coop: Res<coop::Status>,
+    versus: Res<versus::Status>,
     mut open: ResMut<OpenRoute>,
     mut map: ResMut<maps::MapToShow>,
     mut puzzle: ResMut<puzzles::PuzzleToShow>,
-    mut room: ResMut<coop::NextRoom>,
+    mut room: ResMut<versus::NextRoom>,
     mut skin: ResMut<SkinChoice>,
     bot_round: Option<Res<watch_bot::BotRound>>,
     mut menu_state: ResMut<NextState<MenuState>>,
 ) {
     let route = open.0.take();
     // a round that ended like this should say so
-    if matches!(*coop, coop::Status::Failed(_)) {
-        menu_state.set(MenuState::Coop);
+    if matches!(*versus, versus::Status::Failed(_)) {
+        menu_state.set(MenuState::Versus);
         return;
     }
     menu_state.set(match route.unwrap_or(Route::Menu) {
@@ -193,9 +193,9 @@ fn menu_setup(
             puzzle.0 = Some(id);
             MenuState::Puzzles
         }
-        Route::Coop(number) => {
-            room.0 = number.map(coop::RoomChoice::Number);
-            MenuState::Coop
+        Route::Versus(number) => {
+            room.0 = number.map(versus::RoomChoice::Number);
+            MenuState::Versus
         }
         Route::Replays | Route::Replay => MenuState::Replays,
         Route::Skins(id) => {
@@ -222,7 +222,7 @@ pub enum MenuButtonAction {
     Bots,
     /// Also leaves the round.
     Puzzles,
-    Coop,
+    Versus,
     Replays,
     Skins,
     OwnSkin,
@@ -255,7 +255,7 @@ const CAN_QUIT: bool = cfg!(not(target_arch = "wasm32"));
 const MAIN_BUTTONS: [(MenuButtonAction, &str); 3] = [
     (MenuButtonAction::Play, "Play"),
     (MenuButtonAction::Puzzles, "Puzzles"),
-    (MenuButtonAction::Coop, "Co-op"),
+    (MenuButtonAction::Versus, "Versus"),
 ];
 const MAIN_HEIGHT: f32 = 72.;
 const MAIN_TEXT: f32 = 28.;
@@ -430,7 +430,7 @@ fn menu_action(
                 commands.run_system_cached(go_home);
             }
         },
-        MenuButtonAction::Coop => menu_state.set(MenuState::Coop),
+        MenuButtonAction::Versus => menu_state.set(MenuState::Versus),
         MenuButtonAction::Replays => menu_state.set(MenuState::Replays),
         MenuButtonAction::Skins => menu_state.set(MenuState::Skins),
         MenuButtonAction::OwnSkin => menu_state.set(MenuState::OwnSkin),

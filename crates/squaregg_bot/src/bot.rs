@@ -439,7 +439,7 @@ mod tests {
             };
             let pop = round.game.try_pop(&area).unwrap();
             assert_eq!(pop.combo > 0, could_go_on);
-            // a teammate can take it somewhere else
+            // another player can take the round somewhere else
             let other = round.other_area(&suggestion["moves"][0]);
             match other.filter(|_| turn % 6 == 0) {
                 Some(other) => round.pop(&other, false),
@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn it_goes_on_from_the_middle_of_a_round_and_after_teammates() {
+    fn it_goes_on_from_the_middle_of_a_round_and_after_others() {
         let mut round = Round::new(generate_board(777), 200_000, 0);
         for turn in 0.. {
             let suggestion = round.suggestion(2);

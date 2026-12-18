@@ -1,11 +1,12 @@
-//! Clearing one board together. Either the players' browsers are connected to each other, or the
-//! Phoenix app in `site` is in between. Both say the same things to the game.
+//! Playing against each other on one board: the eggs that someone pops are gone for everyone, and the
+//! most points win. Either the players' browsers are connected to each other, or the Phoenix app in
+//! `site` is in between. Both say the same things to the game.
 
 use std::time::Duration;
 
 use bevy::{
     clipboard::Clipboard,
-    input_focus::AutoFocus,
+    input_focus::{AutoFocus, FocusCause, InputFocus},
     platform::time::Instant,
     prelude::*,
     ui_widgets::{Activate, ActivateOnPress},
@@ -14,8 +15,8 @@ use serde::Deserialize;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button_list, spawn_back_button, spawn_button, GoesBack, BUTTON_SIZE},
-    layout::Touchscreen,
+    button::{button, button_columns, button_node, button_size, GoesBack, COLUMN_GAP},
+    layout::{Arranged, Layout, Touchscreen},
     menu::{MenuButtonAction, MenuState},
     route::Route,
     sfx::Sfx,
@@ -23,34 +24,38 @@ use crate::{
 };
 
 use super::{
-    bot::{list::bot_after, Bot},
+    bot::list::{bot_after, find_bot},
     playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
-    pointers::{player_name, OtherPointers, OwnPointer, Pointer, BOT},
+    pointers::{player_color, player_name, OtherPointers, OwnPointer, Pointer, BOT},
     session::{Mode, Round, Session},
     squaregg::Area,
     team_stats::TeamStats,
     GameState,
 };
 
-use teammate::Teammate;
+use bots::{BotSettings, SlotBots};
 
+mod bots;
 #[cfg(target_arch = "wasm32")]
 mod peers;
 mod phoenix;
 #[cfg(any(target_arch = "wasm32", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod room;
-pub mod teammate;
 
-pub fn coop_plugin(app: &mut App) {
+/// How many slots a room has at first, and how many there can be with the + button.
+pub const FIRST_SLOTS: i32 = 4;
+pub const MOST_SLOTS: i32 = 8;
+
+pub fn versus_plugin(app: &mut App) {
     app.init_non_send::<Connection>()
-        .init_resource::<CoopPlayers>()
+        .init_resource::<VersusPlayers>()
         .init_resource::<Status>()
         .init_resource::<CurrentRoom>()
         .insert_resource(NextRoom(None))
-        .add_plugins(teammate::teammate_plugin)
+        .add_plugins(bots::bots_plugin)
         .add_systems(
-            OnEnter(MenuState::Coop),
+            OnEnter(MenuState::Versus),
             (
                 enter_room,
                 lobby_setup,
@@ -63,21 +68,24 @@ pub fn coop_plugin(app: &mut App) {
             Update,
             (
                 receive,
-                (show_lobby, show_bot_buttons).run_if(in_state(MenuState::Coop)),
-                (send_pointer, show_team)
+                (show_lobby, build_slots, show_slots, show_speed)
+                    .chain()
+                    .run_if(in_state(MenuState::Versus)),
+                (send_pointer, show_others)
                     .run_if(in_state(GameState::Playing))
-                    .run_if(is_coop),
+                    .run_if(is_versus),
             ),
         )
-        .add_systems(OnEnter(GameState::Playing), team_setup.run_if(is_coop))
+        .add_systems(OnEnter(GameState::Playing), others_setup.run_if(is_versus))
         .add_observer(lobby_action)
-        .add_observer(bot_action)
+        .add_observer(slot_action)
+        .add_observer(speed_action)
         .add_observer(change_room)
         .add_observer(copy_link);
 }
 
-fn is_coop(session: Res<Session>) -> bool {
-    session.mode == Mode::Coop
+fn is_versus(session: Res<Session>) -> bool {
+    session.mode == Mode::Versus
 }
 
 #[derive(Resource, Default, PartialEq)]
@@ -93,45 +101,104 @@ pub enum Status {
 #[derive(Deserialize, Clone)]
 struct Player {
     id: String,
+    /// A bot has the number of its slot plus [`BOT`].
     number: i32,
+    /// For a bot, the id of the one in the list that it is.
+    #[serde(default)]
+    bot: Option<String>,
+    /// The random number of a bot that runs in this game.
+    #[serde(skip)]
+    runs_here: Option<u32>,
 }
 
-#[derive(Resource, Default)]
-pub struct CoopPlayers {
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+impl Player {
+    fn person(id: &str, number: i32) -> Self {
+        Self {
+            id: id.to_string(),
+            number,
+            bot: None,
+            runs_here: None,
+        }
+    }
+
+    fn bot(id: String, slot: i32, kind: &str, runs_here: Option<u32>) -> Self {
+        Self {
+            id,
+            number: BOT + slot,
+            bot: Some(kind.to_string()),
+            runs_here,
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct VersusPlayers {
     pub own_number: i32,
     players: Vec<Player>,
+    /// How many the room has.
+    slots: i32,
 }
 
-impl CoopPlayers {
+impl Default for VersusPlayers {
+    fn default() -> Self {
+        Self {
+            own_number: 0,
+            players: Vec::new(),
+            slots: FIRST_SLOTS,
+        }
+    }
+}
+
+impl VersusPlayers {
     fn number_of(&self, id: &str) -> Option<i32> {
         let player = self.players.iter().find(|player| player.id == id)?;
         Some(player.number)
     }
 
-    fn teammates(&self) -> String {
+    /// The names of everyone else.
+    fn others(&self) -> Vec<String> {
         let mut numbers: Vec<_> = self.players.iter().map(|player| player.number).collect();
         numbers.retain(|number| *number != self.own_number);
         numbers.sort();
         // someone who just came back may still be here from before, too
         numbers.dedup();
-        let names: Vec<_> = numbers.iter().map(|number| player_name(*number)).collect();
-        match names.is_empty() {
-            true => "nobody else yet".to_string(),
-            false => names.join(", "),
-        }
+        numbers.iter().map(|number| player_name(*number)).collect()
     }
 
     /// Without the bots.
-    fn people(&self) -> usize {
-        let people = self.players.iter().filter(|player| player.number < BOT);
-        people.count()
+    fn people(&self) -> impl Iterator<Item = &Player> {
+        self.players.iter().filter(|player| player.number < BOT)
+    }
+
+    /// The one of this player, also before the room said so.
+    fn own_slot(&self) -> i32 {
+        match self.players.is_empty() {
+            true => 1,
+            false => self.own_number,
+        }
+    }
+
+    /// Also the ones of people who came when all of them were taken.
+    fn shown_slots(&self) -> i32 {
+        let people = self.people().map(|player| player.number);
+        people.chain([self.slots]).max().unwrap_or(self.slots)
+    }
+
+    fn in_slot(&self, slot: i32) -> Option<&Player> {
+        let mut person = self.people().filter(|player| player.number == slot);
+        let mut bot = self
+            .players
+            .iter()
+            .filter(|player| player.number == BOT + slot);
+        person.next().or_else(|| bot.next())
     }
 }
 
-/// What the bot of this player is called between the players.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-fn bot_of(id: &str) -> String {
-    format!("{id} bot")
+/// What a bot that a player put in a slot is called between the players.
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+fn bot_of(player: &str, bot: u32) -> String {
+    format!("{player} bot {bot}")
 }
 
 /// What a room is called, if the players are connected to each other.
@@ -183,6 +250,7 @@ enum Message {
     Players {
         own: i32,
         all: Vec<Player>,
+        slots: i32,
     },
     Pointer {
         from: String,
@@ -213,10 +281,12 @@ trait Transport {
     fn shuffle(&mut self);
     fn point(&mut self, pointer: Pointer);
 
-    // the server doesn't know bots
-    fn bring_bot(&mut self, _here: bool) {}
-    fn pop_as_bot(&mut self, _area: &Area) {}
-    fn point_as_bot(&mut self, _pointer: Pointer) {}
+    // the server doesn't know bots, and its room has no slots
+    /// Puts a bot of this kind in a slot, or the one there away again without a kind.
+    fn set_bot(&mut self, _slot: i32, _kind: Option<&str>) {}
+    fn add_slot(&mut self) {}
+    fn pop_as_bot(&mut self, _bot: u32, _area: &Area) {}
+    fn point_as_bot(&mut self, _bot: u32, _pointer: Pointer) {}
 }
 
 /// Not a resource, as what a browser connects with has to stay on one thread.
@@ -270,7 +340,7 @@ fn open_transport(_room: RoomChoice) -> Result<Box<dyn Transport>, String> {
     Ok(Box::new(phoenix::Socket::connect()?))
 }
 
-/// A room for this player and a bot, which needs no connection to anything.
+/// A room for this player and bots, which needs no connection to anything.
 #[cfg(target_arch = "wasm32")]
 fn open_room_alone() -> Option<Box<dyn Transport>> {
     Some(Box::new(peers::Peers::alone()))
@@ -281,19 +351,18 @@ fn open_room_alone() -> Option<Box<dyn Transport>> {
     None
 }
 
+/// The bots of the room before leave with it.
 fn connect(
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
-    mut players: ResMut<CoopPlayers>,
+    mut players: ResMut<VersusPlayers>,
     mut room: ResMut<CurrentRoom>,
-    teammate: Res<Teammate>,
 ) {
-    *players = CoopPlayers::default();
+    *players = VersusPlayers::default();
     room.name = None;
     room.trouble = None;
     *status = match open_transport(room.wanted) {
-        Ok(mut transport) => {
-            transport.bring_bot(teammate.bot.is_some());
+        Ok(transport) => {
             connection.0 = Some(transport);
             Status::Connecting
         }
@@ -304,9 +373,8 @@ fn connect(
 fn enter_room(
     connection: NonSendMut<Connection>,
     status: ResMut<Status>,
-    players: ResMut<CoopPlayers>,
+    players: ResMut<VersusPlayers>,
     mut room: ResMut<CurrentRoom>,
-    teammate: Res<Teammate>,
     mut next: ResMut<NextRoom>,
 ) {
     let is_there = match next.0.take().filter(|_| has_rooms()) {
@@ -318,23 +386,23 @@ fn enter_room(
         }
     };
     if !is_there {
-        connect(connection, status, players, room, teammate);
+        connect(connection, status, players, room);
     }
 }
 
 fn disconnect(
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
-    mut players: ResMut<CoopPlayers>,
+    mut players: ResMut<VersusPlayers>,
     mut room: ResMut<CurrentRoom>,
-    mut teammate: ResMut<Teammate>,
-    mut bot: NonSendMut<Bot>,
+    mut bots: NonSendMut<SlotBots>,
+    mut bot_settings: ResMut<BotSettings>,
 ) {
     connection.0 = None;
-    *teammate = Teammate::default();
-    bot.stop();
+    bots.clear();
+    bot_settings.trouble = None;
     *status = Status::Offline;
-    *players = CoopPlayers::default();
+    *players = VersusPlayers::default();
     room.name = None;
 }
 
@@ -342,12 +410,12 @@ fn receive(
     mut commands: Commands,
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
-    mut players: ResMut<CoopPlayers>,
+    mut players: ResMut<VersusPlayers>,
     mut room: ResMut<CurrentRoom>,
     mut pointers: ResMut<OtherPointers>,
     mut session: ResMut<Session>,
     mut team_stats: ResMut<TeamStats>,
-    mut teammate: ResMut<Teammate>,
+    mut bots: NonSendMut<SlotBots>,
     game_state: Option<Res<State<GameState>>>,
     mut next_system_state: ResMut<NextState<SystemState>>,
     mut next_menu_state: ResMut<NextState<MenuState>>,
@@ -379,9 +447,10 @@ fn receive(
                 *status = Status::Joined;
                 room.name = name;
             }
-            Message::Players { own, all } => {
+            Message::Players { own, all, slots } => {
                 players.own_number = own;
                 players.players = all;
+                players.slots = slots;
                 // in a replay these are the players of back then
                 if !matches!(session.mode, Mode::Replay(_)) {
                     let here = |number| players.players.iter().any(|p| p.number == number);
@@ -419,7 +488,7 @@ fn receive(
 
     if let Some((received, round)) = round {
         *session = Session {
-            mode: Mode::Coop,
+            mode: Mode::Versus,
             round: round.after(received.elapsed()),
         };
         *team_stats = TeamStats::default();
@@ -433,9 +502,9 @@ fn receive(
 
     if let Some(message) = lost {
         connection.0 = None;
-        *teammate = Teammate::default();
+        bots.clear();
         // the results and replays go on without it
-        if in_game && (game_state == Some(GameState::Finished) || session.mode != Mode::Coop) {
+        if in_game && (game_state == Some(GameState::Finished) || session.mode != Mode::Versus) {
             *status = Status::Offline;
             return;
         }
@@ -450,7 +519,7 @@ fn receive(
 fn send_pointer(
     mut connection: NonSendMut<Connection>,
     own: Res<OwnPointer>,
-    players: Res<CoopPlayers>,
+    players: Res<VersusPlayers>,
     game_state: Res<State<GameState>>,
     time: Res<Time<Real>>,
     mut last: Local<(Duration, Pointer)>,
@@ -480,31 +549,114 @@ struct CopyLinkButton;
 #[derive(Component)]
 struct OtherRoomButton;
 
-/// Both of them change it with every press.
-#[derive(Component, Clone, Copy)]
-enum BotButton {
-    Who,
-    Speed,
+/// Goes through the speeds of this player's bots.
+#[derive(Component)]
+struct SpeedButton;
+
+/// Puts a bot in an open slot, and then the next one, and after the last one it's open again. Other
+/// slots don't change.
+#[derive(Component)]
+struct SlotButton(i32);
+
+/// One more slot.
+#[derive(Component)]
+struct AddSlotButton;
+
+/// What the slots are in, with how many of them it shows and whether it has the + button.
+#[derive(Component, PartialEq)]
+#[require(Node)]
+struct SlotList(i32, bool);
+
+/// Lower than elsewhere, so that the slots and the buttons fit beside each other in a window with 600
+/// pixels.
+const LOBBY_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
+const LIST_GAP: f32 = 8.;
+const OPEN_COLOR: Color = Color::srgb(0.6, 0.6, 0.62);
+
+/// The slots on one side and what to do on the other, with room for the eggs between them, or below
+/// each other on a phone held upright.
+fn lists_node(layout: &Layout) -> Node {
+    Node {
+        flex_direction: match layout.portrait {
+            true => FlexDirection::Column,
+            false => FlexDirection::Row,
+        },
+        align_items: match layout.portrait {
+            true => AlignItems::Center,
+            false => AlignItems::Start,
+        },
+        row_gap: Val::Px(20.),
+        column_gap: Val::Px(120.),
+        ..default()
+    }
 }
 
-/// Lower than elsewhere, so that all of them still fit below each other in a window with 600 pixels.
-const LOBBY_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
+/// How many columns a list of buttons has.
+type Columns = fn(&Layout, usize) -> usize;
+
+/// Below each other, unless there are more than fit.
+fn slot_columns(_: &Layout, buttons: usize) -> usize {
+    if buttons > 5 {
+        2
+    } else {
+        1
+    }
+}
+
+/// Upright, they are below the slots, and there is more room beside each other than below each other.
+fn action_columns(layout: &Layout, _: usize) -> usize {
+    if layout.portrait {
+        2
+    } else {
+        1
+    }
+}
+
+fn button_grid(buttons: usize, columns: Columns) -> Arranged {
+    button_columns(buttons, LIST_GAP, move |layout| columns(layout, buttons))
+}
+
+fn spawn_lobby_button(
+    parent: &mut ChildSpawnerCommands<'_>,
+    action: impl Bundle,
+    (buttons, columns): (usize, Columns),
+    text: impl Into<String>,
+) -> Entity {
+    spawn_with_text(parent, action, (buttons, columns), Text::new(text))
+}
+
+fn spawn_with_text(
+    parent: &mut ChildSpawnerCommands<'_>,
+    action: impl Bundle,
+    (buttons, columns): (usize, Columns),
+    text: impl Bundle,
+) -> Entity {
+    let node = move |layout: &Layout| {
+        let size = button_size(LOBBY_BUTTON_SIZE, layout);
+        let beside = (layout.ui_size.x - 20. - COLUMN_GAP) / 2.;
+        let width = match columns(layout, buttons) {
+            1 => size.x,
+            _ => size.x.min(beside),
+        };
+        button_node(Vec2::new(width, size.y))
+    };
+    let text = (text, TextLayout::justify(Justify::Center));
+    parent.spawn((action, button(node))).with_child(text).id()
+}
 
 fn lobby_setup(mut commands: Commands) {
+    let screen = Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        row_gap: Val::Px(20.),
+        padding: UiRect::horizontal(Val::Px(10.)),
+        height: Val::Percent(100.),
+        width: Val::Percent(100.),
+        ..default()
+    };
     commands
-        .spawn((
-            DespawnOnExit(MenuState::Coop),
-            Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: Val::Px(20.),
-                padding: UiRect::horizontal(Val::Px(10.)),
-                height: Val::Percent(100.),
-                width: Val::Percent(100.),
-                ..default()
-            },
-        ))
+        .spawn((DespawnOnExit(MenuState::Versus), screen))
         .with_children(|parent| {
             parent.spawn((
                 LobbyText,
@@ -517,49 +669,164 @@ fn lobby_setup(mut commands: Commands) {
                     ..default()
                 },
             ));
-            if !has_rooms() {
-                spawn_button(parent, (LobbyButton, AutoFocus), BUTTON_SIZE, "");
-                let back = MenuButtonAction::MainMenu;
-                spawn_back_button(parent, back);
-                return;
-            }
-            parent.spawn(button_list(6, 8.)).with_children(|buttons| {
-                let size = LOBBY_BUTTON_SIZE;
-                spawn_button(buttons, (LobbyButton, AutoFocus), size, "");
-                spawn_button(buttons, BotButton::Who, size, "");
-                spawn_button(buttons, BotButton::Speed, size, "");
-                spawn_button(buttons, CopyLinkButton, size, "Copy link");
-                spawn_button(buttons, OtherRoomButton, size, "Another room");
-                spawn_button(
-                    buttons,
-                    (MenuButtonAction::MainMenu, GoesBack),
-                    size,
-                    "Back",
-                );
-            });
+            parent
+                .spawn(Arranged::new(lists_node))
+                .with_children(|lists| {
+                    // build_slots fills it
+                    lists.spawn(Node::default()).with_child(SlotList(0, false));
+
+                    let count = if has_rooms() { 5 } else { 2 };
+                    let count = (count, action_columns as Columns);
+                    lists
+                        .spawn(button_grid(count.0, count.1))
+                        .with_children(|list| {
+                            spawn_lobby_button(list, (LobbyButton, AutoFocus), count, "");
+                            if has_rooms() {
+                                spawn_lobby_button(list, SpeedButton, count, "");
+                                spawn_lobby_button(list, CopyLinkButton, count, "Copy link");
+                                spawn_lobby_button(list, OtherRoomButton, count, "Another room");
+                            }
+                            let back = (MenuButtonAction::MainMenu, GoesBack);
+                            spawn_lobby_button(list, back, count, "Back");
+                        });
+                });
         });
 }
 
-/// Goes through the bots and then sends the last one away again, or through their speeds.
-fn bot_action(
+/// Spawns the slots again when there are more of them. The one that was selected stays selected.
+fn build_slots(
+    mut commands: Commands,
+    players: Res<VersusPlayers>,
+    lists: Query<(Entity, &SlotList, &ChildOf, Option<&Children>)>,
+    slots: Query<&SlotButton>,
+    add: Query<(), With<AddSlotButton>>,
+    focus: Res<InputFocus>,
+) {
+    let rows = players.shown_slots();
+    let can_add = has_rooms() && players.slots < MOST_SLOTS;
+    let list = SlotList(rows, can_add);
+    for (entity, shown, child_of, children) in &lists {
+        if *shown == list {
+            continue;
+        }
+        let selected = focus
+            .get()
+            .filter(|e| children.is_some_and(|c| c.contains(e)));
+        let selected_slot = selected.and_then(|e| slots.get(e).ok()).map(|slot| slot.0);
+        let added = selected.is_some_and(|e| add.contains(e));
+
+        commands.entity(entity).despawn();
+        let count = (rows as usize + can_add as usize, slot_columns as Columns);
+        let grid = button_grid(count.0, count.1);
+        let mut select = None;
+        commands.entity(child_of.parent()).with_children(|parent| {
+            parent
+                .spawn((SlotList(rows, can_add), grid))
+                .with_children(|list| {
+                    for slot in 1..=rows {
+                        let button = spawn_lobby_button(list, SlotButton(slot), count, "");
+                        // after the last + it's the slot that it added
+                        if selected_slot == Some(slot) || (added && !can_add && slot == rows) {
+                            select = Some(button);
+                        }
+                    }
+                    if can_add {
+                        // as big as the words on the other buttons
+                        let plus = (Text::new("+"), TextFont::from_font_size(32.));
+                        let button = spawn_with_text(list, AddSlotButton, count, plus);
+                        select = select.or(added.then_some(button));
+                    }
+                });
+        });
+        if let Some(button) = select {
+            // once it's there, so that it shows that it's selected
+            commands.queue(move |world: &mut World| {
+                world
+                    .resource_mut::<InputFocus>()
+                    .set(button, FocusCause::Navigated);
+            });
+        }
+    }
+}
+
+/// Who is in it, in the colour that they have on the board.
+fn slot_label(players: &VersusPlayers, slot: i32) -> (String, Color) {
+    match players.in_slot(slot) {
+        _ if slot == players.own_slot() => {
+            (format!("{} (you)", player_name(slot)), player_color(slot))
+        }
+        Some(Player {
+            bot: Some(kind), ..
+        }) => {
+            let name = find_bot(kind).map_or("Bot", |bot| &bot.name);
+            (name.to_string(), player_color(slot))
+        }
+        Some(_) => (player_name(slot), player_color(slot)),
+        None => ("Open".to_string(), OPEN_COLOR),
+    }
+}
+
+fn show_slots(
+    players: Res<VersusPlayers>,
+    buttons: Query<(&SlotButton, &Children)>,
+    mut labels: Query<(&mut Text, &mut TextColor)>,
+) {
+    for (slot, children) in &buttons {
+        let (label, color) = slot_label(&players, slot.0);
+        if let Some(Ok((mut text, mut text_color))) = labels.iter_many_mut(children).fetch_next() {
+            text.set_if_neq(Text(label));
+            text_color.set_if_neq(TextColor(color));
+        }
+    }
+}
+
+fn show_speed(
+    settings: Res<BotSettings>,
+    button: Single<&Children, With<SpeedButton>>,
+    mut labels: Query<&mut Text>,
+) {
+    let label = format!("Bot speed: {}", settings.speed.name());
+    if let Some(Ok(mut text)) = labels.iter_many_mut(*button).fetch_next() {
+        text.set_if_neq(Text(label));
+    }
+}
+
+/// Changes a slot, adds one, or changes the speed of the bots.
+fn slot_action(
     activate: On<Activate>,
-    buttons: Query<&BotButton>,
-    mut teammate: ResMut<Teammate>,
-    mut bot: NonSendMut<Bot>,
+    slots: Query<&SlotButton>,
+    add: Query<(), With<AddSlotButton>>,
+    players: Res<VersusPlayers>,
+    mut settings: ResMut<BotSettings>,
     mut connection: NonSendMut<Connection>,
     mut status: ResMut<Status>,
     mut room: ResMut<CurrentRoom>,
 ) {
-    match buttons.get(activate.entity) {
-        Err(_) => return,
-        Ok(BotButton::Speed) => {
-            teammate.speed = teammate.speed.next();
-            return;
-        }
-        Ok(BotButton::Who) => {}
+    let slot = slots.get(activate.entity).map(|slot| slot.0);
+    let is_add = add.contains(activate.entity);
+    if !has_rooms() || (slot.is_err() && !is_add) {
+        return;
     }
-    teammate.trouble = None;
-    teammate.bot = bot_after(teammate.bot);
+    // the next one of this player's bots, or the first one in an open slot
+    let kind = match slot.map(|slot| (slot, players.in_slot(slot))) {
+        Ok((slot, _)) if slot == players.own_slot() => return,
+        Ok((
+            _,
+            Some(Player {
+                bot,
+                runs_here: Some(_),
+                ..
+            }),
+        )) => {
+            let next = bot_after(bot.as_deref().and_then(find_bot));
+            Some(next.map(|bot| bot.id.as_str()))
+        }
+        Ok((_, Some(_))) => return,
+        Ok((_, None)) => Some(bot_after(None).map(|bot| bot.id.as_str())),
+        Err(_) => None,
+    };
+
+    settings.trouble = None;
     if let Status::Failed(trouble) = &*status {
         // nobody else is needed for this
         room.trouble = Some(trouble.clone());
@@ -567,11 +834,20 @@ fn bot_action(
         *status = Status::Connecting;
     }
     if let Some(transport) = &mut connection.0 {
-        transport.bring_bot(teammate.bot.is_some());
+        match (slot, kind) {
+            (Ok(slot), Some(kind)) => transport.set_bot(slot, kind),
+            _ => transport.add_slot(),
+        }
     }
-    match teammate.bot {
-        Some(who) => bot.wake(who),
-        None => bot.stop(),
+}
+
+fn speed_action(
+    activate: On<Activate>,
+    button: Query<(), With<SpeedButton>>,
+    mut settings: ResMut<BotSettings>,
+) {
+    if button.contains(activate.entity) {
+        settings.speed = settings.speed.next();
     }
 }
 
@@ -584,9 +860,9 @@ fn copy_when_lifted(mut commands: Commands, buttons: Query<Entity, With<CopyLink
 
 fn show_lobby(
     status: Res<Status>,
-    players: Res<CoopPlayers>,
+    players: Res<VersusPlayers>,
     room: Res<CurrentRoom>,
-    teammate: Res<Teammate>,
+    settings: Res<BotSettings>,
     mut text: Single<&mut Text, With<LobbyText>>,
     button: Single<&Children, With<LobbyButton>>,
     mut labels: Query<&mut Text, Without<LobbyText>>,
@@ -596,7 +872,7 @@ fn show_lobby(
             ("Looking for the room...".to_string(), "...")
         }
         Status::Offline | Status::Connecting => (phoenix::connecting_message(), "..."),
-        Status::Joined => (joined_message(&players, &room, &teammate), "Start"),
+        Status::Joined => (joined_message(&players, &room, &settings), "Start"),
         Status::Failed(message) => (message.clone(), "Try again"),
     };
 
@@ -607,61 +883,41 @@ fn show_lobby(
     }
 }
 
-fn show_bot_buttons(
-    teammate: Res<Teammate>,
-    buttons: Query<(&BotButton, &Children)>,
-    mut labels: Query<&mut Text>,
-) {
-    for (button, children) in &buttons {
-        let label = match button {
-            BotButton::Who => teammate.bot.map_or("Add bot", |bot| &bot.name).to_string(),
-            BotButton::Speed => format!("Bot speed: {}", teammate.speed.name()),
-        };
-        let mut labels = labels.iter_many_mut(children);
-        if let Some(Ok(mut text)) = labels.fetch_next() {
-            text.set_if_neq(Text(label));
-        }
-    }
-}
-
-fn joined_message(players: &CoopPlayers, room: &CurrentRoom, teammate: &Teammate) -> String {
-    let (own, team) = (players.own_number, players.teammates());
-    let you = format!("You are P{own}. With you: {team}.");
+fn joined_message(players: &VersusPlayers, room: &CurrentRoom, settings: &BotSettings) -> String {
+    let trouble = settings.trouble.as_ref().or(room.trouble.as_ref());
     let Some(name) = room.name else {
-        let hint = teammate.trouble.as_ref().or(room.trouble.as_ref());
-        return format!("{you}\n\n{}", hint.map_or(SHARED, String::as_str));
+        return trouble.map_or(MOST_POINTS, String::as_str).to_string();
     };
 
-    let hint = match &room.trouble {
-        _ if teammate.trouble.is_some() => teammate.trouble.as_deref().unwrap_or_default(),
-        _ if players.people() > 1 => SHARED,
+    let hint = match trouble {
+        _ if settings.trouble.is_some() => trouble.map_or("", String::as_str),
+        _ if players.people().count() > 1 => MOST_POINTS,
         Some(trouble) => trouble,
         None if name.is_networks => {
-            "Others on this network only have to open Co-op, too.\n\
+            "Others on this network only have to open Versus, too.\n\
             Friends elsewhere need the link or the number."
         }
         None => "Your friends need the link or the number to come here.",
     };
-    format!("Room {:06}\n\n{you}\n\n{hint}", name.number)
+    format!("Room {:06}\n\n{hint}", name.number)
 }
 
-const SHARED: &str = "The board, the score and the combos are everyone's.";
+const MOST_POINTS: &str = "Everyone pops from the same board. The most points win.";
 
 fn lobby_action(
     activate: On<Activate>,
     button: Query<(), With<LobbyButton>>,
     mut connection: NonSendMut<Connection>,
     status: ResMut<Status>,
-    players: ResMut<CoopPlayers>,
+    players: ResMut<VersusPlayers>,
     room: ResMut<CurrentRoom>,
-    teammate: Res<Teammate>,
 ) {
     if !button.contains(activate.entity) {
         return;
     }
     match *status {
         Status::Joined => connection.start(None),
-        Status::Failed(_) => connect(connection, status, players, room, teammate),
+        Status::Failed(_) => connect(connection, status, players, room),
         Status::Offline | Status::Connecting => {}
     }
 }
@@ -702,21 +958,22 @@ fn copy_link(
 fn link_to(room: u32) -> String {
     let location = web_sys::window().map(|window| window.location());
     let page = location.and_then(|l| Some(l.origin().ok()? + &l.pathname().ok()?));
-    page.unwrap_or_default() + &Route::Coop(Some(room)).path()
+    page.unwrap_or_default() + &Route::Versus(Some(room)).path()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn link_to(room: u32) -> String {
-    Route::Coop(Some(room)).path()
+    Route::Versus(Some(room)).path()
 }
 
+/// Who the player is, and against whom.
 #[derive(Component)]
 #[require(DespawnOnExit::<GameState>(GameState::Playing))]
-struct TeamText;
+struct OthersText;
 
-fn team_setup(mut commands: Commands) {
+fn others_setup(mut commands: Commands) {
     commands.spawn((
-        TeamText,
+        OthersText,
         Text::default(),
         Node {
             position_type: PositionType::Absolute,
@@ -728,12 +985,16 @@ fn team_setup(mut commands: Commands) {
     ));
 }
 
-fn show_team(
-    players: Res<CoopPlayers>,
-    teammate: Res<Teammate>,
-    mut text: Single<&mut Text, With<TeamText>>,
+fn show_others(
+    players: Res<VersusPlayers>,
+    settings: Res<BotSettings>,
+    mut text: Single<&mut Text, With<OthersText>>,
 ) {
-    let (own, team) = (players.own_number, players.teammates());
-    let trouble = teammate.trouble.as_deref().unwrap_or_default();
-    text.set_if_neq(Text(format!("You are P{own}. With you: {team}. {trouble}")));
+    let own = player_name(players.own_number);
+    let line = match players.others() {
+        others if others.is_empty() => format!("You are {own}."),
+        others => format!("You are {own}, against {}.", others.join(", ")),
+    };
+    let trouble = settings.trouble.as_deref().unwrap_or_default();
+    text.set_if_neq(Text(format!("{line} {trouble}")));
 }

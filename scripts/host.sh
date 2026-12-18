@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hosts co-op games from this computer: serves the browser version of the game, and the server that
+# Hosts versus games from this computer: serves the browser version of the game, and the server that
 # connects its players. Needs Elixir. Set PORT to use another port than 4000.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +20,7 @@ export MIX_BUILD_PATH=_build/host
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(head -c 64 /dev/urandom | base64 | tr -d '\n')}"
 if [ -z "${DATABASE_URL:-}" ]; then
   export DATABASE_URL=ecto://postgres:postgres@localhost/squaregg_site_dev
-  # Co-op works without a database, so don't keep logging that there isn't one.
+  # Versus works without a database, so don't keep logging that there isn't one.
   export ERL_AFLAGS="-kernel logger \"[{module_level,none,['Elixir.DBConnection.Connection']}]\" ${ERL_AFLAGS:-}"
 fi
 

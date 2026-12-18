@@ -8,12 +8,12 @@ use bevy::prelude::*;
 use crate::{
     controls::{Action, ActionInput},
     game::{
-        coop::Connection,
         playing::SelectionRejected,
         pointers::{OwnPointer, Pointer},
         puzzle::{solution::is_watching, Undo},
         session::{is_replay, Mode, Session},
         squaregg::{Area, COLS, ROWS},
+        versus::Connection,
         view::{Pressing, View},
         GameState, InternalGameState,
     },
@@ -311,7 +311,7 @@ fn finish_selection(
     config: Res<GameConfig>,
     session: Res<Session>,
     internal_game_state: Res<InternalGameState>,
-    mut coop: NonSendMut<Connection>,
+    mut versus: NonSendMut<Connection>,
     mut sfx: MessageWriter<Sfx>,
 ) {
     if !selection.finished {
@@ -332,8 +332,8 @@ fn finish_selection(
         return;
     };
     match session.mode {
-        // a teammate may have been faster, so that isn't up to this player
-        Mode::Coop => coop.pop(&area),
+        // someone else may have been faster, so that isn't up to this player
+        Mode::Versus => versus.pop(&area),
         _ => commands.trigger(popped),
     }
 }

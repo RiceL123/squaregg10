@@ -1,6 +1,6 @@
 defmodule SquareggSite.Coop.Room do
   @moduledoc """
-  The one co-op room of this server: who is in it and the round they are playing.
+  The one versus room of this server: who is in it and the round they are playing.
 
   Players are processes. Each one gets `{:coop, event, payload}` messages from when it joins until it exits.
 

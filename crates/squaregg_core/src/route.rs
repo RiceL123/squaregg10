@@ -7,12 +7,12 @@ use bevy::prelude::*;
 use crate::{
     game::{
         bot::list::{find_bot, strongest, ListedBot},
-        coop::CurrentRoom,
         go_home,
         puzzle::{is_out, today},
         replay::Playback,
         session::{map_name, Mode, Session},
         squaregg::{PuzzleId, MAPS},
+        versus::CurrentRoom,
     },
     menu::{number::Number, watch_bot::BotRound, MenuState},
     skin_choice::{find_skin, OWN},
@@ -40,7 +40,7 @@ pub enum Route {
     Puzzles,
     Puzzle(PuzzleId),
     /// With the number of the room.
-    Coop(Option<u32>),
+    Versus(Option<u32>),
     Replays,
     /// Recordings are only on this device, so a link to one can't open it.
     Replay,
@@ -68,8 +68,8 @@ impl Route {
             Route::Bot(map, bot) => format!("#/maps/{}/bot/{}", map_name(map), bot.id),
             Route::Puzzles => "#/puzzles".to_string(),
             Route::Puzzle(id) => format!("#/puzzles/{}", id.path()),
-            Route::Coop(None) => "#/co-op".to_string(),
-            Route::Coop(Some(room)) => format!("#/co-op/{}", map_name(room)),
+            Route::Versus(None) => "#/versus".to_string(),
+            Route::Versus(Some(room)) => format!("#/versus/{}", map_name(room)),
             Route::Replays => "#/replays".to_string(),
             Route::Replay => "#/replays/watch".to_string(),
             Route::Skins(None) => "#/skins".to_string(),
@@ -111,7 +111,8 @@ impl Route {
                 };
                 puzzle.map_or(Route::Puzzles, Route::Puzzle)
             }
-            "co-op" => Route::Coop(parts.next().and_then(map)),
+            // it was called co-op before, and links to rooms were shared
+            "versus" | "co-op" => Route::Versus(parts.next().and_then(map)),
             "replays" if parts.next().is_some() => Route::Replay,
             "replays" => Route::Replays,
             "skins" => match parts.next() {
@@ -167,7 +168,7 @@ fn show_route(
         SystemState::Game => match session.mode {
             Mode::Solo => Route::Play(session.round.map),
             Mode::Puzzle(id) => Route::Puzzle(id),
-            Mode::Coop => Route::Coop(room.number()),
+            Mode::Versus => Route::Versus(room.number()),
             Mode::Replay(_) => match playback.only_bot() {
                 Some(bot) => Route::Bot(session.round.map, bot),
                 None => Route::Replay,
@@ -186,7 +187,7 @@ fn show_route(
                 None => return,
             },
             MenuState::Puzzles => Route::Puzzles,
-            MenuState::Coop | MenuState::Rooms => Route::Coop(room.number()),
+            MenuState::Versus | MenuState::Rooms => Route::Versus(room.number()),
             MenuState::Replays => Route::Replays,
             // going back to it later shouldn't put on the one from before
             MenuState::Skins => Route::Skins(None),
@@ -206,7 +207,7 @@ fn show_route(
     // typing a number shouldn't take as many steps back, and a room is only known after a moment
     let same_screen = matches!(
         (shown.route, route),
-        (Some(Route::Maps(_)), Route::Maps(_)) | (Some(Route::Coop(_)), Route::Coop(_))
+        (Some(Route::Maps(_)), Route::Maps(_)) | (Some(Route::Versus(_)), Route::Versus(_))
     );
     address::write(
         &route.path(),
@@ -319,8 +320,8 @@ mod tests {
             Route::Puzzle(PuzzleId::picked(Kind::Sparse, 3).unwrap()),
             Route::Puzzle(PuzzleId::Daily(20_804)),
             Route::Puzzle(PuzzleId::Random(42)),
-            Route::Coop(None),
-            Route::Coop(Some(4217)),
+            Route::Versus(None),
+            Route::Versus(Some(4217)),
             Route::Replays,
             Route::Replay,
             Route::Skins(None),
@@ -355,6 +356,15 @@ mod tests {
     }
 
     #[test]
+    fn links_to_co_op_rooms_open_the_same_room_in_versus() {
+        assert_eq!(
+            Route::parse("", "#/co-op/004217"),
+            Route::Versus(Some(4217))
+        );
+        assert_eq!(Route::parse("", "#/co-op"), Route::Versus(None));
+    }
+
+    #[test]
     fn older_links_still_open_their_map() {
         let map = |query| Route::parse(query, "");
         assert_eq!(map("?map=004213"), Route::Maps(Some(4213)));
@@ -375,7 +385,7 @@ mod tests {
             Route::parse("", "#/puzzles/daily/9999-01-01"),
             Route::Puzzles
         );
-        assert_eq!(Route::parse("", "#/co-op/egg"), Route::Coop(None));
+        assert_eq!(Route::parse("", "#/versus/egg"), Route::Versus(None));
         assert_eq!(Route::parse("", "#/skins/scrambled"), Route::Skins(None));
         assert_eq!(Route::parse("", "#/omelette"), Route::Menu);
         assert_eq!(Route::parse("", "#/settings/"), Route::Settings);

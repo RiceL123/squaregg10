@@ -24,7 +24,7 @@ Combo Bot searches in the same way, but only until the combo ends, and the longe
 | `src/board.rs`, `src/simd.rs` | Finds everything that can be popped, for 11 rows at once |
 | `src/evaluation.rs` | What a position is worth apart from its points. Change the numbers here to make it play differently |
 | `src/beam.rs` | One run of the search |
-| `src/search.rs` | Uses the time there is for that, and goes on after a pop of the bot or a teammate |
+| `src/search.rs` | Uses the time there is for that, and goes on after a pop of the bot or someone else |
 | `src/greedy.rs` | Area Bot, which needs no search |
 | `src/style.rs` | What the three have in common, and what they are called |
 | `src/bot.rs`, `src/protocol.rs` | The messages |

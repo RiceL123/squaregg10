@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2b2c2f">
-<meta name="description" content="Select rectangles of eggs that add up to 10, and chain them into combos. A free puzzle game in the browser, alone or in co-op, on computers and phones.">
+<meta name="description" content="Select rectangles of eggs that add up to 10, and chain them into combos. A free puzzle game in the browser, alone or against friends, on computers and phones.">
 <title>Squaregg: a free puzzle game about eggs that add up to 10</title>
 <link rel="icon" type="image/png" href="assets/egg.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -21,7 +21,7 @@ the title, the description and the picture from the og tags too. -->
 <meta property="og:locale" content="en_GB">
 <meta property="og:url" content="https://ricel123.github.io/squaregg10/">
 <meta property="og:title" content="Squaregg: pop eggs that add up to 10">
-<meta property="og:description" content="A free puzzle game in the browser, alone or in co-op. No account and nothing to install.">
+<meta property="og:description" content="A free puzzle game in the browser, alone or against friends. No account and nothing to install.">
 <meta property="og:image" content="https://ricel123.github.io/squaregg10/preview.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -39,7 +39,7 @@ the title, the description and the picture from the og tags too. -->
   "image": "https://ricel123.github.io/squaregg10/preview.png",
   "inLanguage": "en",
   "genre": "Puzzle",
-  "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/CoOp"],
+  "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/MultiPlayer"],
   "gamePlatform": "Web browser",
   "applicationCategory": "GameApplication",
   "operatingSystem": "Any",
@@ -89,14 +89,14 @@ worth more.</li>
 <h2>What else there is</h2>
 <ul>
 <li>Puzzles without a time limit: a new one every day, random ones without end, and 24 that were picked.</li>
-<li>Co-op: several players clear the same board together, each on their own device.</li>
+<li>Versus: several players race for the eggs of the same board, each on their own device, and the most points win.</li>
 <li>Maps: every board has a number and is the same for everyone, so friends can try to beat each other's scores.</li>
 <li>Replays of the last rounds and puzzles, a bot that shows what it would do, and skins for the eggs.</li>
 </ul>
 </canvas></div>
 <div id="status" role="status"><img src="assets/egg.png" alt=""><span>Loading Squaregg…</span></div>
 <script>
-// Browsers only offer the clipboard to secure pages, which a co-op host's plain http address isn't.
+// Browsers only offer the clipboard to secure pages, which a versus host's plain http address isn't.
 if (!navigator.clipboard) {
   Object.defineProperty(navigator, "clipboard", {
     value: {

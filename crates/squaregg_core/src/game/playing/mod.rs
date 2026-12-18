@@ -11,7 +11,7 @@ pub struct SelectionRejected {
 }
 
 /// Tiles that added up to the target were popped. Triggering this is what pops them, no matter whether
-/// that was the player, a teammate or a recording.
+/// that was the player, someone else or a recording.
 #[derive(Event, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TilesPoppedEvent {
     pub tiles: Vec<Position>,
@@ -37,7 +37,7 @@ pub struct EggsShuffledEvent {
     pub moves: Vec<(Position, Position)>,
 }
 
-/// Teammates went for the same eggs, and the board turned out differently from what was shown.
+/// Two players went for the same eggs, and the board turned out differently from what was shown.
 /// Triggering this sets it right.
 #[derive(Event, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BoardCorrectedEvent {

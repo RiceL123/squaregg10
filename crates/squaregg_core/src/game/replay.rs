@@ -95,7 +95,7 @@ pub struct Recording {
     /// Earlier than the time was up if the player ended the round. Older recordings don't have it.
     #[serde(default = "full_round")]
     end_ms: u32,
-    /// The player's number in co-op, and 1 when playing alone.
+    /// The player's number in versus, and 1 when playing alone.
     player: i32,
     /// Who got which points. Older recordings don't have it.
     #[serde(default)]
@@ -644,7 +644,7 @@ fn start_recording(
     mut recording: ResMut<Recording>,
     state: Res<InternalGameState>,
     session: Res<Session>,
-    coop: Res<super::coop::CoopPlayers>,
+    versus: Res<super::versus::VersusPlayers>,
 ) {
     let start = Round {
         map: session.round.map,
@@ -655,7 +655,7 @@ fn start_recording(
         is_puzzle: false,
     };
     let player = match session.mode {
-        Mode::Coop => coop.own_number,
+        Mode::Versus => versus.own_number,
         _ => 1,
     };
     *recording = Recording::new(start, player);
@@ -695,7 +695,7 @@ fn record_stats(
     session: Res<Session>,
     team: Res<TeamStats>,
 ) {
-    if session.mode == Mode::Coop {
+    if session.mode == Mode::Versus {
         recording.note_stats(now(&state), &team);
     }
 }
@@ -919,7 +919,7 @@ mod tests {
     }
 
     #[test]
-    fn going_to_a_moment_takes_back_what_a_teammate_was_faster_with() {
+    fn going_to_a_moment_takes_back_what_someone_else_was_faster_with() {
         let start = Round::new(7);
         let real = Squaregg::from_round(&start);
         let mut shown = Squaregg::from_round(&start);

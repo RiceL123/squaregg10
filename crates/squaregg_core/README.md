@@ -32,19 +32,19 @@ so that the tiles are bigger; it is still the same map.
 
 When nothing on the board adds up to 10 any more, the eggs that are left shuffle by themselves, so that there is
 something to pop again. That happens at the moment when a hint would have come: after 8 seconds without doing anything,
-also if the hints are turned off. In co-op it's up to whoever has waited that long first, and bots wait just as long
+also if the hints are turned off. In versus it's up to whoever has waited that long first, and bots wait just as long
 before they go on. The points and the combo stay. It only happens if it helps: five 9s never add up to 10, wherever
 they are, so those stay where they are. The same eggs in the same places always shuffle in the same way, for everyone in
-co-op and also for the bots. [`shuffle.rs`](../squaregg_rules/src/shuffle.rs) does that, and
+versus and also for the bots. [`shuffle.rs`](../squaregg_rules/src/shuffle.rs) does that, and
 [`shuffle.ex`](../../site/lib/squaregg_site/coop/shuffle.ex) when the Phoenix app hosts the round. Puzzles don't shuffle.
 
 When you haven't done anything for 8 seconds, some eggs that add up to 10 shake as a hint, and again every few seconds
-until you do. In co-op everyone gets their own hints.
+until you do. In versus everyone gets their own hints.
 
 ## Maps
 
 Every board is a map with a number from 000000 to 999999, which is shown above it. The same number is the same board
-for everyone, also in co-op. Play one by its number under Maps in the menu, or with a link that ends in
+for everyone, also in versus. Play one by its number under Maps in the menu, or with a link that ends in
 `#/maps/123456`. Share copies such a link, and Retry plays the same map again. Watch a bot has a bot play the map, and
 you choose [which one](#the-bots).
 
@@ -94,7 +94,7 @@ A test has the bot solve all of the picked puzzles, and some of the others.
 
 ## Skins
 
-Skins in the menu changes what the eggs look like, also during a round. It's only for you: in co-op the others keep
+Skins in the menu changes what the eggs look like, also during a round. It's only for you: in versus the others keep
 theirs, and maps and replays stay the same. Make your own takes a colour for egg 1, one for egg 9 and a pattern, and the
 eggs in between get the colours in between. The numbers turn dark or light by themselves so that they can always be read.
 
@@ -116,26 +116,28 @@ At first all of it is there.
 
 In the browser every screen has its own address, so back, forward and refreshing work: `#/how-to-play`,
 `#/maps/123456`, `#/maps/123456/bots`, `#/maps/123456/bot`, `#/maps/123456/bot/combo-bot`, `#/play/123456`,
-`#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`, `#/puzzles/daily/2026-12-17`, `#/co-op/123456`,
+`#/puzzles`, `#/puzzles/sparse/3`, `#/puzzles/random/123456`, `#/puzzles/daily/2026-12-17`, `#/versus/123456`,
 `#/replays`, `#/skins`, `#/skins/own`, `#/settings`, `#/settings/appearance`, `#/settings/controls` and `#/about`.
 Opening `#/play/123456` shows that map, ready to start, `#/maps/123456/bot` has the strongest bot play it, the same with
 the id of another bot has that one play it, `#/puzzles/daily` leads to the puzzle of today, and `#/skins/galaxy` puts
 that skin on.
 
-## Co-op and replays
+## Versus and replays
 
-In co-op everyone shares the board, the score and the combos, and sees what the others are pointing at and selecting.
-The [main README](../../README.md#co-op) explains how the players find each other.
+In versus everyone pops from the same board, and sees what the others are pointing at and selecting. The eggs that someone
+pops are gone for everyone, and a pop that touches the last one goes on with the combo, whoever made it. The score above
+the board is your own points, and the most points win. It was called co-op before, and `#/co-op/123456` still leads to
+the same room. The [main README](../../README.md#versus) explains how the players find each other.
 
 If there is room beside the board, it shows during a round what the combo is, what the next one gives, and where the points
-have come from so far; in co-op also who got how many. Phones only show the score. Replays have the same stats as they were
+have come from so far; in versus also who got how many. Phones only show the score. Replays have the same stats as they were
 at that moment, and where there is no room beside the board, such as on a phone, they are in short below it. Replays of
 co-op rounds from before that was recorded only have what everyone got together.
 
-The results show where the points came from: eggs, area and combos, and also the number of pops, the highest combo and the
-biggest area. In co-op that's for every player, also for those who left, and for everyone together. The players are ranked
-by their points: 1st, 2nd, 3rd and so on, and the same points are the same place. A replay ends with the same stats as its
-round.
+The results say who won, and show where the points came from: eggs, area and combos, and also the number of pops, the
+highest combo and the biggest area. In versus that's for every player, also for those who left, and for everyone together.
+The players are ranked by their points: 1st, 2nd, 3rd and so on, and the same points are the same place. A replay ends
+with the same stats as its round.
 
 The last five rounds and the last five puzzles are saved, and can be watched from Replays in the menu or right after the
 round. The buttons below the board are like the ones of a video: 5 seconds back (the left key), pause (the select key, or
@@ -161,13 +163,14 @@ waits, also while you look at other moments with the time bar. On the board are 
 selected, and the others are numbered. Below it is how many points you made from there, and how many the bot would
 make. The select key watches the bot go on from there, and the cancel key goes back to the replay.
 
-In co-op, Add bot in the lobby brings a bot along. Every press of the button brings the next one instead, and after
-the last one it's gone again. The button below it is for how fast it plays. It plays in the browser of the player who
-brought it, so it's gone when they leave. It also plays when nobody else is there, or without a connection. When
-somebody [hosts](../../README.md#co-op) the round there are no bots.
+In the versus lobby, pressing an open slot puts a bot in it. Every press of the slot brings the next one instead, and
+after the last one the slot is open again. Bot speed is for how fast your bots play. A bot plays in the browser of the
+player who put it there, and is called after its slot, such as Bot 3. It's gone when that player leaves, and when someone
+comes to a room where all slots are taken, the last bot makes room for them. Bots also play when nobody else is there, or
+without a connection. When somebody [hosts](../../README.md#versus) the round there are no bots.
 
-Bots run outside of the game: as a Web Worker, or on the desktop as a program next to the game. Only one of them runs at
-a time. [`web/bots/bots.json`](../../web/bots/bots.json) says which ones there are, and is built into the game. Ours are
+Bots run outside of the game: as a Web Worker, or on the desktop as a program next to the game. Every bot in a versus room
+runs on its own, and otherwise only one of them runs at a time. [`web/bots/bots.json`](../../web/bots/bots.json) says which ones there are, and is built into the game. Ours are
 all the same program, which is told how to play. [The protocol](../../docs/bot-protocol.md) explains how to write one.
 
 ## Scoring

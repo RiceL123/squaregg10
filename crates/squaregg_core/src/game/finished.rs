@@ -16,12 +16,12 @@ use crate::{
 };
 
 use super::{
-    coop::{Connection, Status},
     puzzle::{effort::Effort, puzzle_name, Attempt, SolvedPuzzles},
     replay::{LeaveReplay, OpenedFrom, Playback, Recording},
     session::{map_name, random_map, Mode, Session},
     squaregg::PuzzleId,
     team_stats::{spawn_team_stats, TeamStats},
+    versus::{Connection, Status},
     GameState, InternalGameState,
 };
 
@@ -146,7 +146,7 @@ fn game_finished_setup(
             parent.spawn(column()).with_children(|texts| {
                 if team.is_team() {
                     // smaller, as the stats need room. The map is at the top, too.
-                    texts.spawn((Text::new(title), TextFont::from_font_size(48.)));
+                    texts.spawn((Text::new(team.winner()), TextFont::from_font_size(48.)));
                     spawn_team_stats(texts, &team);
                     return;
                 }
@@ -258,8 +258,8 @@ fn results_action(
     attempt: Res<Attempt>,
     mut playback: ResMut<Playback>,
     mut session: ResMut<Session>,
-    coop_status: Res<Status>,
-    mut coop: NonSendMut<Connection>,
+    (versus_status, team): (Res<Status>, Res<TeamStats>),
+    mut versus: NonSendMut<Connection>,
     mut clipboard: ResMut<Clipboard>,
     mut texts: Query<&mut Text>,
     mut open: ResMut<OpenRoute>,
@@ -290,9 +290,9 @@ fn results_action(
                 ReultsButtonAction::Retry => session.round.map,
                 _ => random_map(),
             };
-            if *coop_status == Status::Joined {
+            if *versus_status == Status::Joined {
                 // the round begins for everyone once the server says so
-                coop.start(Some(map));
+                versus.start(Some(map));
             } else {
                 *session = Session::solo(map);
                 game_state.set(GameState::Starting);
@@ -308,7 +308,11 @@ fn results_action(
         }
         ReultsButtonAction::LeaveReplay => commands.trigger(LeaveReplay),
         ReultsButtonAction::Share => {
-            let score = internal_game_state.0.score;
+            let score = match session.mode {
+                // the points of the others are theirs
+                Mode::Versus => team.own_points(),
+                _ => internal_game_state.0.score,
+            };
             let text = match solve(&session, &attempt, &playback) {
                 Some((id, effort)) => {
                     let (name, path) = (puzzle_name(id), Route::Puzzle(id).path());

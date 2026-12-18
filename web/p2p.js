@@ -1,6 +1,6 @@
-// Connects the browsers of the players in a co-op room to each other. Public Nostr relays introduce
+// Connects the browsers of the players in a versus room to each other. Public Nostr relays introduce
 // them, and from then on what they say goes straight from one to the other, over WebRTC.
-// What they say is up to the game (crates/squaregg_core/src/game/coop/room.rs).
+// What they say is up to the game (crates/squaregg_core/src/game/versus/room.rs).
 
 // These passed messages on quickly when they were tried, and are run by different people. Everyone
 // needs one in common, so it's better to have too many.

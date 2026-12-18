@@ -1,4 +1,4 @@
-//! Co-op through the Phoenix app in `site`, which runs the round and decides what pops. It's a
+//! Versus through the Phoenix app in `site`, which runs the round and decides what pops. It's a
 //! Phoenix channel, so the messages are arrays: `[join_ref, ref, topic, event, payload]`.
 
 use std::{
@@ -20,9 +20,9 @@ use crate::game::{
     team_stats::{PlayerStats, TeamStats},
 };
 
-use super::{Message, Player, Transport};
+use super::{Message, Player, Transport, FIRST_SLOTS};
 
-const TOPIC: &str = "coop";
+const TOPIC: &str = "versus";
 const JOIN_REF: &str = "1";
 /// The server hangs up after 5 minutes of silence, and things in between may do so earlier.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
@@ -63,7 +63,7 @@ pub fn connecting_message() -> String {
 
 fn unreachable_message() -> String {
     format!(
-        "There is no co-op server at {}.\n\n\
+        "There is no versus server at {}.\n\n\
         One of you has to host: get github.com/RiceL123/squaregg10,\n\
         run ./scripts/host.sh, and everyone opens the address it shows.",
         server().1
@@ -186,6 +186,7 @@ impl Socket {
                             tell(Message::Players {
                                 own: joined.number,
                                 all: joined.players,
+                                slots: FIRST_SLOTS,
                             });
                             let round = joined.round.unwrap_or_default();
                             if let Ok(now) = Round::deserialize(&round) {
@@ -206,7 +207,11 @@ impl Socket {
             "players" => {
                 let players = serde_json::from_value::<Players>(payload);
                 if let (Some(own), Ok(Players { players: all })) = (self.own_number, players) {
-                    tell(Message::Players { own, all });
+                    tell(Message::Players {
+                        own,
+                        all,
+                        slots: FIRST_SLOTS,
+                    });
                 }
             }
             "cursor" => {

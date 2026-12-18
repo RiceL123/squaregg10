@@ -1,6 +1,6 @@
 //! Bots that play Squaregg. They run outside of the game, and the two talk as it's written down in
-//! `docs/bot-protocol.md`. There is one at a time: whoever needs one says which, and starts it with a
-//! position.
+//! `docs/bot-protocol.md`. Watching one, the hints and the replays share one: whoever needs it says
+//! which, and starts it with a position. The bots in the slots of a versus room have their own.
 
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ pub fn bot_plugin(app: &mut App) {
     app.init_non_send::<Bot>()
         .add_plugins(advice::advice_plugin)
         // what it says is known before anything asks for it
-        .add_systems(PreUpdate, (link::open_link, listen).chain());
+        .add_systems(PreUpdate, tick);
 }
 
 /// What a bot is connected with.
@@ -168,7 +168,12 @@ impl Bot {
         }
     }
 
-    /// Once per frame, with how long that took.
+    /// Once per frame, with how long that took: loads the one that is needed, and hears what it says.
+    pub fn tick(&mut self, delta: Duration) {
+        link::open_link(self);
+        self.listen(delta);
+    }
+
     fn listen(&mut self, delta: Duration) {
         while let Some(heard) = self.link.as_mut().and_then(|link| link.hear()) {
             let message = match heard {
@@ -217,8 +222,8 @@ impl Bot {
     }
 }
 
-fn listen(mut bot: NonSendMut<Bot>, time: Res<Time<Real>>) {
-    bot.listen(time.delta());
+fn tick(mut bot: NonSendMut<Bot>, time: Res<Time<Real>>) {
+    bot.tick(time.delta());
 }
 
 #[cfg(test)]

@@ -33,12 +33,12 @@ fn forget_last_round(mut team: ResMut<TeamStats>, session: Res<Session>, playbac
     *team = match session.mode {
         Mode::Replay(_) => playback.so_far(),
         Mode::Solo | Mode::Puzzle(_) => TeamStats::new(ALONE, [PlayerStats::new(ALONE)]),
-        Mode::Coop => return,
+        Mode::Versus => return,
     };
 }
 
 fn count_own(popped: On<TilesPoppedEvent>, mut team: ResMut<TeamStats>, session: Res<Session>) {
-    if matches!(session.mode, Mode::Coop | Mode::Replay(_)) {
+    if matches!(session.mode, Mode::Versus | Mode::Replay(_)) {
         return;
     }
     if let [own] = team.players.as_mut_slice() {
@@ -59,7 +59,7 @@ fn show_the_end(mut team: ResMut<TeamStats>, playback: Res<Playback>) {
 /// The number of a player without a team.
 pub const ALONE: i32 = 1;
 
-/// The Phoenix app counts these too, in `site/lib/squaregg_site/coop/room.ex`.
+/// The Phoenix app counts these too, in `site/lib/squaregg_site/versus/room.ex`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlayerStats {
@@ -183,20 +183,24 @@ impl TeamStats {
         }
     }
 
-    fn headline(&self) -> String {
-        let total = self.total();
-        if total == 0 {
+    /// Who got the most points.
+    pub fn winner(&self) -> String {
+        let most = self.players.first().map_or(0, |stats| stats.points);
+        if most == 0 {
             return "Nobody popped anything".to_string();
         }
-        let most = self.players[0].points;
         let best = self.players.iter().filter(|stats| stats.points == most);
         let names: Vec<_> = best.map(|stats| self.name(stats.player)).collect();
-        let percent = (most as f32 / total as f32 * 100.).round() as i32;
         match names.as_slice() {
-            [one] if percent >= CARRIED => format!("{one} carried with {percent}%!!"),
-            [one] => format!("{one} got the most with {percent}%!!"),
-            tied => format!("{} tied with {percent}%!!", tied.join(" and ")),
+            [one] => format!("{one} won!"),
+            tied => format!("{} tied!", tied.join(" and ")),
         }
+    }
+
+    /// Those of the player who sees this.
+    pub fn own_points(&self) -> i32 {
+        let own = self.players.iter().find(|stats| stats.player == self.own);
+        own.map_or(0, |stats| stats.points)
     }
 
     /// The place of someone with so many points. The same points are the same place, and without any
@@ -219,8 +223,6 @@ impl TeamStats {
     }
 }
 
-/// Percent of the points, from where on it isn't teamwork any more.
-const CARRIED: i32 = 60;
 pub const MOST_ROWS: usize = 4;
 /// With this, the table is just narrow enough for a phone held upright.
 const COLUMN_GAP: f32 = 8.;
@@ -300,7 +302,6 @@ const COLUMNS: [(&str, fn(&PlayerStats) -> i32); 7] = [
 ];
 
 fn spawn_comparison(panel: &mut ChildSpawnerCommands<'_>, team: &TeamStats) {
-    spawn_cell(panel, team.headline(), BEST_COLOR);
     let shares = team.players.iter();
     spawn_bar(
         panel,
@@ -401,12 +402,13 @@ mod tests {
     }
 
     #[test]
-    fn the_headline_says_who_got_the_most() {
-        let says = |points: &[(i32, i32)]| team(1, points).headline();
-        assert_eq!(says(&[(1, 30), (2, 60), (3, 10)]), "P2 carried with 60%!!");
-        assert_eq!(says(&[(1, 55), (2, 45)]), "You got the most with 55%!!");
-        assert_eq!(says(&[(1, 30), (2, 30)]), "You and P2 tied with 50%!!");
+    fn the_one_with_the_most_points_wins() {
+        let says = |points: &[(i32, i32)]| team(1, points).winner();
+        assert_eq!(says(&[(1, 30), (2, 60), (103, 10)]), "P2 won!");
+        assert_eq!(says(&[(1, 55), (2, 45)]), "You won!");
+        assert_eq!(says(&[(1, 30), (102, 30)]), "You and Bot 2 tied!");
         assert_eq!(says(&[(1, 0), (2, 0)]), "Nobody popped anything");
+        assert_eq!(team(2, &[(1, 30), (2, 25)]).own_points(), 25);
     }
 
     #[test]

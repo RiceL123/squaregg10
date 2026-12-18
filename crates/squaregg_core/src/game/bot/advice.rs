@@ -200,7 +200,7 @@ const FRAME_WIDTH: f32 = 4.;
 pub const FRAME_Z: f32 = 300.;
 const LABEL_SIZE: Vec2 = Vec2::new(22., 24.);
 
-/// The first move is selected like a teammate would do it, and the ones after it get numbers.
+/// The first move is selected like a player would do it, and the ones after it get numbers.
 fn show_moves(
     mut commands: Commands,
     advice: Res<Advice>,

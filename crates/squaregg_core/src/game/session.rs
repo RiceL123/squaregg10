@@ -11,7 +11,7 @@ use super::squaregg::{generate_board, PuzzleId, DURATION, MAPS};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Solo,
-    Coop,
+    Versus,
     /// Of a round, or of how this puzzle was solved.
     Replay(Option<PuzzleId>),
     /// Alone and without a clock, until there are enough points.
@@ -24,7 +24,7 @@ impl Mode {
         match self {
             Mode::Puzzle(id) => Some(id),
             Mode::Replay(puzzle) => puzzle,
-            Mode::Solo | Mode::Coop => None,
+            Mode::Solo | Mode::Versus => None,
         }
     }
 }
@@ -58,7 +58,7 @@ impl Session {
     }
 }
 
-/// A round at some moment. The co-op server sends this, and recordings start with it.
+/// A round at some moment. The versus server sends this, and recordings start with it.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Round {
     pub map: u32,
@@ -116,7 +116,7 @@ pub fn is_puzzle(session: Res<Session>) -> bool {
 /// Puzzles aren't: they can take as long as they want, and a pop that is taken back never happened. Only
 /// what solved them is kept.
 pub fn is_recorded(session: Res<Session>) -> bool {
-    matches!(session.mode, Mode::Solo | Mode::Coop)
+    matches!(session.mode, Mode::Solo | Mode::Versus)
 }
 
 #[cfg(test)]

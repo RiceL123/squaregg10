@@ -27,7 +27,7 @@ const FIRST_WIDTH: usize = 30;
 const LAST_WIDTH: usize = 1000;
 /// More combos than any board has eggs for.
 const MAX_COMBO: i32 = 10_000;
-/// How many moves it suggests, as a teammate can be faster with the first one.
+/// How many moves it suggests, as someone else can be faster with the first one.
 pub const SUGGESTED: usize = 10;
 
 /// Where a search begins.

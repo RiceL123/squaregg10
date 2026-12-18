@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use super::{Bot, Heard, Link, ToBot, NOT_LOADED};
 
-pub fn open_link(mut bot: NonSendMut<Bot>) {
+pub fn open_link(bot: &mut Bot) {
     let Some(who) = bot.who.filter(|_| bot.link.is_none()) else {
         return;
     };

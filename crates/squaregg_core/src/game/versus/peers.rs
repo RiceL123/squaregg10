@@ -1,4 +1,4 @@
-//! Co-op without a server. `web/p2p.js` connects the browsers of the players to each other, and
+//! Versus without a server. `web/p2p.js` connects the browsers of the players to each other, and
 //! hands the messages between them to the room.
 //!
 //! That happens as they come in and not once per frame, as a tab in the background has no frames.
@@ -137,7 +137,7 @@ fn explain(problem: &str) -> &'static str {
             "Someone else is here, but your networks don't let you connect to each other.\n\
             It works best on the same Wi-Fi, as long as that isn't one for guests."
         }
-        _ => "Co-op couldn't be loaded. Check your internet connection.",
+        _ => "Versus couldn't be loaded. Check your internet connection.",
     }
 }
 
@@ -174,15 +174,19 @@ impl Transport for Peers {
         self.change(|room| room.point(pointer));
     }
 
-    fn bring_bot(&mut self, here: bool) {
-        self.change(|room| room.bring_bot(here, Instant::now()));
+    fn set_bot(&mut self, slot: i32, kind: Option<&str>) {
+        self.change(|room| room.set_bot(slot, kind, Instant::now()));
     }
 
-    fn pop_as_bot(&mut self, area: &Area) {
-        self.change(|room| room.pop_as_bot(area, Instant::now()));
+    fn add_slot(&mut self) {
+        self.change(|room| room.add_slot(Instant::now()));
     }
 
-    fn point_as_bot(&mut self, pointer: Pointer) {
-        self.change(|room| room.point_as_bot(pointer, Instant::now()));
+    fn pop_as_bot(&mut self, bot: u32, area: &Area) {
+        self.change(|room| room.pop_as_bot(bot, area, Instant::now()));
+    }
+
+    fn point_as_bot(&mut self, bot: u32, pointer: Pointer) {
+        self.change(|room| room.point_as_bot(bot, pointer, Instant::now()));
     }
 }

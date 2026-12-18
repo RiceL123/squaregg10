@@ -9,10 +9,10 @@ use bevy::{prelude::*, render::render_resource::ShaderType};
 use crate::{
     appearance::Appearance,
     game::{
-        coop::Connection,
         playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent},
         session::{is_puzzle, is_replay, Mode, Session},
         squaregg::{areas_to_pop, Area, Squaregg},
+        versus::Connection,
         GameState, InternalGameState,
     },
     menu::{settings::GameConfig, MenuState},
@@ -78,7 +78,7 @@ pub struct Hint {
     wait: Timer,
     /// The selection and the keyboard's cell, to notice when the player does something.
     seen: (Option<Rect>, IVec2),
-    /// Whether eggs are gone since the last look at the board, also because of teammates.
+    /// Whether eggs are gone since the last look at the board, also because of the others.
     is_new_board: bool,
 }
 
@@ -117,7 +117,7 @@ impl Hint {
         self.wait = Timer::new(PATIENCE, TimerMode::Once);
     }
 
-    /// When a teammate popped the last eggs that added up, everyone gets to see that before they shuffle.
+    /// When someone else popped the last eggs that added up, everyone gets to see that before they shuffle.
     fn look_at(&mut self, game: &Squaregg) {
         if std::mem::take(&mut self.is_new_board) && game.try_shuffle().is_some() {
             self.start_over();
@@ -163,7 +163,7 @@ pub fn give_hints(
     time: Res<Time>,
     appearance: Res<Appearance>,
     session: Res<Session>,
-    mut coop: NonSendMut<Connection>,
+    mut versus: NonSendMut<Connection>,
     selection: Res<Selection>,
     cursor: Res<Cursor>,
     game: Res<InternalGameState>,
@@ -185,7 +185,7 @@ pub fn give_hints(
     if let Some(shuffled) = game.0.try_shuffle() {
         match session.mode {
             // everyone's board has to be the same one afterwards
-            Mode::Coop => coop.shuffle(),
+            Mode::Versus => versus.shuffle(),
             _ => commands.trigger(shuffled),
         }
         return;
@@ -205,7 +205,7 @@ pub fn give_hints(
     }
 }
 
-/// A teammate was faster.
+/// Someone else was faster.
 fn drop_popped(popped: On<TilesPoppedEvent>, mut hint: ResMut<Hint>) {
     hint.is_new_board = true;
     let hinted = |area: &Area| popped.tiles.iter().any(|t| area.contains(t.row, t.col));
@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn eggs_never_shuffle_right_after_the_last_pop_of_a_teammate() {
+    fn eggs_never_shuffle_right_after_the_last_pop_of_someone_else() {
         let stuck = game(&[(0, 0, 5), (4, 4, 9), (9, 9, 5)]);
         assert!(stuck.try_shuffle().is_some());
         let mut hint = Hint::default();
@@ -379,7 +379,7 @@ mod tests {
         hint.look_at(&stuck);
         assert!(hint.is_due(PATIENCE / 2));
 
-        // as long as there is something to pop, teammates don't keep the hints away
+        // as long as there is something to pop, the others don't keep the hints away
         let mut hint = Hint::default();
         assert!(!hint.is_due(PATIENCE / 2));
         hint.is_new_board = true;

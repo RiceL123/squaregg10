@@ -42,7 +42,7 @@ struct Clock;
 const GAP: f32 = 10.;
 
 const COVER_COLOR: Color = Color::srgba(0.07, 0.07, 0.08, 0.72);
-/// Only when playing alone, like the next one: in co-op it's everyone's round, and a replay has its
+/// Only when playing alone, like the next one: in versus it's everyone's round, and a replay has its
 /// time bar.
 const NEW_ROUND_BUTTONS: [(MenuButtonAction, &str); 2] = [
     (MenuButtonAction::Restart, "Restart"),
@@ -84,7 +84,7 @@ fn setup(
             .chain(BUTTONS)
             .collect(),
         Mode::Puzzle(_) => PUZZLE_BUTTONS.into_iter().chain(BUTTONS).collect(),
-        Mode::Coop => BUTTONS.to_vec(),
+        Mode::Versus => BUTTONS.to_vec(),
     };
     commands
         .spawn((

@@ -5,6 +5,7 @@ use crate::{
     game::{
         puzzle::short_name,
         session::{map_name, Mode, Session},
+        team_stats::TeamStats,
         view::HudPosition,
         InternalGameState,
     },
@@ -96,9 +97,14 @@ fn hide_map(appearance: Res<Appearance>, mut map: Single<&mut Visibility, With<M
 fn show_score(
     session: Res<Session>,
     internal_game_state: Res<InternalGameState>,
+    team: Res<TeamStats>,
     mut text: Single<&mut Text2d, With<ScoreText>>,
 ) {
-    let score = internal_game_state.0.score;
+    let score = match session.mode {
+        // the points of the others are theirs
+        Mode::Versus => team.own_points(),
+        _ => internal_game_state.0.score,
+    };
     let score = match session.mode.puzzle() {
         Some(id) => format!("Score: {score}/{}", id.puzzle().goal),
         None => format!("Score: {score}"),

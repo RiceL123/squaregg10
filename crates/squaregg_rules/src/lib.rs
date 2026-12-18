@@ -1,5 +1,5 @@
 //! The rules of Squaregg: the maps, what can be popped and what that scores. The game, the bots and
-//! their tests share them. The co-op server has the same rules in
+//! their tests share them. The versus server has the same rules in
 //! `site/lib/squaregg_site/coop/game.ex`, so change both together.
 
 use std::time::Duration;
@@ -245,7 +245,7 @@ fn find_areas(board: &[Vec<Option<i32>>], mut found: impl FnMut(Area, i32) -> bo
     }
 }
 
-/// The same map is the same board for everyone, so this must not change. The co-op server makes
+/// The same map is the same board for everyone, so this must not change. The versus server makes
 /// the same boards. The random numbers are splitmix32.
 pub fn generate_board(map: u32) -> Board {
     let mut state = map;

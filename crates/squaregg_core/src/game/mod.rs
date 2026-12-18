@@ -13,7 +13,6 @@ mod bar;
 pub mod bot;
 pub mod game_ui; // board with tiles - requires InternalGameState
 
-pub mod coop;
 mod finished;
 pub mod playing;
 mod pointers;
@@ -24,6 +23,7 @@ mod scrubber;
 pub mod session;
 mod starting;
 mod team_stats;
+pub mod versus;
 pub mod view;
 
 pub fn game_plugin(app: &mut App) {
@@ -40,7 +40,7 @@ pub fn game_plugin(app: &mut App) {
             replay::replay_plugin,
             replay_bar::replay_bar_plugin,
             scrubber::scrubber_plugin,
-            coop::coop_plugin,
+            versus::versus_plugin,
             view::view_plugin,
             team_stats::team_stats_plugin,
         ))
@@ -105,10 +105,13 @@ fn open_menu(
 }
 
 /// To the main menu, from anywhere.
-pub fn go_home(mut system_state: ResMut<NextState<SystemState>>, mut coop: ResMut<coop::Status>) {
+pub fn go_home(
+    mut system_state: ResMut<NextState<SystemState>>,
+    mut versus: ResMut<versus::Status>,
+) {
     // or the menu would say again that the connection failed
-    if matches!(*coop, coop::Status::Failed(_)) {
-        *coop = coop::Status::Offline;
+    if matches!(*versus, versus::Status::Failed(_)) {
+        *versus = versus::Status::Offline;
     }
     system_state.set(SystemState::Menu);
 }

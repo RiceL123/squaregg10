@@ -111,14 +111,14 @@ pub(in crate::game) fn run_timer(
     // where it was. The round doesn't: it would be a way to get more time to think.
     let delta = match session.mode {
         Mode::Replay(_) => time.delta(),
-        Mode::Solo | Mode::Coop | Mode::Puzzle(_) => real_time.delta(),
+        Mode::Solo | Mode::Versus | Mode::Puzzle(_) => real_time.delta(),
     };
 
     // only the replay of one gets here
     let is_puzzle = session.mode.puzzle().is_some();
     if timer.tick(delta).just_finished() {
-        // in co-op the server says when the round is over
-        if session.mode != Mode::Coop {
+        // in versus the server says when the round is over
+        if session.mode != Mode::Versus {
             sfx.write(if is_puzzle { Sfx::Solved } else { Sfx::TimeUp });
             game_state.set(GameState::Finished);
         }

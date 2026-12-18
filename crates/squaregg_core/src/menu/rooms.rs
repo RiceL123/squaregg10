@@ -1,10 +1,10 @@
-//! Going to another co-op room by its number.
+//! Going to another versus room by its number.
 
 use bevy::{input_focus::AutoFocus, prelude::*, ui_widgets::Activate};
 
 use crate::{
     button::{button_list, spawn_back_button, spawn_button, BUTTON_SIZE},
-    game::coop::{CurrentRoom, NextRoom, RoomChoice},
+    game::versus::{CurrentRoom, NextRoom, RoomChoice},
     layout::Touchscreen,
 };
 
@@ -70,5 +70,5 @@ fn change_room(
         RoomButton::Network => next_room.0 = Some(RoomChoice::Network),
         RoomButton::Back => {}
     }
-    menu_state.set(MenuState::Coop);
+    menu_state.set(MenuState::Versus);
 }

@@ -9,7 +9,7 @@ Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
 
 Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
 
-## Hosting a co-op game
+## Hosting a versus game
 
 One player runs the server on their own computer, from the root of the repository:
 

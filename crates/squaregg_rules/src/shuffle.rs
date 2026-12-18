@@ -15,8 +15,8 @@ const TRIES: usize = 300;
 /// From where to where every egg goes that moves. It's nothing if there still is something to pop, or
 /// if that wouldn't help. Afterwards there is at least one pop.
 ///
-/// The same board always shuffles in the same way, so everyone in a co-op room sees the same one, and
-/// nobody has better luck than others. Like the maps, this must not change. The co-op server in
+/// The same board always shuffles in the same way, so everyone in a versus room sees the same one, and
+/// nobody has better luck than others. Like the maps, this must not change. The versus server in
 /// `site/lib/squaregg_site/coop/shuffle.ex` shuffles in the same way.
 pub fn shuffle(board: &Board) -> Vec<(Position, Position)> {
     if can_pop(board) || !can_add_up(board) {
@@ -140,7 +140,7 @@ mod tests {
         }
     }
 
-    /// The tests of the co-op server have the same boards.
+    /// The tests of the versus server have the same boards.
     #[test]
     fn the_same_board_always_shuffles_in_the_same_way() {
         let after_shuffle = |mut board: Board| {

@@ -18,9 +18,9 @@ It runs on computers and phones that have WebGL 2, without an account and withou
 
 - Alone: every board is a map with a number from 000000 to 999999. The same number is the same board for everyone, so friends can compare their scores.
 - Puzzles: boards that are solved by reaching a number of points, without a time limit. There is a daily puzzle that is the same for everyone, random ones without end, and 24 that were picked. Each is either sparse or dense, and easy, medium, hard or expert. Hints tell the combo of the next pop, then its area and then where it is, and a bot can show the whole solution.
-- Co-op: several players clear the same board together, each in their own browser. Everyone on the same network is in the same room, and friends elsewhere join with a link or the number of the room.
+- Versus: several players race for the eggs of the same board, each in their own browser, and the most points win. Everyone on the same network is in the same room, and friends elsewhere join with a link or the number of the room. Open slots in the lobby can be filled with bots.
 - The last five rounds and the last five solved puzzles can be watched as replays. In the ones of rounds, a bot shows what it would have done.
-- Bots: three of them play any map to watch, or join a co-op room. Squaregg Bot plans the whole round ahead and is the strongest, Area Bot always pops the biggest area, and Combo Bot goes for the longest combo it can find from where it is.
+- Bots: three of them play any map to watch, or fill the slots of a versus room. Squaregg Bot plans the whole round ahead and is the strongest, Area Bot always pops the biggest area, and Combo Bot goes for the longest combo it can find from where it is.
 
 ### Addresses
 
@@ -30,7 +30,7 @@ The game is a single page, and what comes after the `#` opens a screen of it. Th
 - `#/maps/123456` is the map with that number, and `#/maps/123456/bot` has the strongest bot play it. `#/maps/123456/bot/area-bot` and `#/maps/123456/bot/combo-bot` are for the other two, and `#/maps/123456/bots` is for choosing one.
 - `#/puzzles/daily` is the puzzle of today, and `#/puzzles/random/123456` the random one with that number.
 - `#/puzzles/sparse/3` is the third of the sparse puzzles that were picked, and `#/puzzles/dense/3` the third of the dense ones.
-- `#/co-op/123456` is the co-op room with that number.
+- `#/versus/123456` is the versus room with that number. Older `#/co-op/123456` links lead there too.
 
 ## Play
 
@@ -39,7 +39,7 @@ The game is a single page, and what comes after the `#` opens a screen of it. Th
 ## Source code
 
 - [Repository](https://github.com/RiceL123/squaregg10): everything, under the Apache License 2.0
-- [README of the game](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_core/README.md): controls, scoring, skins, co-op, replays and the bots in detail
+- [README of the game](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_core/README.md): controls, scoring, skins, versus, replays and the bots in detail
 - [Rules in Rust](https://raw.githubusercontent.com/RiceL123/squaregg10/master/crates/squaregg_rules/src/lib.rs): how the boards are made, what can be popped and what that scores
 
 ## Optional

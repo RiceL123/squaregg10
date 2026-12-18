@@ -2,7 +2,7 @@
 //!
 //! On a phone held upright the board lies on its side, as the eggs would be tiny otherwise. Only the
 //! camera turns for that, and everything that has to stay upright turns along with it. Positions in
-//! the world remain the same, so teammates and replays don't notice.
+//! the world remain the same, so the others and replays don't notice.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -68,7 +68,7 @@ const SIDE_MARGIN: f32 = 8.;
 /// For the score and the clock.
 const TOP_MARGIN: f32 = 80.;
 const BOTTOM_MARGIN: f32 = 12.;
-/// For the line of text that co-op has below the board.
+/// For the line of text that versus has below the board.
 const TEXT_MARGIN: f32 = 56.;
 /// For the buttons that replays and puzzles have there. On a phone on its side they are as big as this.
 const KEYS_MARGIN: f32 = 74.;
@@ -111,7 +111,7 @@ fn fit_view(
     let bottom_margin = match session.mode {
         _ if advice.is_some() => ADVICE_MARGIN,
         Mode::Solo => BOTTOM_MARGIN,
-        Mode::Coop => TEXT_MARGIN,
+        Mode::Versus => TEXT_MARGIN,
         Mode::Puzzle(_) if layout.portrait => PUZZLE_MARGIN,
         Mode::Replay(_) | Mode::Puzzle(_) => KEYS_MARGIN,
     };

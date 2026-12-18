@@ -9,7 +9,7 @@ use web_sys::{MessageEvent, Worker, WorkerOptions, WorkerType};
 use super::{Bot, Heard, Link, ToBot, NOT_LOADED};
 
 /// Starts the bot that someone needs.
-pub fn open_link(mut bot: NonSendMut<Bot>) {
+pub fn open_link(bot: &mut Bot) {
     let Some(who) = bot.who.filter(|_| bot.link.is_none()) else {
         return;
     };

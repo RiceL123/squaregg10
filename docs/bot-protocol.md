@@ -29,7 +29,7 @@ Both sides ignore messages with a `type` they don't know, and fields they don't 
 6. The game sends `stop`. For another round or another position it goes on with `start`.
 7. The game sends `quit`, or just ends the worker or the program.
 
-In co-op, teammates pop eggs too, so a `popped` can arrive at any time, also between `suggest` and `suggestion`. This is
+In versus, the others pop eggs too, so a `popped` can arrive at any time, also between `suggest` and `suggestion`. This is
 what `position` is for: every `start` and `popped` has a new number, and a `suggestion` repeats the one it's for. The game
 ignores suggestions for an old position and asks again.
 
@@ -80,7 +80,7 @@ Asks for moves.
 
 ### `popped`
 
-A move was made, by the bot or by a teammate. The bot goes on from the new position.
+A move was made, by the bot or by someone else. The bot goes on from the new position.
 
 | Field | |
 |---|---|

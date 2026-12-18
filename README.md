@@ -5,8 +5,8 @@ Clear tiles in a rectangle that add up to 10. Play it at https://ricel123.github
 | | |
 |---|---|
 | [`crates/squaregg_core`](crates/squaregg_core) | The game, in Rust with [Bevy](https://bevy.org) 0.20. Its README explains the controls and the scoring. |
-| [`site`](site) | A [Phoenix](https://www.phoenixframework.org) 1.8 app with live scores and chat, backed by PostgreSQL. It can also host co-op rounds. |
-| [`web`](web) | The page the browser version of the game runs in, and what connects the players in co-op. |
+| [`site`](site) | A [Phoenix](https://www.phoenixframework.org) 1.8 app with live scores and chat, backed by PostgreSQL. It can also host versus rounds. |
+| [`web`](web) | The page the browser version of the game runs in, and what connects the players in versus. |
 
 ## The game
 
@@ -28,15 +28,19 @@ python3 -m http.server 8080 -d target/pages
 The original drawings are in [`art`](art). After changing one, run `./scripts/make-images.sh` to make the smaller version
 that the game ships.
 
-## Co-op
+## Versus
 
-Several players can clear the same board together. On [the website](https://ricel123.github.io/squaregg10/), open Co-op:
-everyone on the same network who does that is in the same room. Friends elsewhere get there with the link that the lobby
-copies, or by entering the room's number under Another room.
+Several players race for the eggs of the same board, and the most points win. On
+[the website](https://ricel123.github.io/squaregg10/), open Versus: everyone on the same network who does that is in the
+same room. Friends elsewhere get there with the link that the lobby copies, or by entering the room's number under Another
+room.
+
+The lobby shows the room's slots: four at first, and + adds more, up to eight. Everyone takes the first open one, and
+pressing an open slot puts [a bot](crates/squaregg_core/README.md#the-bots) in it.
 
 Nobody has to host anything. The browsers of the players are connected to each other (WebRTC), and they all have the whole
-round, so it goes on when someone leaves. [`room.rs`](crates/squaregg_core/src/game/coop/room.rs) explains how they agree
-on the board. Other computers are only needed to bring the players together:
+round, so it goes on when someone leaves. [`room.rs`](crates/squaregg_core/src/game/versus/room.rs) explains how they agree
+on the board and the slots. Other computers are only needed to bring the players together:
 
 - Public [Nostr](https://nostr.com) relays pass on the introductions. They are encrypted with the room's number, which
   keeps them from being read in passing, but not from someone who tries out all the numbers.
@@ -55,7 +59,7 @@ networks. The game says so when it finds someone but can't connect. There is no 
 ./scripts/host.sh
 ```
 
-It shows the address that everyone opens in their browser. [`site`](site#hosting-a-co-op-game) has the details, also for
+It shows the address that everyone opens in their browser. [`site`](site#hosting-a-versus-game) has the details, also for
 playing over the internet. The desktop version can only play this way: `cargo run -p squaregg -- 192.168.1.20:4000`.
 
 ## The site

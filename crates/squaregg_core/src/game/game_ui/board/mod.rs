@@ -3,12 +3,12 @@ use conversions::{area_rect, cover};
 use input::CursorSprite;
 
 use crate::appearance::Appearance;
-use crate::game::coop::CoopPlayers;
 use crate::game::playing::{BoardCorrectedEvent, EggsShuffledEvent, TilesPoppedEvent};
 use crate::game::pointers::player_color;
 use crate::game::replay::BoardReplaced;
 use crate::game::session::{Mode, Session};
 use crate::game::squaregg::Area;
+use crate::game::versus::VersusPlayers;
 use crate::game::GameState;
 use crate::game::InternalGameState;
 use crate::menu::settings::GameConfig;
@@ -57,11 +57,11 @@ fn board_setup(
     mut commands: Commands,
     config: Res<GameConfig>,
     session: Res<Session>,
-    coop: Res<CoopPlayers>,
+    versus: Res<VersusPlayers>,
 ) {
-    // in co-op, teammates see the selection in this colour too
+    // in versus, the others see the selection in this colour too
     let selection_color = match session.mode {
-        Mode::Coop => player_color(coop.own_number).with_alpha(0.55),
+        Mode::Versus => player_color(versus.own_number).with_alpha(0.55),
         _ => SELECTION_COLOR,
     };
 
@@ -130,7 +130,7 @@ fn shuffle_eggs(
     sfx.write(Sfx::Move);
 }
 
-/// A teammate was faster, so some eggs come back.
+/// Someone else was faster, so some eggs come back.
 fn correct_board(
     corrected: On<BoardCorrectedEvent>,
     mut internal_game_state: ResMut<InternalGameState>,

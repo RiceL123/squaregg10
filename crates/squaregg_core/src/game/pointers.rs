@@ -1,5 +1,5 @@
 //! Where everyone is pointing and what they have selected, drawn for everyone but the player:
-//! that's the teammates in co-op, and everyone in a replay.
+//! that's the others in versus, and everyone in a replay.
 
 use std::collections::BTreeMap;
 
@@ -61,7 +61,8 @@ pub struct OwnPointer(pub Pointer);
 #[derive(Resource, Default)]
 pub struct OtherPointers(pub BTreeMap<i32, Pointer>);
 
-/// A bot has the number of the player who brought it, plus this. Without such a player it's just this.
+/// A bot in a slot of a versus room has the number of the slot plus this. A bot that plays alone has
+/// just this.
 pub const BOT: i32 = 100;
 
 pub fn player_name(player: i32) -> String {
@@ -88,10 +89,12 @@ const TAG_ALPHA: f32 = 0.45;
 /// Pointers arrive a few times per second, so the cursors glide from one place to the next.
 const GLIDE: f32 = 18.;
 
-/// Bright, unlike the eggs, and in an order in which the first few are easy to tell apart.
+/// Bright, unlike the eggs, and in an order in which the first few are easy to tell apart. A bot in a
+/// slot has the colour of that slot.
 pub fn player_color(player: i32) -> Color {
     const HUES: [f32; 8] = [165., 320., 55., 205., 0., 270., 110., 235.];
-    let hue = HUES[(player - 1).rem_euclid(HUES.len() as i32) as usize];
+    let slot = if player > BOT { player - BOT } else { player };
+    let hue = HUES[(slot - 1).rem_euclid(HUES.len() as i32) as usize];
     Color::hsl(hue, 0.85, 0.68)
 }
 
