@@ -1,7 +1,7 @@
 //! The bots in the slots of a room. Each one runs in the game of the player who put it there, and pops
 //! eggs like any other player in the room.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use bevy::prelude::*;
 use rand::RngExt;
@@ -61,9 +61,9 @@ pub enum Speed {
 impl Speed {
     pub fn name(self) -> &'static str {
         match self {
-            Speed::Slow => "slow",
-            Speed::Normal => "normal",
-            Speed::Fast => "fast",
+            Speed::Slow => "Slow",
+            Speed::Normal => "Normal",
+            Speed::Fast => "Fast",
         }
     }
 
@@ -89,12 +89,29 @@ impl Speed {
 const IRREGULAR: std::ops::Range<f32> = 0.7..1.3;
 const SHORTEST_THINK: Duration = Duration::from_millis(100);
 
-/// For all the bots that this player put in slots.
+/// For the bots that this player put in slots.
 #[derive(Resource, Default)]
 pub struct BotSettings {
-    pub speed: Speed,
+    /// By their random numbers. Each one starts out slow.
+    speeds: HashMap<u32, Speed>,
     /// Why one of them is gone, for the player.
     pub trouble: Option<String>,
+}
+
+impl BotSettings {
+    pub fn speed(&self, bot: u32) -> Speed {
+        self.speeds.get(&bot).copied().unwrap_or_default()
+    }
+
+    /// After the fastest comes the slowest again.
+    pub fn change_speed(&mut self, bot: u32) {
+        self.speeds.insert(bot, self.speed(bot).next());
+    }
+
+    /// When this player leaves the room, and their bots with them.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
 }
 
 /// The ones that run here. Not a resource, as what a browser runs a bot in has to stay on one thread.
@@ -186,7 +203,7 @@ fn start(
     state: Res<InternalGameState>,
 ) {
     for slot_bot in &mut bots.0 {
-        begin(slot_bot, settings.speed, &state);
+        begin(slot_bot, settings.speed(slot_bot.id), &state);
     }
 }
 
@@ -239,8 +256,8 @@ fn play(
     let Some(transport) = &mut connection.0 else {
         return;
     };
-    let speed = settings.speed;
     for slot_bot in &mut bots.0 {
+        let speed = settings.speed(slot_bot.id);
         // one that came during the round
         if !slot_bot.turn.started {
             begin(slot_bot, speed, &state);

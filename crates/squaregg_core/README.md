@@ -164,8 +164,8 @@ selected, and the others are numbered. Below it is how many points you made from
 make. The select key watches the bot go on from there, and the cancel key goes back to the replay.
 
 In the versus lobby, pressing an open slot puts a bot in it. Every press of the slot brings the next one instead, and
-after the last one the slot is open again. Bot speed is for how fast your bots play. A bot plays in the browser of the
-player who put it there, and is called after its slot, such as Bot 3. It's gone when that player leaves, and when someone
+after the last one the slot is open again. The button beside each bot of yours is for how fast that one plays: slow,
+normal or fast. A bot plays in the browser of the player who put it there, and is called after its slot, such as Bot 3. It's gone when that player leaves, and when someone
 comes to a room where all slots are taken, the last bot makes room for them. Bots also play when nobody else is there, or
 without a connection. When somebody [hosts](../../README.md#versus) the round there are no bots.
 

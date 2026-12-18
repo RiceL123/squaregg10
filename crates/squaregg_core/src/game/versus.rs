@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::{
     background::PANEL_COLOR,
-    button::{button, button_columns, button_node, button_size, GoesBack, COLUMN_GAP},
+    button::{button, button_columns, button_node, button_size, GoesBack, InGrid, COLUMN_GAP},
     layout::{Arranged, Layout, Touchscreen},
     menu::{MenuButtonAction, MenuState},
     route::Route,
@@ -68,7 +68,7 @@ pub fn versus_plugin(app: &mut App) {
             Update,
             (
                 receive,
-                (show_lobby, build_slots, show_slots, show_speed)
+                (show_lobby, build_slots, show_slots)
                     .chain()
                     .run_if(in_state(MenuState::Versus)),
                 (send_pointer, show_others)
@@ -183,6 +183,26 @@ impl VersusPlayers {
     fn shown_slots(&self) -> i32 {
         let people = self.people().map(|player| player.number);
         people.chain([self.slots]).max().unwrap_or(self.slots)
+    }
+
+    /// The slots of the bots that run here.
+    fn own_bots(&self) -> Vec<i32> {
+        let own = self
+            .players
+            .iter()
+            .filter(|player| player.runs_here.is_some());
+        let mut slots: Vec<_> = own.map(|player| player.number - BOT).collect();
+        slots.sort();
+        slots
+    }
+
+    /// The random number of the bot of this player in this slot.
+    fn own_bot_in(&self, slot: i32) -> Option<u32> {
+        let bot = self
+            .players
+            .iter()
+            .find(|player| player.number == BOT + slot)?;
+        bot.runs_here
     }
 
     fn in_slot(&self, slot: i32) -> Option<&Player> {
@@ -400,7 +420,7 @@ fn disconnect(
 ) {
     connection.0 = None;
     bots.clear();
-    bot_settings.trouble = None;
+    bot_settings.forget();
     *status = Status::Offline;
     *players = VersusPlayers::default();
     room.name = None;
@@ -549,9 +569,9 @@ struct CopyLinkButton;
 #[derive(Component)]
 struct OtherRoomButton;
 
-/// Goes through the speeds of this player's bots.
+/// Goes through the speeds of this player's bot in this slot.
 #[derive(Component)]
-struct SpeedButton;
+struct SpeedButton(i32);
 
 /// Puts a bot in an open slot, and then the next one, and after the last one it's open again. Other
 /// slots don't change.
@@ -562,15 +582,22 @@ struct SlotButton(i32);
 #[derive(Component)]
 struct AddSlotButton;
 
-/// What the slots are in, with how many of them it shows and whether it has the + button.
-#[derive(Component, PartialEq)]
+/// What the slots are in: how many of them it shows, whether it has the + button, and which ones
+/// have a bot of this player, with its speed beside it.
+#[derive(Component, Clone, PartialEq)]
 #[require(Node)]
-struct SlotList(i32, bool);
+struct SlotList {
+    rows: i32,
+    can_add: bool,
+    own_bots: Vec<i32>,
+}
 
 /// Lower than elsewhere, so that the slots and the buttons fit beside each other in a window with 600
 /// pixels.
 const LOBBY_BUTTON_SIZE: Vec2 = Vec2::new(300., 56.);
 const LIST_GAP: f32 = 8.;
+/// Wide enough for the longest speed.
+const SPEED_WIDTH: f32 = 96.;
 const OPEN_COLOR: Color = Color::srgb(0.6, 0.6, 0.62);
 
 /// The slots on one side and what to do on the other, with room for the eggs between them, or below
@@ -593,6 +620,8 @@ fn lists_node(layout: &Layout) -> Node {
 
 /// How many columns a list of buttons has.
 type Columns = fn(&Layout, usize) -> usize;
+/// How many buttons a list has, and in how many columns.
+type List = (usize, Columns);
 
 /// Below each other, unless there are more than fit.
 fn slot_columns(_: &Layout, buttons: usize) -> usize {
@@ -616,32 +645,69 @@ fn button_grid(buttons: usize, columns: Columns) -> Arranged {
     button_columns(buttons, LIST_GAP, move |layout| columns(layout, buttons))
 }
 
+/// Two columns fit beside each other on a phone held upright.
+fn lobby_button_size(layout: &Layout, (buttons, columns): List) -> Vec2 {
+    let size = button_size(LOBBY_BUTTON_SIZE, layout);
+    let beside = (layout.ui_size.x - 20. - COLUMN_GAP) / 2.;
+    match columns(layout, buttons) {
+        1 => size,
+        _ => Vec2::new(size.x.min(beside), size.y),
+    }
+}
+
 fn spawn_lobby_button(
     parent: &mut ChildSpawnerCommands<'_>,
     action: impl Bundle,
-    (buttons, columns): (usize, Columns),
+    list: List,
     text: impl Into<String>,
 ) -> Entity {
-    spawn_with_text(parent, action, (buttons, columns), Text::new(text))
+    let node = move |layout: &Layout| button_node(lobby_button_size(layout, list));
+    spawn_with_text(parent, action, node, Text::new(text))
 }
 
 fn spawn_with_text(
     parent: &mut ChildSpawnerCommands<'_>,
     action: impl Bundle,
-    (buttons, columns): (usize, Columns),
+    node: impl Fn(&Layout) -> Node + Send + Sync + 'static,
     text: impl Bundle,
 ) -> Entity {
-    let node = move |layout: &Layout| {
-        let size = button_size(LOBBY_BUTTON_SIZE, layout);
-        let beside = (layout.ui_size.x - 20. - COLUMN_GAP) / 2.;
-        let width = match columns(layout, buttons) {
-            1 => size.x,
-            _ => size.x.min(beside),
-        };
-        button_node(Vec2::new(width, size.y))
-    };
     let text = (text, TextLayout::justify(Justify::Center));
     parent.spawn((action, button(node))).with_child(text).id()
+}
+
+/// As wide as the other buttons. A bot of this player has its speed on the right of it. Returns the
+/// slot's button and the one for the speed.
+fn spawn_slot(
+    grid: &mut ChildSpawnerCommands<'_>,
+    slot: i32,
+    has_speed: bool,
+    list: List,
+) -> (Entity, Option<Entity>) {
+    let row = move |layout: &Layout| Node {
+        width: Val::Px(lobby_button_size(layout, list).x),
+        column_gap: Val::Px(LIST_GAP),
+        ..default()
+    };
+    let mut buttons = (Entity::PLACEHOLDER, None);
+    grid.spawn(Arranged::new(row)).with_children(|row| {
+        let node = move |layout: &Layout| Node {
+            width: Val::Auto,
+            flex_grow: 1.,
+            ..button_node(lobby_button_size(layout, list))
+        };
+        let slot_button = (SlotButton(slot), InGrid);
+        buttons.0 = spawn_with_text(row, slot_button, node, Text::default());
+        if has_speed {
+            let node = move |layout: &Layout| Node {
+                width: Val::Px(SPEED_WIDTH),
+                flex_shrink: 0.,
+                ..button_node(lobby_button_size(layout, list))
+            };
+            let speed = (SpeedButton(slot), InGrid);
+            buttons.1 = Some(spawn_with_text(row, speed, node, Text::default()));
+        }
+    });
+    buttons
 }
 
 fn lobby_setup(mut commands: Commands) {
@@ -673,16 +739,20 @@ fn lobby_setup(mut commands: Commands) {
                 .spawn(Arranged::new(lists_node))
                 .with_children(|lists| {
                     // build_slots fills it
-                    lists.spawn(Node::default()).with_child(SlotList(0, false));
+                    let empty = SlotList {
+                        rows: 0,
+                        can_add: false,
+                        own_bots: Vec::new(),
+                    };
+                    lists.spawn(Node::default()).with_child(empty);
 
-                    let count = if has_rooms() { 5 } else { 2 };
+                    let count = if has_rooms() { 4 } else { 2 };
                     let count = (count, action_columns as Columns);
                     lists
                         .spawn(button_grid(count.0, count.1))
                         .with_children(|list| {
                             spawn_lobby_button(list, (LobbyButton, AutoFocus), count, "");
                             if has_rooms() {
-                                spawn_lobby_button(list, SpeedButton, count, "");
                                 spawn_lobby_button(list, CopyLinkButton, count, "Copy link");
                                 spawn_lobby_button(list, OtherRoomButton, count, "Another room");
                             }
@@ -693,50 +763,59 @@ fn lobby_setup(mut commands: Commands) {
         });
 }
 
-/// Spawns the slots again when there are more of them. The one that was selected stays selected.
+/// Spawns the slots again when there are more of them, or a bot of this player came or left. The one
+/// that was selected stays selected.
 fn build_slots(
     mut commands: Commands,
     players: Res<VersusPlayers>,
-    lists: Query<(Entity, &SlotList, &ChildOf, Option<&Children>)>,
+    lists: Query<(Entity, &SlotList, &ChildOf)>,
     slots: Query<&SlotButton>,
+    speeds: Query<&SpeedButton>,
     add: Query<(), With<AddSlotButton>>,
     focus: Res<InputFocus>,
 ) {
-    let rows = players.shown_slots();
-    let can_add = has_rooms() && players.slots < MOST_SLOTS;
-    let list = SlotList(rows, can_add);
-    for (entity, shown, child_of, children) in &lists {
+    let list = SlotList {
+        rows: players.shown_slots(),
+        can_add: has_rooms() && players.slots < MOST_SLOTS,
+        own_bots: players.own_bots(),
+    };
+    for (entity, shown, child_of) in &lists {
         if *shown == list {
             continue;
         }
-        let selected = focus
-            .get()
-            .filter(|e| children.is_some_and(|c| c.contains(e)));
+        let selected = focus.get();
         let selected_slot = selected.and_then(|e| slots.get(e).ok()).map(|slot| slot.0);
+        let selected_speed = selected
+            .and_then(|e| speeds.get(e).ok())
+            .map(|speed| speed.0);
         let added = selected.is_some_and(|e| add.contains(e));
 
         commands.entity(entity).despawn();
+        let SlotList { rows, can_add, .. } = list;
         let count = (rows as usize + can_add as usize, slot_columns as Columns);
         let grid = button_grid(count.0, count.1);
         let mut select = None;
         commands.entity(child_of.parent()).with_children(|parent| {
-            parent
-                .spawn((SlotList(rows, can_add), grid))
-                .with_children(|list| {
-                    for slot in 1..=rows {
-                        let button = spawn_lobby_button(list, SlotButton(slot), count, "");
-                        // after the last + it's the slot that it added
-                        if selected_slot == Some(slot) || (added && !can_add && slot == rows) {
-                            select = Some(button);
-                        }
+            parent.spawn((list.clone(), grid)).with_children(|grid| {
+                for slot in 1..=rows {
+                    let has_speed = list.own_bots.contains(&slot);
+                    let (button, speed) = spawn_slot(grid, slot, has_speed, count);
+                    // after the last + it's the slot that it added
+                    if selected_slot == Some(slot) || (added && !can_add && slot == rows) {
+                        select = Some(button);
                     }
-                    if can_add {
-                        // as big as the words on the other buttons
-                        let plus = (Text::new("+"), TextFont::from_font_size(32.));
-                        let button = spawn_with_text(list, AddSlotButton, count, plus);
-                        select = select.or(added.then_some(button));
+                    if selected_speed == Some(slot) {
+                        select = speed.or(Some(button));
                     }
-                });
+                }
+                if can_add {
+                    // as big as the words on the other buttons
+                    let plus = (Text::new("+"), TextFont::from_font_size(32.));
+                    let node = move |layout: &Layout| button_node(lobby_button_size(layout, count));
+                    let button = spawn_with_text(grid, (AddSlotButton, InGrid), node, plus);
+                    select = select.or(added.then_some(button));
+                }
+            });
         });
         if let Some(button) = select {
             // once it's there, so that it shows that it's selected
@@ -768,7 +847,9 @@ fn slot_label(players: &VersusPlayers, slot: i32) -> (String, Color) {
 
 fn show_slots(
     players: Res<VersusPlayers>,
+    settings: Res<BotSettings>,
     buttons: Query<(&SlotButton, &Children)>,
+    speeds: Query<(&SpeedButton, &Children)>,
     mut labels: Query<(&mut Text, &mut TextColor)>,
 ) {
     for (slot, children) in &buttons {
@@ -778,20 +859,18 @@ fn show_slots(
             text_color.set_if_neq(TextColor(color));
         }
     }
-}
-
-fn show_speed(
-    settings: Res<BotSettings>,
-    button: Single<&Children, With<SpeedButton>>,
-    mut labels: Query<&mut Text>,
-) {
-    let label = format!("Bot speed: {}", settings.speed.name());
-    if let Some(Ok(mut text)) = labels.iter_many_mut(*button).fetch_next() {
-        text.set_if_neq(Text(label));
+    for (speed, children) in &speeds {
+        let Some(bot) = players.own_bot_in(speed.0) else {
+            continue;
+        };
+        let label = settings.speed(bot).name().to_string();
+        if let Some(Ok((mut text, _))) = labels.iter_many_mut(children).fetch_next() {
+            text.set_if_neq(Text(label));
+        }
     }
 }
 
-/// Changes a slot, adds one, or changes the speed of the bots.
+/// Changes a slot, or adds one.
 fn slot_action(
     activate: On<Activate>,
     slots: Query<&SlotButton>,
@@ -843,11 +922,13 @@ fn slot_action(
 
 fn speed_action(
     activate: On<Activate>,
-    button: Query<(), With<SpeedButton>>,
+    buttons: Query<&SpeedButton>,
+    players: Res<VersusPlayers>,
     mut settings: ResMut<BotSettings>,
 ) {
-    if button.contains(activate.entity) {
-        settings.speed = settings.speed.next();
+    let bot = buttons.get(activate.entity).ok();
+    if let Some(bot) = bot.and_then(|button| players.own_bot_in(button.0)) {
+        settings.change_speed(bot);
     }
 }
 
