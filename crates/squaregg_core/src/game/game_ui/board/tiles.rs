@@ -292,13 +292,16 @@ fn drop_tiles(
 }
 
 /// From 0 for the egg in the top left corner of the screen to 1 for the one in the bottom right, and the
-/// same for all eggs on a line at 45 degrees. The middle of the board is at 0, with a corner here.
+/// same for all eggs on a line at 45 degrees. The wave begins slowly and gets faster and faster. The
+/// middle of the board is at 0, with a corner here.
 fn wave_delay(at: Vec2, corner: Vec2) -> f32 {
     let size = corner.x + corner.y;
     if size <= 0. {
         return 0.;
     }
-    (at.x - at.y + size) / (2. * size)
+    let along = ((at.x - at.y + size) / (2. * size)).clamp(0., 1.);
+    // how far it has come goes with the square of the time
+    along.sqrt()
 }
 
 fn tile_material(raised: bool, hint: &Hint, eggs: &EggImages, view: &View) -> TileMaterial {
