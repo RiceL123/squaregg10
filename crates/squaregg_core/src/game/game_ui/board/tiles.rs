@@ -72,13 +72,13 @@ const EGG_SIZE: f32 = 44.;
 const FASTEST: f32 = 1200.;
 /// The flight of an egg that is still on the board.
 const RESTING: [f32; 3] = [0., 0., -1.];
-/// Minus when an egg begins to fall into its place, minus this, is its flight.
+/// Minus when an egg lands in its place, minus this, is its flight.
 const FALLING: f32 = 10_000.;
-/// How long an egg falls and bounces, in `tiles.wesl`.
-const FALL: f32 = 0.48;
-/// The first eggs begin to fall a little after the countdown, and the last ones this much later at most.
-const FIRST_FALL: f32 = 0.15;
+/// The first egg lands this long after the countdown begins, which is longer than any egg falls from
+/// above the screen in `tiles.wesl`. The last one lands this much later at most, and then it bounces.
+const FIRST_LANDING: f32 = 0.8;
 const WAVE: f32 = 1.4;
+const BOUNCE: f32 = 0.18;
 /// They are all in their places this long before the round starts.
 const IN_PLACE: f32 = 0.4;
 
@@ -242,8 +242,8 @@ fn spawn_both(
     }
 }
 
-/// During the countdown the eggs fall into their places, in a wave from the top left. When the round
-/// starts, the ones of [spawn_tiles] are in the same places.
+/// During the countdown the eggs fall into their places from above the screen, and they land in a wave
+/// from the top left. When the round starts, the ones of [spawn_tiles] are in the same places.
 fn drop_tiles(
     mut commands: Commands,
     internal_game_state: Res<InternalGameState>,
@@ -258,7 +258,7 @@ fn drop_tiles(
 ) {
     // also when someone comes during the countdown of the others
     let countdown = session.round.starts_in_ms as f32 / 1000.;
-    let wave = WAVE.min(countdown - FIRST_FALL - FALL - IN_PLACE);
+    let wave = WAVE.min(countdown - FIRST_LANDING - BOUNCE - IN_PLACE);
     if wave < 0. {
         return;
     }
@@ -267,7 +267,7 @@ fn drop_tiles(
     else {
         return;
     };
-    let now = time.elapsed_secs_wrapped() + FIRST_FALL;
+    let now = time.elapsed_secs_wrapped() + FIRST_LANDING;
     let wraps = time.wrap_period().as_secs_f32();
     // the board is turned on a phone held upright, and the wave goes over the screen
     let on_screen =
@@ -275,9 +275,9 @@ fn drop_tiles(
     let corner = on_screen(COLS as usize - 1, ROWS as usize - 1).abs();
     for row in 0..ROWS as usize {
         for col in 0..COLS as usize {
-            let start = (now + wave * wave_delay(on_screen(col, row), corner)) % wraps;
+            let landing = (now + wave * wave_delay(on_screen(col, row), corner)) % wraps;
             let first = first_corner(row, col);
-            flights[first..first + 4].fill([0., 0., -FALLING - start]);
+            flights[first..first + 4].fill([0., 0., -FALLING - landing]);
         }
     }
     let material = |raised| tile_material(raised, &hint, &eggs, &view);
