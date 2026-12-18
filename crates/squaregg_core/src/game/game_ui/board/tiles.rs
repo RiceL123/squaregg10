@@ -75,7 +75,7 @@ const RESTING: [f32; 3] = [0., 0., -1.];
 /// Minus when an egg begins to fall into its place, minus this, is its flight.
 const FALLING: f32 = 10_000.;
 /// How long an egg falls and bounces, in `tiles.wesl`.
-const FALL: f32 = 0.65;
+const FALL: f32 = 0.48;
 /// The first eggs begin to fall a little after the countdown, and the last ones this much later at most.
 const FIRST_FALL: f32 = 0.15;
 const WAVE: f32 = 1.4;
@@ -242,7 +242,7 @@ fn spawn_both(
     }
 }
 
-/// During the countdown the eggs fall into their places, in a wave from the left. When the round
+/// During the countdown the eggs fall into their places, in a wave from the top left. When the round
 /// starts, the ones of [spawn_tiles] are in the same places.
 fn drop_tiles(
     mut commands: Commands,
@@ -275,8 +275,7 @@ fn drop_tiles(
     let corner = on_screen(COLS as usize - 1, ROWS as usize - 1).abs();
     for row in 0..ROWS as usize {
         for col in 0..COLS as usize {
-            let at = on_screen(col, row) / corner.max(Vec2::ONE);
-            let start = (now + wave * wave_delay(at)) % wraps;
+            let start = (now + wave * wave_delay(on_screen(col, row), corner)) % wraps;
             let first = first_corner(row, col);
             flights[first..first + 4].fill([0., 0., -FALLING - start]);
         }
@@ -292,12 +291,14 @@ fn drop_tiles(
     );
 }
 
-/// From 0 for the first egg to 1 for the last one, by where it is on the screen: from -1 to 1 across and
-/// up. From the left, and in every column the lowest egg first, so that none falls through another one.
-fn wave_delay(at: Vec2) -> f32 {
-    let across = (at.x + 1.) / 2.;
-    let up = (at.y + 1.) / 2.;
-    0.8 * across + 0.2 * up
+/// From 0 for the egg in the top left corner of the screen to 1 for the one in the bottom right, and the
+/// same for all eggs on a line at 45 degrees. The middle of the board is at 0, with a corner here.
+fn wave_delay(at: Vec2, corner: Vec2) -> f32 {
+    let size = corner.x + corner.y;
+    if size <= 0. {
+        return 0.;
+    }
+    (at.x - at.y + size) / (2. * size)
 }
 
 fn tile_material(raised: bool, hint: &Hint, eggs: &EggImages, view: &View) -> TileMaterial {
