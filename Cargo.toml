@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/squaregg_bot", "crates/squaregg_core", "crates/squaregg_rules"]
+members = ["crates/squaregg_bot", "crates/squaregg_core", "crates/squaregg_rules", "crates/squaregg_unpack"]
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]
@@ -28,4 +28,11 @@ opt-level = 3
 
 # It fills the textures for letters byte by byte, and the game stands still meanwhile.
 [profile.web.package.bevy_image]
+opt-level = 3
+
+# It unpacks the game on the player's device, which waits for it.
+[profile.web.package.squaregg_unpack]
+opt-level = 3
+
+[profile.web.package.brotli-decompressor]
 opt-level = 3

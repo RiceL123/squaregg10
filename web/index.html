@@ -11,7 +11,8 @@
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="Squaregg">
 <link rel="modulepreload" href="pkg/squaregg.js">
-<link rel="preload" href="pkg/squaregg_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="modulepreload" href="load.js">
+<link rel="preload" href="pkg/squaregg_bg.wasm.br" as="fetch" crossorigin>
 <link rel="canonical" href="https://ricel123.github.io/squaregg10/">
 <meta name="google-site-verification" content="uFPw4d4XbAQX2E3kRhZQgZMsU_n_Hif4AZgEu_NfeKc">
 <!-- What a shared link shows. Everything after the # stays in the browser, so every link to the game shows this. X takes
@@ -133,6 +134,7 @@ for (const type of ["pointerdown", "pointerup", "keydown"]) {
 </script>
 <script type="module">
 import { keepUp } from "./resolution.js";
+import { loadGame, PLAIN_GAME } from "./load.js";
 import init from "./pkg/squaregg.js";
 
 const status = document.getElementById("status");
@@ -164,12 +166,32 @@ const graphics = document.getElementById("squaregg").getContext("webgl2", {
 if (!graphics) {
   fail("Squaregg needs WebGL 2, which this browser doesn't support or has turned off.");
 } else {
+  // on a slow connection it takes a while, and then it's good to know that it goes on
+  const label = status.querySelector("span");
+  let shown = 0;
+  const onProgress = (part) => {
+    const percent = Math.floor(part * 100);
+    if (percent === shown) return;
+    shown = percent;
+    label.textContent = `Loading Squaregg… ${percent}%`;
+  };
+  // winit throws this on purpose to hand control to the browser's event loop
+  const isStart = (error) => String(error).includes("Using exceptions for control flow");
+  const start = async () => {
+    try {
+      await init({ module_or_path: loadGame(onProgress) });
+    } catch (error) {
+      // once the game itself has run, it can't be started a second time
+      if (isStart(error) || error instanceof WebAssembly.RuntimeError) throw error;
+      console.warn("Loading the game that isn't packed:", error);
+      await init({ module_or_path: PLAIN_GAME });
+    }
+  };
   try {
-    await init();
+    await start();
     started();
   } catch (error) {
-    // winit throws this on purpose to hand control to the browser's event loop.
-    if (String(error).includes("Using exceptions for control flow")) {
+    if (isStart(error)) {
       started();
     } else {
       console.error(error);

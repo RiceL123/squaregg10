@@ -13,6 +13,8 @@ rm -rf "$play"
 cp -rp target/pages "$play"
 # Friends download the game through this computer's upload, and this makes it three times smaller.
 gzip -kr "$play"
+# This one is packed already.
+rm "$play/pkg/squaregg_bg.wasm.br.gz"
 
 export MIX_ENV=prod PHX_LAN=true PORT="${PORT:-4000}"
 # PHX_LAN changes what is compiled, and Mix doesn't notice, so keep this build apart from a normal one.

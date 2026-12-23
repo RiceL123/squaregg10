@@ -18,7 +18,7 @@ On Linux, Bevy needs [a few system packages](https://github.com/bevyengine/bevy/
 
 For the browser version, install the `wasm32-unknown-unknown` target, `wasm-opt` (from
 [binaryen](https://github.com/WebAssembly/binaryen)) and the `wasm-bindgen-cli` version that `Cargo.lock` names for
-`wasm-bindgen`, then:
+`wasm-bindgen`, and [Node.js](https://nodejs.org), then:
 
 ```sh
 ./scripts/build-web.sh   # into target/pages
