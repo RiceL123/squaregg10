@@ -7,11 +7,14 @@ use bevy::{
     render::{render_resource::PipelineCache, MainWorld, RenderApp},
 };
 
-use crate::eggs::EggImages;
+use crate::{
+    eggs::EggImages,
+    game::{game_ui::action_text::LETTERS, starting::NUMBER_SIZE},
+};
 
 pub fn warm_up_plugin(app: &mut App) {
     app.init_resource::<PipelinesReady>()
-        .add_systems(Startup, draw_once)
+        .add_systems(Startup, (draw_once, prepare_letters))
         .add_systems(
             Update,
             clear_away
@@ -49,12 +52,30 @@ fn are_pipelines_ready(ready: Res<PipelinesReady>, mut frames: Local<u32>) -> bo
 
 fn draw_once(mut commands: Commands) {
     commands.spawn((WarmUp, Sprite::from_color(Color::WHITE, Vec2::ONE)));
-    // Every size of text gets a texture of its own, and the letters are added to it. These are the
-    // ones of the countdown, the clock and the score.
-    for (size, text) in [(160., "123GO!"), (28., "Score: 0123456789")] {
+    commands.spawn((WarmUp, Text2d::new("0"), TextFont::from_font_size(28.)));
+}
+
+/// Every size of text gets a texture of its own, and the letters are added to it. That takes a slow phone
+/// up to a fifth of a second, so it shouldn't happen in the middle of a round. These are never seen, but
+/// they stay: when the game changes how many pixels it draws, because it's slow, or when the window
+/// changes, Bevy draws the letters of all texts again, and then these are among them.
+fn prepare_letters(mut commands: Commands) {
+    let of_the_hud = [(28., "Score: 0123456789/"), (20., "Map 0123456789")];
+    for (size, text) in LETTERS.into_iter().chain(of_the_hud) {
         let font = TextFont::from_font_size(size);
-        commands.spawn((WarmUp, Text2d::new(text), font));
+        commands.spawn((Text2d::new(text), font, Visibility::Hidden));
     }
+    // this one is in the UI, which has a scale of its own
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+        Text::new("123"),
+        TextFont::from_font_size(NUMBER_SIZE),
+        Visibility::Hidden,
+        Pickable::IGNORE,
+    ));
 }
 
 fn clear_away(mut commands: Commands, drawn: Query<Entity, With<WarmUp>>) {

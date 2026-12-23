@@ -25,3 +25,7 @@ opt-level = 3
 # The same goes for the rules, which also make the daily and random puzzles when they are opened.
 [profile.web.package.squaregg_rules]
 opt-level = 3
+
+# It fills the textures for letters byte by byte, and the game stands still meanwhile.
+[profile.web.package.bevy_image]
+opt-level = 3

@@ -59,7 +59,27 @@ const GO_COLOR: Color = Color::srgb(0.45, 0.95, 0.6);
 /// The words that a puzzle begins and ends with have to fit on a phone held upright.
 const PUZZLE_SIZE: f32 = 90.;
 const SHUFFLE_SIZE: f32 = 76.;
+const GO_SIZE: f32 = 160.;
+/// What a pop earned comes in these sizes only. Every size of text needs its letters drawn into a texture
+/// of its own, which takes a slow phone so long that the game stood still when the eggs should have flown.
+const WORD_SIZES: [f32; 3] = [36., 46., 56.];
+const WORD_LETTERS: &str = "AREA COMBO 0123456789+<>";
+/// All of the sizes, with the letters that are used in them, to draw them before they are needed.
+pub const LETTERS: [(f32, &str); 6] = [
+    (WORD_SIZES[0], WORD_LETTERS),
+    (WORD_SIZES[1], WORD_LETTERS),
+    (WORD_SIZES[2], WORD_LETTERS),
+    (SHUFFLE_SIZE, "SHUFFLE!"),
+    (PUZZLE_SIZE, "GET SOLVED 0123456789!"),
+    (GO_SIZE, "GO!"),
+];
 const SHUFFLE_COLOR: Color = Color::srgb(0.5, 0.8, 1.);
+
+/// The closest one that there are letters for.
+fn word_size(size: f32) -> f32 {
+    let further = |a: &f32, b: &f32| (a - size).abs().total_cmp(&(b - size).abs());
+    WORD_SIZES.into_iter().min_by(further).unwrap_or(size)
+}
 
 fn spawn(
     commands: &mut Commands,
@@ -113,14 +133,14 @@ fn show_pop(
     let center = area_rect(&popped.area, &config).center();
 
     // bigger areas and longer combos get bigger words
-    let size = 32. + popped.area_points.min(20) as f32;
+    let size = word_size(32. + popped.area_points.min(20) as f32);
     if appearance.area_text {
         let text = format!("AREA +{}", popped.area_points);
         spawn(&mut commands, text, AREA_COLOR, size, center, 0.);
     }
 
     if popped.combo > 0 && appearance.combo_text {
-        let combo_size = 38. + 2. * popped.combo.min(10) as f32;
+        let combo_size = word_size(38. + 2. * popped.combo.min(10) as f32);
         let text = format!("{} COMBO +{}", popped.combo, popped.combo_points);
         let above = match appearance.area_text {
             true => (size + combo_size) * 0.6,
@@ -168,7 +188,7 @@ fn show_rejected(
         return;
     };
     let center = area_rect(&rejected.area, &config).center();
-    let size = 40.;
+    let size = WORD_SIZES[0];
     let width = text.len() as f32 * size * LETTER_WIDTH;
     let entity = spawn(&mut commands, text, REJECTED_COLOR, size, center, 0.);
     commands
@@ -196,7 +216,7 @@ fn show_go(
 ) {
     let (text, size) = match session.mode.puzzle() {
         Some(id) => (format!("GET {}!", id.puzzle().goal), PUZZLE_SIZE),
-        None => ("GO!".to_string(), 160.),
+        None => ("GO!".to_string(), GO_SIZE),
     };
     if appearance.go {
         spawn(&mut commands, text, GO_COLOR, size, Vec2::ZERO, 0.);
@@ -278,6 +298,29 @@ fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_only_come_in_sizes_that_there_are_letters_for() {
+        for points in 0..=20 {
+            assert!(WORD_SIZES.contains(&word_size(32. + points as f32)));
+        }
+        assert_eq!(word_size(33.), WORD_SIZES[0]);
+        assert_eq!(word_size(58.), WORD_SIZES[2]);
+
+        let has_letters = |size: f32, text: &str| {
+            let (_, letters) = LETTERS.iter().find(|(of, _)| *of == size).unwrap();
+            text.chars().all(|letter| letters.contains(letter))
+        };
+        for size in WORD_SIZES {
+            for text in ["AREA +1234567890", "7 COMBO +14", "7 < 10", "12 > 10"] {
+                assert!(has_letters(size, text), "{text}");
+            }
+        }
+        assert!(has_letters(SHUFFLE_SIZE, "SHUFFLE!"));
+        assert!(has_letters(PUZZLE_SIZE, "GET 1234567890!"));
+        assert!(has_letters(PUZZLE_SIZE, "SOLVED!"));
+        assert!(has_letters(GO_SIZE, "GO!"));
+    }
 
     #[test]
     fn a_wrong_sum_says_as_much_as_the_player_wants() {

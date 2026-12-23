@@ -11,6 +11,9 @@ pub fn starting_plugin(app: &mut App) {
         .add_systems(Update, countdown.run_if(in_state(GameState::Starting)));
 }
 
+/// Of the countdown's numbers.
+pub const NUMBER_SIZE: f32 = 160.;
+
 #[derive(Component)]
 struct CountdownText;
 
@@ -41,7 +44,7 @@ fn game_starting_setup(mut commands: Commands, session: Res<Session>) {
                         CountdownText,
                         Text::default(),
                         TextFont {
-                            font_size: FontSize::Px(160.),
+                            font_size: FontSize::Px(NUMBER_SIZE),
                             ..default()
                         },
                     ));

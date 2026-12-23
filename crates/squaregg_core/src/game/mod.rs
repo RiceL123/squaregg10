@@ -21,7 +21,7 @@ pub mod replay;
 pub mod replay_bar;
 mod scrubber;
 pub mod session;
-mod starting;
+pub mod starting;
 mod team_stats;
 pub mod versus;
 pub mod view;
