@@ -9,7 +9,7 @@ rm -rf "$out"
 mkdir -p "$out"
 cargo build --locked --profile web -p squaregg --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir "$out/pkg" target/wasm32-unknown-unknown/web/squaregg.wasm
-wasm-opt -Oz -o "$out/pkg/squaregg_bg.wasm" "$out/pkg/squaregg_bg.wasm"
+wasm-opt -O3 -o "$out/pkg/squaregg_bg.wasm" "$out/pkg/squaregg_bg.wasm"
 # What load.js downloads, and what unpacks it. The one that isn't packed stays for when that doesn't work.
 node -e '
   const { readFileSync, writeFileSync } = require("node:fs");
@@ -22,7 +22,7 @@ cargo build --locked --profile web -p squaregg_unpack --target wasm32-unknown-un
 wasm-opt -O3 -o "$out/unpack.wasm" target/wasm32-unknown-unknown/web/squaregg_unpack.wasm
 cp -r crates/squaregg_core/assets "$out/assets"
 
-# The bots, which the game starts as programs of their own. Ours is built for speed instead of size.
+# The bots, which the game starts as programs of their own.
 cp -r web/bots "$out/bots"
 bot=$out/bots/squaregg-bot
 RUSTFLAGS="-C target-feature=+simd128" cargo build --locked --profile web -p squaregg_bot --lib --target wasm32-unknown-unknown

@@ -10,29 +10,11 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
-# The website build: favour download size over speed.
+# The website build. Most of what a slow phone does in a frame is Bevy's work, and this makes that a tenth faster
+# than the smallest build. That's worth the bigger download, which is packed with Brotli.
 [profile.web]
 inherits = "release"
-opt-level = "z"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
-
-# The bot is small anyway, and gets further in the same time when it's fast.
-[profile.web.package.squaregg_bot]
-opt-level = 3
-
-# The same goes for the rules, which also make the daily and random puzzles when they are opened.
-[profile.web.package.squaregg_rules]
-opt-level = 3
-
-# It fills the textures for letters byte by byte, and the game stands still meanwhile.
-[profile.web.package.bevy_image]
-opt-level = 3
-
-# It unpacks the game on the player's device, which waits for it.
-[profile.web.package.squaregg_unpack]
-opt-level = 3
-
-[profile.web.package.brotli-decompressor]
-opt-level = 3
